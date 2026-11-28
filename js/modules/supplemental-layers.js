@@ -122,7 +122,10 @@ const CACHE_TTL = 24 * 60 * 60 * 1000;
 // simply refetches the same bytes.
 // 10 -> 11: seventeen waters re-uploaded after the repair, hiwassee_lake among them -- R2 had
 // been serving a 0.4 MB pack at charted 0.1274 where the lake has 39.6 MB and 0.8286.
-const CACHE_SCHEMA = 13;
+// 13 -> 14 (2026-11-28): the November chart refresh, the 40 rivers cut again with the lake next door in the contest
+// (rebuild part 6): their depth areas handed back to the lakes they sit in, their ramp reach, centrelines and keep-out
+// rebuilt. Uploaded first; the bump follows the upload.
+const CACHE_SCHEMA = 14;
 
 // AND WHICH BUILD THAT NUMBER WAS BUMPED FOR, so the next person cannot forget the way I did.
 //

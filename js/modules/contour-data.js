@@ -41,7 +41,9 @@ const CACHE_NS  = CACHE_NS_CONTOURS;
 // 2 -> 3: same rebuild. Bump follows upload.
 // 3 -> 4: same overnight rebuild of all 354 served packs.
 // 4 -> 5: same seventeen waters. Bump follows upload.
-const CACHE_SCHEMA = 7;
+// 7 -> 8 (2026-11-28): the November chart refresh, the 40 rivers cut again with the lake next door in the contest
+// (rebuild part 6), uploaded first. Bump follows upload.
+const CACHE_SCHEMA = 8;
 const CACHE_TTL = 24 * 60 * 60 * 1000;
 
 let changeListeners = [];
