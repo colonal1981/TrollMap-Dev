@@ -78,6 +78,7 @@ import { metresBetween, minutesFor } from './plan-candidates.js';
 import { TROLL_MPH, TRANSIT_MPH, reasons, shallowSide, shoreAspect, todayFt } from './plan-water.js';
 import { HAND_STEER_BAND_FT } from './plan-tracks.js';
 import { lakeOptions } from './plan-options.js';
+import { wideTurnsOnLegs, wideRing, roundTurns, sharedPoint, ringStartingAt, shallowestAlong } from './plan-turns.js';
 
 const M_PER_DEG_LAT = 110540.0;
 const mPerDegLon = (lat) => 111320.0 * Math.cos((lat * Math.PI) / 180);
@@ -781,11 +782,12 @@ export function* trollLoopSteps(o) {
   // of the species within reach, the day is options from them (lakeOptions(), plan-options.js); the
   // contour loops below are only for water where none of his catches of the fish are within reach.
   if (catches.length && !o.contourOnly) {
-    return yield* lakeOptions({
+    const res = yield* lakeOptions({
       o, G, ramp, catches, off, steer, budgetM, budgetMin, trollMph, transitMph,
       marks: (o.marks || []).filter((m) => m && Array.isArray(m.at)),
       counts: { offWater, outOfReach },
     });
+    return o.wideTurns ? widenDay(res, G, { steer, trollMph, transitMph }) : res;
   }
   const line = lineFromDepths(depthsToday, steer)
     || (Number.isFinite(o.lineFt) ? { lineFt: o.lineFt, from: o.lineFrom || 'given', rangeFt: o.lineRangeFt || null }
@@ -1320,7 +1322,7 @@ export function* trollLoopSteps(o) {
                   deepestNearbyFt: Number.isFinite(deep) ? Math.round((deep + off) * 10) / 10 : null });
     }
   });
-  return {
+  const result = {
     ramp, lineFt: L0, steerFt: steer,
     // Where the first line came from: his catches here (how many, how many inside his band of it, and
     // over what water), the research, or the band.
@@ -1352,6 +1354,86 @@ export function* trollLoopSteps(o) {
     tried: tries.map((t) => ({ petals: t.petals.length, score: t.score, m: Math.round(t.m), newM: Math.round(t.newM),
                                lines: t.petals.map((p) => p.lineFt), kept: t.kept })),
     grid: { w: G.w, h: G.h, cellM: G.cellM },
+  };
+  return o.wideTurns ? widenDay(result, G, { steer, trollMph, transitMph }) : result;
+}
+
+/**
+ * A LOOP DAY WITH EVERY TURN WIDE, for the steering box (plan-turns.js). Ryan, 11/28: "anything that is going to give
+ * me an actual route for the steering box to steer while i am fishing needs the gentle turns". The same as an area
+ * day's (plan-areas.js): each loop's far end, the turn from one loop onto the next, never over water shallower than
+ * the legs it joins already cross; each loop carries `again`, itself closed on a wide turn, for when he stays on it;
+ * and the options after the first, which go to the box as they are drawn, turned wide over water no shallower than
+ * their own line within 150 m of each bend. Asked for by the loop day's caller (`wideTurns`); the area day lays its
+ * loops through trollLoop() and turns them itself, once, with the day's legs.
+ */
+function widenDay(res, G, { steer, trollMph, transitMph }) {
+  if (!res || res.error || !Array.isArray(res.legs) || !res.legs.length) return res;
+  const at = (pt) => G.at(pt);
+  const memo = new WeakMap();
+  const floorOf = (leg) => {
+    if (!memo.has(leg)) { const ft = shallowestAlong(leg.coords, at, G.cellM / 2); memo.set(leg, ft == null ? Infinity : ft - 0.1); }
+    return memo.get(leg);
+  };
+  const joinOk = (a, b) => {
+    const ft = shallowestAlong([a.coords[a.coords.length - 1], b.coords[0]], at, G.cellM / 2);
+    return ft != null && ft >= Math.min(floorOf(a), floorOf(b)) - steer;
+  };
+  const legs = wideTurnsOnLegs(res.legs, { depthAt: at, floorOf, joinOk }).legs;
+  // each loop gone round again, starting where it and the loop as laid run together on the way home
+  const byPetal = new Map();
+  res.legs.forEach((l, j) => { if (!byPetal.has(l.petal)) byPetal.set(l.petal, []); byPetal.get(l.petal).push(j); });
+  for (const js of byPetal.values()) {
+    const raw = js.map((j) => res.legs[j]).filter((l) => (l.coords || []).length > 1);
+    if (!raw.length) continue;
+    const floor = Math.min(...raw.map(floorOf));
+    const pts = raw.flatMap((l, k) => (k ? l.coords.slice(1) : l.coords));
+    const r = wideRing(pts, { startAtM: lineM(pts) - lineM(raw[raw.length - 1].coords) / 2,
+                              waterOk: (pt) => { const ft = at(pt); return Number.isFinite(ft) && ft > 0 && ft >= floor; } });
+    if (!(r && r.coords.length > 2)) continue;
+    const lapLine = js.flatMap((j, k) => (k ? legs[j].coords.slice(1) : legs[j].coords));
+    const p0 = sharedPoint(lapLine, r.coords);
+    if (!p0) continue;
+    const k = js[js.length - 1];
+    legs[k] = { ...legs[k], again: ringStartingAt(r.coords, p0) };
+  }
+  // the options after the first, as the box gets them: from the ramp round and back, closed there
+  const options = Array.isArray(res.options) ? res.options.map((op) => {
+    if (!op || !(op.n > 1) || !Array.isArray(op.coords) || op.coords.length < 3) return op;
+    const line = op.coords;
+    const floorNear = (bendAt) => {
+      let low = Infinity;
+      for (let i = 1; i < line.length; i++) {
+        if (metresBetween(line[i], bendAt) > 150 && metresBetween(line[i - 1], bendAt) > 150) continue;
+        const ft = shallowestAlong([line[i - 1], line[i]], at, G.cellM / 2);
+        if (ft != null) low = Math.min(low, ft);
+      }
+      return Number.isFinite(low) ? low - 0.1 : Infinity;
+    };
+    const floors = new Map();
+    const waterOk = (pt, bendAt) => {
+      const key = `${bendAt[0]},${bendAt[1]}`;
+      if (!floors.has(key)) floors.set(key, floorNear(bendAt));
+      const ft = at(pt);
+      return Number.isFinite(ft) && ft > 0 && ft >= floors.get(key);
+    };
+    // out and home to the same water, the box goes round it again: closed there; one that does not come back to
+    // where it set out is turned as it is, never closed across whatever lies between its ends
+    const r = metresBetween(line[0], line[line.length - 1]) <= 30
+      ? wideRing(line, { startAtM: 0, waterOk }) : roundTurns(line, { waterOk });
+    return r && r.coords.length > 2 ? { ...op, coords: r.coords, lengthM: Math.round(lineM(r.coords)) } : op;
+  }) : res.options;
+  // Option 1 is these legs: drawn as they now run
+  if (options && options[0] && options[0].n === 1) {
+    const c = legs.flatMap((l, k) => (k ? l.coords.slice(1) : l.coords));
+    options[0] = { ...options[0], coords: c, lengthM: Math.round(lineM(c)) };
+  }
+  const trolledM = Math.round(legs.reduce((a, l) => a + (l.lengthM || 0), 0));
+  return {
+    ...res, legs, ...(options ? { options } : {}), trolledM,
+    minutes: Math.round(minutesFor(trolledM, trollMph) + 2 * minutesFor(res.coveM || 0, transitMph)),
+    turns: legs.reduce((a, l) => a + (l.turns || []).length, 0),
+    linesIn: legs.flatMap((l) => (l.linesIn || []).map((t) => ({ leg: `loop${l.petal + 1}-${l.half}`, at: t.at, deg: t.deg, legAtM: t.legAtM }))),
   };
 }
 
@@ -1458,6 +1540,8 @@ export function loopPieces(loop, o) {
       near,
       envelope: side, envelopeDeep: deep, envelopeLine: line, envelopeStepM: stepM, envelopeM: wanderM,
       coords: leg.coords, fullCoords: leg.coords,
+      // the loop closed into itself with a wide turn, for the steering box when he stays on it (widenDay())
+      again: leg.again || undefined,
       rampM: o.rampName && loop.ramp ? { [o.rampName]: Math.round(metresBetween(loop.ramp, leg.coords[0])) } : {},
       shallowSide: shallowSide(leg.coords, o.depthAt),
       shoreAspect: o.shoreIndex ? shoreAspect(leg.coords, o.shoreIndex) : null,

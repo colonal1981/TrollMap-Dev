@@ -21,6 +21,8 @@
  *     "Carry on into the next lap" -- the phone buzzes and says so. "Stay on <lap>" sends the lap closed into itself
  *     with a wide turn (`again`); from there LAP asks as above, and yes goes on along the lap as laid, through the
  *     plan's own turn, into the next (leaveRing()).
+ *   - THE DAY'S LAST LAP, WITH NOTHING AFTER IT, GOES ROUND AGAIN, as a loop always did: it goes in to where its ring
+ *     starts, and at its end the ring goes in, so the turn where it closes is wide too (a loop day's last loop).
  *   - A DROPPED LINK KEEPS STEERING: "keep following". The pause button on the mount is the stop that
  *     always works; the panel just reconnects.
  *   - THE FIRST TEST ROUTE IS TAPPED ON THE MAP: "probably the easiest way to build a route for this test".
@@ -135,6 +137,13 @@ function onEvent(ev) {
       S.ask = null;
       say(`${cur.name} done. On into ${next.name}.`);
       startPiece(day.i + 1);
+    } else if (cur && cur.kind === 'loop' && !next && cur.toRing) {
+      // THE DAY'S LAST LAP GOES ROUND AGAIN, as a loop with nothing after it always did, on its ring: from where the
+      // boat is, so the turn where the lap closes is a wide one too (dayPieces()).
+      buzz();
+      S.ask = null;
+      say(`${cur.name} done. Going round it again until you say.`);
+      stayOnPiece();
     } else if (cur && cur.kind === 'run' && next) {
       if (next.kind === 'loop') { say(`${cur.name} done. Putting ${next.name} in.`); startPiece(day.i + 1); }
       else { buzz(); ask({ text: `${cur.name} is done.`, sub: `Next: ${next.name}, ${distText(next.lengthM)}.`, yesLabel: 'Go', yes: () => startPiece(day.i + 1) }); }

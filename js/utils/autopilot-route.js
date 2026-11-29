@@ -120,7 +120,7 @@ function lineM(coords) {
  * The plan's day as the pieces the box follows, in the order the boat meets them.
  *
  * @param {object} plan   window._planV2: `legs[]` each with `coordinates` [[lon, lat]...], `type`, `role`, `runId`
- * @returns {{kind:'loop'|'run', closed?:boolean, again?:number[][], name:string, loopN:number|null, coords:number[][], lengthM:number, legIds:string[]}[]}
+ * @returns {{kind:'loop'|'run', closed?:boolean, again?:number[][], name:string, loopN:number|null, coords:number[][], lengthM:number, legIds:string[], toRing?:boolean}[]}
  *   `closed` on a loop: whether the box goes round it again. A lap with its turns wide does not (it ends where the
  *   next starts) and carries `again`, the lap closed into itself with a wide turn, starting half way along its way home.
  */
@@ -183,7 +183,31 @@ export function dayPieces(plan) {
     delete p.key;
     delete p.home;
   });
+  // THE LAST LAP OF THE DAY, WITH NOTHING AFTER IT, GOES ROUND AGAIN, AS A LOOP ALWAYS DID: but on its ring, so the
+  // turn where it closes is wide too. It goes in to where its ring starts (on its way home) and no further; there the
+  // box says END, and the ring goes in from the point the boat is on, heading the way it is going. Run on to the
+  // lap's end first, the boat would be past where the ring's turn began and have to cut across to it. Its length is
+  // still the whole lap's.
+  const last = out[out.length - 1];
+  if (last && last.kind === 'loop' && Array.isArray(last.again) && last.again.length > 2 && last.coords.length > 1) {
+    last.coords = [...last.coords.slice(0, ringSeg(last.coords, last.again[0]) + 1), last.again[0]];
+    last.toRing = true;
+  }
   return out;
+}
+
+/** The segment of the lap `c` that the point `pt` (a ring's start) lies on, or is nearest: its first point's index. */
+function ringSeg(c, pt) {
+  const k0 = Math.cos((pt[1] * Math.PI) / 180);
+  const xy = (p) => [(p[0] - pt[0]) * M_PER_DEG * k0, (p[1] - pt[1]) * M_PER_DEG];
+  let k = 0, best = Infinity;
+  for (let i = 1; i < c.length; i++) {
+    const a = xy(c[i - 1]), b = xy(c[i]), dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
+    const t = L2 ? Math.max(0, Math.min(1, (-a[0] * dx - a[1] * dy) / L2)) : 0;
+    const d = Math.hypot(a[0] + t * dx, a[1] + t * dy);
+    if (d < best) { best = d; k = i - 1; }
+  }
+  return k;
 }
 
 /**
@@ -194,16 +218,7 @@ export function dayPieces(plan) {
 export function leaveRing(lap, next) {
   const c = (lap && lap.coords) || [], ring = lap && lap.again;
   if (!c.length || !Array.isArray(ring) || !ring.length || !next) return next ? next.coords : [];
-  // the segment of the lap the ring's start lies on (or nearest), in a flat frame round it
-  const k0 = Math.cos((ring[0][1] * Math.PI) / 180);
-  const xy = (p) => [(p[0] - ring[0][0]) * M_PER_DEG * k0, (p[1] - ring[0][1]) * M_PER_DEG];
-  let k = 0, best = Infinity;
-  for (let i = 1; i < c.length; i++) {
-    const a = xy(c[i - 1]), b = xy(c[i]), dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
-    const t = L2 ? Math.max(0, Math.min(1, (-a[0] * dx - a[1] * dy) / L2)) : 0;
-    const d = Math.hypot(a[0] + t * dx, a[1] + t * dy);
-    if (d < best) { best = d; k = i - 1; }
-  }
+  const k = ringSeg(c, ring[0]);
   const tail = [ring[0], ...c.slice(k + 1)];
   const nc = next.coords || [];
   return [...tail, ...(nc.length && metres(tail[tail.length - 1], nc[0]) < 1 ? nc.slice(1) : nc)];

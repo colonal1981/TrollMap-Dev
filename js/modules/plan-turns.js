@@ -174,8 +174,14 @@ function tightest(fine, tanA, tanB) {
 }
 
 /**
- * The bends in a line that want a wide turn: where its heading changes by more than `fromDeg` within 50 m of travel.
- * Each is the vertex in the middle of that change, with the change in degrees (signed: + to the right).
+ * The bends in a line that want a wide turn: where its heading changes by more than `fromDeg` within 50 m of travel,
+ * or at one corner. Each is the vertex in the middle of that change, with the change in degrees (signed: + to the
+ * right).
+ *
+ * THE CORNER ON ITS OWN, because a jog is two bends that undo each other: on the Island lake's Option 1, west, 35 m
+ * south-west, west again. The first was turned, its curve ended where the second began, and that one measured under
+ * 30 degrees over its 50 m (25 m of it on the curve) and was left: a 45-degree corner where a turn ended. The Wateree
+ * loop day of 11/30 had one of 37 degrees, and the 11/30 area day one of 41.
  */
 function bendsOf(P, W, fromDeg) {
   const out = [];
@@ -184,7 +190,8 @@ function bendsOf(P, W, fromDeg) {
     const before = W.at(Math.max(0, d - 25)), after = W.at(Math.min(W.total, d + 25), true);
     const a = wrapPi(headingOf(after.tan) - headingOf(before.tan));
     const here = wrapPi(headingOf(sub(P[i + 1], P[i])) - headingOf(sub(P[i], P[i - 1])));
-    if (Math.abs(a) * 180 / Math.PI >= fromDeg && Math.abs(here) > 1e-3) out.push({ i, d, deg: a * 180 / Math.PI, here: Math.abs(here) });
+    const deg = Math.abs(a) >= Math.abs(here) ? a : here;
+    if (Math.abs(deg) * 180 / Math.PI >= fromDeg && Math.abs(here) > 1e-3) out.push({ i, d, deg: deg * 180 / Math.PI, here: Math.abs(here) });
   }
   // The sharpest corner of each run of bends goes first; the others are usually inside its turn.
   return out.sort((x, y) => y.here - x.here);

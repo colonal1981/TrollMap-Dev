@@ -1547,6 +1547,9 @@ export async function trollForMe(opts = {}) {
       windowMin: T.windowMin, stopMin: stopsWanted() * DEFAULT_STOP_MIN, minM: T.minM,
       marks: T.spots, catches: reportsLead ? [] : catches, via, contourOnly: reportsLead,
       ...(T.packLayers || {}), allCatches, sounderMarks,
+      // every turn with the lines out wide, as on an area day (plan-turns.js; Ryan, 11/28: "anything that is going
+      // to give me an actual route for the steering box to steer while i am fishing needs the gentle turns")
+      wideTurns: true,
     }, (n, step) => say(step === 'opt'
       ? `Laying the options from ${T.rampName || 'the ramp'}… measuring the water like your fish's`
       : `Laying the loop from ${T.rampName || 'the ramp'}… ${n} turn-arounds tried`));
@@ -1615,7 +1618,7 @@ export async function trollForMe(opts = {}) {
   const adv = rampAdviceSaid(T.rampAdvice, T.rampName, sp);
   const notByReports = reportsLead ? '' : `${T.reportSaid ? `Not laid by the fishing reports: ${T.reportSaid}. ` : ''}${adv ? `${adv} ` : ''}`;
   if (loop.mode === 'options') {
-    say(notByReports + optionsSaid(loop, { rampName: T.rampName, species: sp, steer, zones, leftOut }));
+    say(notByReports + optionsSaid(loop, { rampName: T.rampName, species: sp, steer, zones, leftOut }) + wideSaid(loop));
     T.lastLoop = loop;
     T.lastVia = [];
     return loop;
@@ -1669,7 +1672,8 @@ export async function trollForMe(opts = {}) {
         + (loop.fillsTime ? '' : ', so the rest of the day is yours to go round it again or turn where you choose')
       : '')
     + (loop.coveCrossesShore ? `. The way out of the cove runs past charted docks and shore lines that close it on the app's ${loop.grid && loop.grid.cellM ? `${loop.grid.cellM} m` : ''} grid, so it is drawn on the depth chart alone — steer it by eye` : '')
-    + (fromMap ? '.' : '. Tick a spot or a piece and press it again to make a loop turn there.'));
+    + (fromMap ? '.' : '. Tick a spot or a piece and press it again to make a loop turn there.')
+    + wideSaid(loop));
   T.lastLoop = loop;
   T.lastVia = via;
   return loop;
@@ -1721,9 +1725,17 @@ export function layAreaOption(i) {
 
 const miles = (m) => `${((Number(m) || 0) / 1609.344).toFixed(1)} mi`;
 /** "area1-lap3-out" as "lap 3, on the way out"; "area1-move2" as "move 2"; "run-home" as "the run home". */
+// EVERY TURN WITH THE LINES OUT IS A WIDE ONE (plan-turns.js; Ryan, 11/28: "big wide turns always"), and where the
+// water leaves no room for one, he is told where to have the lines in. An area day's loops and a loop day's alike.
+const wideSaid = (loop) => (loop && loop.turns ? ` Every turn with the lines out is wide: ${loop.turns} of them, ${ACROSS_M} m across where the water holds it and never under ${MIN_ACROSS_M} m.` : '')
+  + (loop && loop.linesIn && loop.linesIn.length
+    ? ` Lines in to turn at ${loop.linesIn.map((t) => `${legSaid(t.leg)}, ${miles(t.legAtM)} in (a ${Math.abs(t.deg)}° bend with no room to turn wide)`).join('; ')}.`
+    : '');
 const legSaid = (name) => {
   const m = /lap(\d+)-(out|back)$/.exec(String(name || ''));
   if (m) return `lap ${m[1]}, on the way ${m[2]}`;
+  const l = /^loop(\d+)-(out|back)$/.exec(String(name || ''));
+  if (l) return `loop ${l[1]}, on the way ${l[2]}`;
   const v = /move(\d+)$/.exec(String(name || ''));
   return v ? `move ${v[1]}` : String(name || '').replace(/-/g, ' ');
 };
@@ -1758,12 +1770,7 @@ export function areaDaySaid(day, i, { rampName = '', species = '', loop = null }
     + (yours.length ? 'Your catches chose only the area named for them; the day starts on the reports\' area unless you pick yours.'
                     : 'Your catches did not choose any of this.')
     + (day.left.length ? ` Left out: ${day.left.map((a) => `${a.name}, ${a.left}`).join('; ')}.` : '')
-    // EVERY TURN WITH THE LINES OUT IS A WIDE ONE (plan-turns.js; Ryan, 11/28: "big wide turns always"), and where the
-    // water leaves no room for one, he is told where to have the lines in.
-    + (loop && loop.turns ? ` Every turn with the lines out is wide: ${loop.turns} of them, ${ACROSS_M} m across where the water holds it and never under ${MIN_ACROSS_M} m.` : '')
-    + (loop && loop.linesIn && loop.linesIn.length
-      ? ` Lines in to turn at ${loop.linesIn.map((t) => `${legSaid(t.leg)}, ${miles(t.legAtM)} in (a ${Math.abs(t.deg)}° bend with no room to turn wide)`).join('; ')}.`
-      : '')
+    + wideSaid(loop)
     + (day.coveCrossesShore ? ` The way out of ${rampName || 'the ramp'} runs past charted docks and shore lines, so it is drawn on the depth chart alone — steer it by eye.` : '');
 }
 
