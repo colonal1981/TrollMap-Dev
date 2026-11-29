@@ -120,7 +120,13 @@ function onEvent(ev) {
             yesLabel: 'Yes, go', yes: () => startPiece(day.i + 1) });
     } else say('Lap done. Going round again.');
   } else if (ev.type === 'end') {
-    if (cur && cur.kind === 'run' && next) {
+    if (cur && cur.kind === 'loop' && next && !S.ask) {
+      // a lap fished one way (an area's: its end is where the next one starts) -- the box holds the heading until he says
+      buzz();
+      ask({ text: `${cur.name} is done. Ready for the next leg?`,
+            sub: `${next.name}, ${distText(next.lengthM)}. Until you say, it holds the heading it ended on.`,
+            yesLabel: 'Yes, go', yes: () => startPiece(day.i + 1) });
+    } else if (cur && cur.kind === 'run' && next) {
       if (next.kind === 'loop') { say(`${cur.name} done. Putting ${next.name} in.`); startPiece(day.i + 1); }
       else { buzz(); ask({ text: `${cur.name} is done.`, sub: `Next: ${next.name}, ${distText(next.lengthM)}.`, yesLabel: 'Go', yes: () => startPiece(day.i + 1) }); }
     } else { buzz(); say('End of the route. Holding the last heading.'); }
@@ -190,7 +196,7 @@ async function startPiece(i) {
   S.ask = null;
   const p = S.day.pieces[i];
   render();
-  try { await sendRoute(p.coords, { loop: p.kind === 'loop', label: p.name }); } catch (e) { say(`${p.name} not sent: ${e.message}`, true); }
+  try { await sendRoute(p.coords, { loop: p.kind === 'loop' && p.closed !== false, label: p.name }); } catch (e) { say(`${p.name} not sent: ${e.message}`, true); }
 }
 
 async function sendTapped() {

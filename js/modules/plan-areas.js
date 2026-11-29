@@ -43,6 +43,7 @@ import { metresBetween, minutesFor } from './plan-candidates.js';
 import { TROLL_MPH, TRANSIT_MPH } from './plan-water.js';
 import { HAND_STEER_BAND_FT } from './plan-tracks.js';
 import { LURE_KNOWLEDGE, ratedDepthOf } from '../data/lure-knowledge.js';
+import { wideTurnsOnLegs, shallowestAlong } from './plan-turns.js';
 
 /**
  * An area is the water within this of the place a report names: 1.5 miles. It was 3/4 mile, and in front of Pinopolis
@@ -410,6 +411,31 @@ export function layAreas(o) {
       if (r2 >= 0) { G = G2; runCost = c2; rc = r2; tree = shortestFrom(G, runCost, rc); coveCrossesShore = true; }
     } }
 
+  // ── EVERY TURN WITH THE LINES OUT IS A WIDE ONE (plan-turns.js) ───────────────────────────────
+  // Ryan, 2026-11-28: "180 degree turns are a lost or tangled bait... the only time i would turn that sharp is if the
+  // rods are reeled in... otherwise big wide turns always". Shown the 11/30 Wateree day with every turn made wide:
+  // "that looks much better... lets make the app give me the plan the way you drew it... this looks much more
+  // managable and will not try to oversteer me". So the day's legs go out with their turns wide (wideTurnsOnLegs()),
+  // and a loop is timed as it will be fished, so the laps still fill the day.
+  // A turn never takes the lines over water shallower than the legs it joins already cross: the baits are rigged for
+  // that water, so a turn changes no bait. A gap between two legs is turned through where the plan trolls it, the
+  // way loopSteps() decides (no shallower than the legs either side less his steering band); one it runs with the
+  // lines up stays as it is, and so does its bend.
+  const floorMemo = new WeakMap();
+  const turnFloorOf = (leg) => {
+    if (!floorMemo.has(leg)) {
+      const ft = shallowestAlong(leg.coords, (pt) => G.at(pt), cellM / 2);
+      floorMemo.set(leg, ft == null ? Infinity : ft - 0.1);
+    }
+    return floorMemo.get(leg);
+  };
+  const gapHolds = (a, b) => {
+    const ft = shallowestAlong([a.coords[a.coords.length - 1], b.coords[0]], (pt) => G.at(pt), cellM / 2);
+    return ft != null && ft >= Math.min(turnFloorOf(a), turnFloorOf(b)) - steer;
+  };
+  const wideTurns = (legs) => wideTurnsOnLegs(legs, { depthAt: (pt) => G.at(pt), floorOf: turnFloorOf, joinM: MIN_MOVE_M,
+                                                      joinOk: gapHolds });
+
   const inCircle = (c, at) => metresBetween(G.lonLat(c), at) <= R;
   const mPerMin = (TROLL_MPH * 1609.344) / 60;
   const cranks = o.cranks || [];
@@ -571,7 +597,10 @@ export function layAreas(o) {
     // A loop that had to go a long way round to get back is not the hour's loop it was asked for.
     if (m > 2.6 * c.alongM + 400) return null;
     const start = legs[0].coords[0], end = legs[legs.length - 1].coords[legs[legs.length - 1].coords.length - 1];
-    return { lineFt: c.lineFt, legs, m, start, end, minutes: Math.round(minutesFor(m, TROLL_MPH)),
+    // Timed as it is fished: round its far end, not to a point. Its legs stay as laid: the day's turns are made once,
+    // with the legs either side (optionLoop()), so the turn onto the next loop is made too.
+    const wideM = Math.round(wideTurns(legs).legs.reduce((a, l) => a + l.lengthM, 0));
+    return { lineFt: c.lineFt, legs, m: wideM, laidM: Math.round(m), start, end, minutes: Math.round(minutesFor(wideM, TROLL_MPH)),
              structure: (lap.score && lap.score.structure) || 0 };
   };
   // ── THE MOVES BETWEEN LOOPS: AT 3 MPH WITH THE TWO DIVERS, OVER WATER THEY CLEAR ─────────────────────────────────
@@ -828,6 +857,72 @@ export function layAreas(o) {
              upMin: sum((x) => (x.kind === 'up' ? x.minutes : x.kind === 'divers' ? x.upMin : 0)),
              joinMin: sum((x) => x.kind === 'join' && x.minutes) };
   };
+  /**
+   * THE MINUTES THE TURN FROM ONE LOOP ONTO THE NEXT GIVES BACK. Each loop is timed with its own far end turned (loopOf());
+   * the turn from loop A, through the move between, onto loop B, cuts the end of A, the move and the start of B as well.
+   * Laid as optionLoop() lays them (a move with the divers is a leg at RUN_MPH; one with the lines up starts B with the
+   * lines up, and nothing is turned through it), the two loops and the move are turned once together and timed against
+   * the three timed apart. One pair of loops always has the same move between them, so it is worked out once.
+   */
+  const seamMemo = new Map();
+  const seamGain = (A, mv, B) => {
+    let row = seamMemo.get(A);
+    if (!row) seamMemo.set(A, row = new Map());
+    if (row.has(B)) return row.get(B);
+    let out = { min: 0, diversMin: 0 };
+    const upNext = mv && (mv.kind === 'up' || (mv.kind === 'divers' && mv.m - (mv.outM != null ? mv.outM : mv.m) > 20));
+    if (mv && !upNext) {
+      const lap = (l, up) => ({ coords: l.coords, lengthM: l.lengthM, mph: TROLL_MPH, ...(up ? { upBefore: true } : {}) });
+      const moveLeg = mv.kind === 'divers' ? { coords: mv.coords, lengthM: mv.trolledM || mv.m, mph: RUN_MPH } : null;
+      const legs = [...A.legs.map((l) => lap(l)), ...(moveLeg ? [moveLeg] : []), ...B.legs.map((l) => lap(l))];
+      const wide = wideTurns(legs).legs;
+      let together = 0, diversTogether = 0;
+      wide.forEach((l, k) => {
+        const t = minutesFor(l.lengthM, l.mph);
+        together += t;
+        if (l.mph === RUN_MPH) diversTogether += t;
+        // a join the turn did not run through is still trolled
+        const nx = wide[k + 1];
+        if (nx && l.mph === TROLL_MPH && nx.mph === TROLL_MPH && mv.kind === 'join') {
+          const gap = metresBetween(l.coords[l.coords.length - 1], nx.coords[0]);
+          if (gap >= 1) together += minutesFor(gap, TROLL_MPH);
+        }
+      });
+      const diversApart = moveLeg ? minutesFor(moveLeg.lengthM, RUN_MPH) : 0;
+      const apart = A.minutes + B.minutes + (mv.kind === 'join' ? mv.minutes : diversApart);
+      out = { min: Math.max(0, apart - together), diversMin: Math.max(0, diversApart - diversTogether) };
+    }
+    row.set(B, out);
+    return out;
+  };
+  /**
+   * THE LAPS AN AREA'S TIME HOLDS, TIMED AS THEY ARE FISHED: every turn wide, the turns from one loop onto the next and
+   * into and out of the moves too. lapsIn() counts each loop with its own far end turned; the turns between them give
+   * back more (seamGain()), so the laps are laid again in the time they leave, and kept while they fit.
+   */
+  const lapsFor = (area, min) => {
+    const realOf = (L) => {
+      let back = 0, diversBack = 0;
+      for (let x = 1; x < L.laps.length; x++) {
+        const g = seamGain(L.laps[x - 1], L.moves[x], L.laps[x]);
+        back += g.min; diversBack += g.diversMin;
+      }
+      return { used: L.usedMin - back, diversMin: Math.max(0, L.diversMin - diversBack), upMin: L.upMin };
+    };
+    let budget = min, best = null;
+    for (let it = 0; it < 4; it++) {
+      const L = lapsIn(area, budget);
+      if (!L.laps.length) return best || L;
+      const real = realOf(L);
+      if (real.used > min + 0.5) break;
+      best = { ...L, usedMin: Math.round(real.used), leftMin: Math.round(min - real.used),
+               diversMin: Math.round(real.diversMin), upMin: Math.round(real.upMin), estMin: L.usedMin };
+      const slack = L.usedMin - real.used;
+      if (slack < 1 || budget >= min + slack - 0.5) break;
+      budget = min + slack;
+    }
+    return best || lapsIn(area, min);
+  };
   const options = [];
   const optionOf = (parts, label) => {
     // parts: [{kind:'run', run, reversed?, from, to}, {kind:'area', area, min}]
@@ -850,11 +945,12 @@ export function layAreas(o) {
           t += tr;
         }
       } else {
-        const L = lapsIn(p.area, p.min);
+        const L = lapsFor(p.area, p.min);
         if (!L.laps.length) ok = false;
         steps.push({ kind: 'area', at: clock(t), min: L.usedMin, area: p.area.key, laps: L.laps.length, distinct: L.distinct,
                      hopMin: L.hopMin, diversMin: L.diversMin, upMin: L.upMin, rods: p.area.pair ? p.area.pair.rods : [],
-                     leftMin: L.leftMin, lapList: L.laps, moveList: L.moves });
+                     leftMin: L.leftMin, lapList: L.laps, moveList: L.moves,
+                     givenBackMin: L.estMin != null ? Math.max(0, L.estMin - L.usedMin) : 0 });
         t += L.usedMin + L.leftMin;
       }
     }
@@ -892,7 +988,7 @@ export function layAreas(o) {
       const inAreas = budgetMin - minutesFor(a1.run.upM, TRANSIT_MPH) - minutesFor(a1.run.trolledM, RUN_MPH)
         - acrossMin - a2.runMin;
       const half = inAreas / 2;
-      const first = lapsIn(a1, half);
+      const first = lapsFor(a1, half);
       if (first.laps.length && inAreas - first.usedMin >= Math.min(...a2.laps.map((l) => l.minutes))) {
         const op = optionOf([{ kind: 'run', run: a1.run, to: a1.key }, { kind: 'area', area: a1, min: first.usedMin },
                              { kind: 'run', run: across, between: true, to: a2.key },
@@ -902,10 +998,13 @@ export function layAreas(o) {
       }
     }
   }
-  return {
+  const day = {
     areas: areas.map(({ E, move, ...a }) => a), left, options, lineFt: lineA, lines: [...new Set(areas.flatMap((a) => a.laps.map((l) => l.lineFt)))].sort((a, b) => a - b),
-    waterFt: [lo, hi], fishFt, radiusM: R, budgetMin: Math.round(budgetMin), coveCrossesShore, ramp,
+    waterFt: [lo, hi], fishFt, radiusM: R, budgetMin: Math.round(budgetMin), coveCrossesShore, ramp, steerFt: steer,
   };
+  // The day's turns made wide over this grid (optionLoop()): not enumerable, so the grid is not copied or saved with it.
+  Object.defineProperty(day, 'wideTurns', { value: wideTurns, enumerable: false });
+  return day;
 }
 
 /**
@@ -968,6 +1067,14 @@ export function optionLoop(day, i) {
     moveLeg(moves[laps.length], true);
     if (upNext) pendingUp = true;
   }
+  // EVERY TURN WITH THE LINES OUT IS A WIDE ONE: the far end of each loop, the turn from one loop onto the next, and
+  // into and out of a move (layAreas(), wideTurns()). A turn belongs to the leg it starts on, so each leg after it
+  // starts where its own straight begins. A bend no turn fits is said: the lines come in to turn there.
+  if (typeof day.wideTurns === 'function') {
+    const wide = day.wideTurns(legs);
+    legs.splice(0, legs.length, ...wide.legs);
+  }
+  const linesIn = legs.flatMap((l) => (l.linesIn || []).map((t) => ({ leg: l.name, at: t.at, deg: t.deg, legAtM: t.legAtM })));
   const first = op.parts[0] && op.parts[0].run;
   const trolledM = legs.reduce((a, l) => a + l.lengthM, 0);
   const upM = op.parts.filter((p) => p.kind === 'run').reduce((a, p) => a + (p.run.upM || 0), 0);
@@ -976,6 +1083,7 @@ export function optionLoop(day, i) {
     mode: 'areas', ramp: day.ramp, cove: first ? first.upCoords : null, coveM: first ? first.upM : 0,
     legs, petals: [], trolledM, runM: upM, minutes, budgetMin: day.budgetMin, lineFt: day.lineFt,
     option: i, optionLabel: op.label, day,
+    turns: legs.reduce((a, l) => a + ((l.turns || []).length), 0), linesIn,
     score: { structure: 0, fish: 0, passes: 0 },
   };
 }

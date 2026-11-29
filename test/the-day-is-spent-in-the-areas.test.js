@@ -177,10 +177,10 @@ test('a move between loops goes with the divers only over water they clear; over
     if (m.kind === 'up') assert.ok(m.floorFt < 30 && m.m >= MIN_MOVE_M, `${m.m} m over ${m.floorFt}`);
     if (m.kind === 'join') assert.ok(m.m < MIN_MOVE_M);
   }
-  // every minute: the loops, the moves, what is his
+  // every minute: the loops, the moves, what the wide turns between them give back (plan-turns.js), what is his
   const onLoops = step.lapList.reduce((a, l) => a + l.minutes, 0);
   const moving = step.moveList.reduce((a, m) => a + m.minutes, 0);
-  assert.ok(Math.abs(onLoops + moving - step.min) <= 2, `${onLoops} + ${moving} vs ${step.min}`);
+  assert.ok(Math.abs(onLoops + moving - step.givenBackMin - step.min) <= 2, `${onLoops} + ${moving} - ${step.givenBackMin} vs ${step.min}`);
   const said = optionLines(BAR_DAY, op).join('\n');
   assert.match(said, /moving between them at 3 mph with Berkley Deep Hit Stick 9 and Berkley Flicker Minnow 11D/);
   assert.match(said, /moving with the lines up where the water between is too shallow for them/);

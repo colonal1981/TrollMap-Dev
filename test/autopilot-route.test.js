@@ -50,6 +50,8 @@ test('the day is its loops and the runs between them, in order', () => {
   assert.deepEqual(p.map((q) => q.name), ['Run to loop 1', 'Loop 1', 'Run to loop 2', 'Loop 2', 'The way home']);
   assert.deepEqual(p[1].legIds, ['b', 'c', 'd']);
   assert.deepEqual(p.map((q) => q.kind), ['run', 'loop', 'run', 'loop', 'run']);
+  // a loop from the loop planner closes on its start: the box goes round it again until he says
+  assert.ok(p.filter((q) => q.kind === 'loop').every((q) => q.closed === true));
   assert.ok(Math.abs(p[0].lengthM - 300) < 2);
 });
 

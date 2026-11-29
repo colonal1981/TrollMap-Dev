@@ -120,7 +120,8 @@ function lineM(coords) {
  * The plan's day as the pieces the box follows, in the order the boat meets them.
  *
  * @param {object} plan   window._planV2: `legs[]` each with `coordinates` [[lon, lat]...], `type`, `role`, `runId`
- * @returns {{kind:'loop'|'run', name:string, loopN:number|null, coords:number[][], lengthM:number, legIds:string[]}[]}
+ * @returns {{kind:'loop'|'run', closed?:boolean, name:string, loopN:number|null, coords:number[][], lengthM:number, legIds:string[]}[]}
+ *   `closed` on a loop: whether the box goes round it again (a lap in an area does not: it ends where the next starts)
  */
 export function dayPieces(plan) {
   const out = [];
@@ -160,6 +161,12 @@ export function dayPieces(plan) {
   // second "Loop 1".
   let seq = 0;
   for (const p of out) if (p.kind === 'loop') p.seq = ++seq;
+  // A LAP IN AN AREA IS FISHED ONE WAY. Its turns are wide (plan-turns.js; Ryan, 11/28: "big wide turns always"), and
+  // the turn onto the next lap is the end of this one, so a lap ends where the next one's straight starts, not where it
+  // began. Closed, the box would run from that end straight back to the start: the sharp turn the plan took out. So
+  // it goes in one way; at its end the box holds the heading and the phone asks for the next leg. A loop from the
+  // plain loop planner still closes on its start and goes round again until he says.
+  for (const p of out) if (p.kind === 'loop') p.closed = !/^area/.test(p.key);
   out.forEach((p, i) => {
     p.lengthM = Math.round(lineM(p.coords));
     if (p.kind === 'loop') p.name = `Loop ${p.seq}`;

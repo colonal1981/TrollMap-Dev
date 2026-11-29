@@ -66,6 +66,7 @@ import { planFromWater } from './plan-from-water.js';
 import { trollShape, asTrolled } from './plan-troll-day.js';
 import { marksForPlan } from './garmin-marks.js';
 import { trollLoopAsync, loopPieces, loopSteps, loopLine, linesSaid, marksAlong, SAME_WATER_M } from './plan-troll-loop.js';
+import { ACROSS_M, MIN_ACROSS_M } from './plan-turns.js';
 import { hasPosition, oneFishEach } from '../utils/catch-pins.js';
 import { DEFAULT_STOP_MIN } from './plan-assemble.js';
 import { buildSmartPlanV2, modelAsker, waterRouter } from './smart-plan-v2.js';
@@ -1712,11 +1713,18 @@ export function layAreaOption(i) {
   T.loopWhy = null; T.loopNoWater = false;
   paint();
   const el = $('wgStatus');
-  if (el) { el.textContent = areaDaySaid(day, i, { rampName: T.rampName, species: T.species }); el.style.color = 'var(--muted)'; }
+  if (el) { el.textContent = areaDaySaid(day, i, { rampName: T.rampName, species: T.species, loop }); el.style.color = 'var(--muted)'; }
   return loop;
 }
 
 const miles = (m) => `${((Number(m) || 0) / 1609.344).toFixed(1)} mi`;
+/** "area1-lap3-out" as "lap 3, on the way out"; "area1-move2" as "move 2"; "run-home" as "the run home". */
+const legSaid = (name) => {
+  const m = /lap(\d+)-(out|back)$/.exec(String(name || ''));
+  if (m) return `lap ${m[1]}, on the way ${m[2]}`;
+  const v = /move(\d+)$/.exec(String(name || ''));
+  return v ? `move ${v[1]}` : String(name || '').replace(/-/g, ' ');
+};
 
 
 /** Whether a landing is shut on the plan's day: the operator's notices first, then what no feed carries. */
@@ -1725,7 +1733,7 @@ function closedNow(l) {
 }
 
 /** The area day in words: the areas, then the option chosen, step by step. For the status line and the prompt. */
-export function areaDaySaid(day, i, { rampName = '', species = '' } = {}) {
+export function areaDaySaid(day, i, { rampName = '', species = '', loop = null } = {}) {
   const op = day.options[i];
   const sp = species || 'fish';
   const rep = day.reports || {};
@@ -1748,6 +1756,12 @@ export function areaDaySaid(day, i, { rampName = '', species = '' } = {}) {
     + (yours.length ? 'Your catches chose only the area named for them; the day starts on the reports\' area unless you pick yours.'
                     : 'Your catches did not choose any of this.')
     + (day.left.length ? ` Left out: ${day.left.map((a) => `${a.name}, ${a.left}`).join('; ')}.` : '')
+    // EVERY TURN WITH THE LINES OUT IS A WIDE ONE (plan-turns.js; Ryan, 11/28: "big wide turns always"), and where the
+    // water leaves no room for one, he is told where to have the lines in.
+    + (loop && loop.turns ? ` Every turn with the lines out is wide: ${loop.turns} of them, ${ACROSS_M} m across where the water holds it and never under ${MIN_ACROSS_M} m.` : '')
+    + (loop && loop.linesIn && loop.linesIn.length
+      ? ` Lines in to turn at ${loop.linesIn.map((t) => `${legSaid(t.leg)}, ${miles(t.legAtM)} in (a ${Math.abs(t.deg)}° bend with no room to turn wide)`).join('; ')}.`
+      : '')
     + (day.coveCrossesShore ? ` The way out of ${rampName || 'the ramp'} runs past charted docks and shore lines, so it is drawn on the depth chart alone — steer it by eye.` : '');
 }
 
