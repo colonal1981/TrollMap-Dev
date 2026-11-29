@@ -233,21 +233,19 @@ export function buildGPX(data) {
     lines.push(`    </trkseg>`, `  </trk>`);
   }
 
-  // -- CUE LINES, WRITTEN AS ROUTES ---------------------------------------------------
+  // -- ROUTES: ONLY ONES HE LOADED HIMSELF ---------------------------------------------
   //
-  // Not because a route is wanted on the unit, but because a route is the only thing it
-  // will convert into a BOUNDARY, and a boundary is the only object on a 93sv that alarms
-  // on a place you are not navigating to. `Edit Route > Save as Boundary`, then
-  // `Alarm > Warning Dist.` -- two taps, per cue he cares about.
+  // The plan wrote its cues here as routes until 2026-11-29, because a route is what the unit
+  // turns into a boundary. Ryan, 11/29: "make sure the boundary files and routes that could
+  // build them go away as well" -- the phone's popups say those things now (plan-popups.js).
+  // So no route the plan made is written, even one left on a saved day; a GPX he loaded keeps
+  // its own.
   //
   // `CalculationMode: Direct` on every point is what stops the unit trying to auto-route
   // between them. It is what Garmin's own desktop app writes, read off the predecessor's
-  // export on 2026-08-26.
-  //
-  // NO NAME ON A ROUTE POINT. Named ones are drawn as labelled marks: 425 of them across
-  // one plan turned the north shore of Wateree into a bead chain, and Ryan's verdict on
-  // that file was \"full looked very busy\".
+  // export on 2026-08-26. No name on a route point: named ones draw as labelled marks.
   for (const r of (data.routes || [])) {
+    if (!r || r.smartPlan || r.cueKind) continue;
     if (!Array.isArray(r.pts) || r.pts.length < 2) continue;
     lines.push(`  <rte>`, `    <name>${esc(r.name)}</name>`);
     for (const p of r.pts) {

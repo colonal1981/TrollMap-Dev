@@ -40,7 +40,7 @@
 
 import { state } from '../core/state.js';
 import { LEG_COLORS, LOOP_COLORS, TRANSIT_COLOR, RETURN_COLOR, loopColor, loopOf } from './plan-to-timeline.js';
-import { metresBetween, markLabel } from './plan-candidates.js';
+import { markLabel } from './plan-candidates.js';
 import { todayDepthFt } from '../utils/water-conditions.js';
 
 // ── EVERY DEPTH THAT GOES ON THE UNIT IS TODAY'S ─────────────────────────────────────────────
@@ -209,38 +209,18 @@ export function stopUnit(stop, drawdownFt = null) {
 }
 
 
-// -- THE CUES, AS LINES THE UNIT CAN MAKE A BOUNDARY FROM ---------------------------------
+// -- NOTHING HERE ALARMS, AND NOTHING HERE CAN BE MADE INTO A BOUNDARY ---------------------------
 //
-// A waypoint on this unit is scenery. Measured against the whole 172-page manual on 2026-08-26:
-// the word "proximity" does not appear in it, no waypoint carries an alarm, and the only
-// distance-to-a-place alarm is Arrival, which fires on the ONE destination you are actively
-// navigating to. Ryan, who owns it: "they do not work for just random waypoints."
-//
-// A BOUNDARY IS THE ONLY OBJECT THAT CAN SAY "YOU ARE NEAR A PLACE YOU ARE NOT GOING TO",
-// and a hundred of them can be armed at once. It cannot be shipped -- his unit's own export
-// contains waypoints, routes and tracks and no boundary at all -- but it can be MADE from a
-// route in two taps: Where To > Routes > Edit Route > Save as Boundary. So the app writes the
-// route and he converts the ones he wants. His framing, and it is the whole design in six
-// words: "so you have trolling tracks and notification boundaries."
-//
-// WHY A TRIANGLE AND NOT THE LEG ITSELF. Converting closes the shape, and a leg closed end-to-
-// start crosses itself on the return chord -- measured on his 8/26 plan, all five legs clean as
-// open lines and every one of them gaining exactly one intersection when closed, which is the
-// `Conversion failed. A boundary cannot have any intersections.` he hit. A small triangle has
-// nothing to cross. Six 12-point rings converted on his unit at radii from 10 m to 100 m, four
-// of them sitting on top of a leg, so neither size nor overlapping another object is a rule.
-//
-// The alarm on a converted object is Warning Dist. only -- all six came back offering no
-// Entering/Exiting, because those belong to areas and circles drawn on the map. So the shape
-// wants to be SMALL and the warning distance does the work: a 20 m triangle with a 50 yd
-// warning is a disc, where a big ring would have been a doughnut.
-const CUE_LINE_M = 20;
-
-/**
- * How far a stop can sit from a leg's start before both deserve their own alarm. Two cues firing
- * in the same fifty yards is one cue and one nuisance.
- */
-const CUE_FOLD_M = 100;
+// Until 2026-11-29 this file wrote a small triangle per leg start, stop and lure change as a GPX
+// route ("cue lines"), for him to turn into boundaries on the unit, and adm.js wrote the same as an
+// ADM boundary file for the card; every leg start had a green flag carrying the Contour alarm band
+// and a red flag at its end. Ryan, 11/29, with the phone where he can see it all day: "we can
+// actually use popups instead of boundaries to tell me where the casting stops are or speed changes
+// or pretty much any change in the app", then "lets build that... make sure the boundary files and
+// routes that could build them go away as well". So the cue lines, the ADM writer and the leg flags
+// are gone, and the phone says each of those things a minute before the place (plan-popups.js,
+// shown by the steering panel). The unit gets the tracks and the marks: the launch, each stop and
+// lure change where it happens, the charted structure, and the options.
 
 /**
  * The Contour alarm's half-width, in feet. Ryan, 2026-08-26: "i would probably give at least 5 ft
@@ -250,105 +230,6 @@ const CUE_FOLD_M = 100;
  * Shading`, so one band is heard and seen.
  */
 export const HAND_STEER_BAND_FT = 5;
-
-/**
- * A NAME THE UNIT WILL NOT EAT. His route list showed `L1 · 15.1 ft` stored and displayed as
- * `L1  151 FT` -- separator gone, decimal gone, upcased -- while `L2 · 25.9 ft` beside it came
- * through whole. The period is the character that can turn one number into another, so no name
- * built here contains one.
- */
-function cueSafe(s) {
-  return String(s == null ? '' : s)
-    .replace(/\./g, '-')
-    .replace(/\u00b7/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 24);
-}
-
-/**
- * The band he sets the Contour alarm and Depth Shading to for one leg -- `10-20ft` -- around
- * TODAY's water, because the alarm reads the sounder. One function for the leg's cue line and its
- * start waypoint, so the two names on the unit cannot give him two bands for one leg.
- */
-function legBand(leg) {
-  if (!leg || leg.depthFt == null) return null;
-  const d = Math.round(Number(todayOnLeg(leg, leg.depthFt)));
-  return Number.isFinite(d) ? `${d - HAND_STEER_BAND_FT}-${d + HAND_STEER_BAND_FT}ft` : null;
-}
-
-/** A triangle CUE_LINE_M across, centred on the cue. Closed by the unit it has no crossings. */
-function cueTriangle(name, lat, lon, cueKind, legId, runId, color = null) {
-  const dLat = (CUE_LINE_M / 2) / 111320;
-  const dLon = (CUE_LINE_M / 2) / (111320 * Math.cos(lat * Math.PI / 180) || 1);
-  return {
-    name: cueSafe(name),
-    pts: [[lat - dLat, lon - dLon], [lat + dLat, lon], [lat - dLat, lon + dLon]],
-    cueKind, legId, planRunId: runId, smartPlan: true,
-    // THE LEG'S COLOUR, so the boundary made from this draws like the track it belongs to. Save
-    // ADM writes it (adm.js); a route in a GPX carries no colour, so there it goes unused.
-    color,
-  };
-}
-
-/** Each leg's id to the colour its track draws in, counted the way planTracks() counts. */
-function legColours(plan) {
-  const out = new Map();
-  let trollN = 0;
-  for (const leg of ((plan && plan.legs) || [])) {
-    out.set(leg.id, legColor(leg, leg.type === 'troll' ? trollN : 0));
-    if (leg.type === 'troll') trollN += 1;
-  }
-  return out;
-}
-
-/**
- * One cue line per stop, per lure change, and per trolling leg start.
- *
- * DERIVED FROM THE WAYPOINTS, NOT FROM A SECOND WALK OF THE PLAN. planWaypoints() already
- * resolved every one of these positions; walking the plan again would be a second source of the
- * same fact and the two would drift.
- *
- * The leg-start line carries the band in its NAME, because the alarm's job there is to remind him
- * to change a setting and the setting is what he needs to read: `L1 10-20ft`.
- *
- * `depth` cues get no line on purpose. Once the Contour alarm is set the sounder answers them
- * from the actual bottom, which is better than a place the plan guessed at.
- *
- * @param {object} plan
- * @param {Array}  waypoints  the output of planWaypoints()
- * @param {string} [runId]
- */
-export function planCueLines(plan, waypoints = [], runId = null) {
-  const out = [];
-  const colours = legColours(plan);
-  const band = new Map();          // waypoint -> the band its name should also carry
-  for (const leg of ((plan && plan.legs) || [])) {
-    if (leg.type === 'transit' || leg.depthFt == null) continue;
-    const co = leg.coordinates || [];
-    if (co.length < 2) continue;
-    const text = legBand(leg);
-    if (!text) continue;
-    const near = waypoints.find((w) => w.castingStop && !band.has(w)
-      && metresBetween(co[0], [w.lon, w.lat]) <= CUE_FOLD_M);
-    if (near) band.set(near, text);
-    else out.push(cueTriangle(`${leg.id} ${text}`, co[0][1], co[0][0], 'band', leg.id, runId,
-                              colours.get(leg.id) || null));
-  }
-  for (const w of waypoints) {
-    if (!(w.castingStop || w.lureChange)) continue;
-    // A FOLDED STOP IS RENAMED, NOT APPENDED TO. `S1-1 hump 12ft 10-20ft` puts two depths in one
-    // name and neither of them reads. The band is the half he has to act on -- it is why this
-    // alarm exists -- and the stop's own structure and depth are already on the waypoint sitting
-    // at the same spot, with the note. So the id identifies it and the band tells him what to do.
-    const b = band.get(w);
-    const id = cueSafe(w.name).split(' ')[0];
-    out.push(cueTriangle(b ? `${id} ${b}` : (w.routeName || w.name), w.lat, w.lon,
-                         w.lureChange ? 'change' : 'stop', w.legId || null, runId,
-                         colours.get(w.legId) || null));
-  }
-  return out;
-}
 
 /**
  * One track per leg, in leg order. Pure — no state, no window.
@@ -544,101 +425,15 @@ export function markSymbol(type, bendSide, depthFt) {
 
 
 
-/**
- * The leg start's comment, the second line on the unit: the two settings he makes there, in twenty
- * characters. `alarm 27-37 shd28-38` where the chart's shading pair differs from today's alarm
- * pair, `alarm & shade 27-37` where they are the same.
- */
-function startComment(band, shade) {
-  if (!band) return null;
-  const b = band.replace(/ft$/, '');
-  const s = shade ? shade.replace(/ft$/, '') : b;
-  if (s === b) {
-    return fitUnit([`alarm & shade ${band}`, `alarm & shade ${b}`, `alarm+shade ${b}`], UNIT_CHARS.comment);
-  }
-  return fitUnit([`alarm ${b} shade ${s}`, `alarm ${b} shd ${s}`, `alarm ${b} shd${s}`,
-                  `alm ${b} shd${s}`, `${b} / ${s}`], UNIT_CHARS.comment);
-}
-
 export function planWaypoints(plan, launch = null, runId = null, opts = {}) {
   const out = [];
   if (Array.isArray(launch) && Number.isFinite(launch[0]) && Number.isFinite(launch[1])) {
     out.push({ name: 'Launch', lat: launch[1], lon: launch[0], sym: 'Boat Ramp',
                role: 'launch_ramp', scoutWaypoint: true, planRunId: runId });
   }
-  // ── WHERE EACH LEG STARTS AND ENDS, AS A PLACE HE CAN GO TO ─────────────────────────────────
-  //
-  // Ryan, 2026-09-27: "for navigating a track it only gives you from beginning or end and then
-  // draws a line to get to track but doesn't get you to the beginning". Follow Track offers Forward
-  // or Backward and nothing else (UHD2 manual, "Browsing for and Navigating a Recorded Track"), and
-  // nothing on the unit marked where a leg starts: his 9/28 plan wrote the ramp, four stops and 34
-  // structure marks, and the only object at a leg's start was its cue route. A waypoint is what Go
-  // To takes him to. Offered this, a date on every name and fewer cue routes, he chose this.
-  //
-  // `Flag, Green` and `Flag, Red` came out of his own unit's exports (see MARK_SYMBOL), and no other
-  // mark in this file is a green or a red flag, so a start and an end read as what they are.
-  //
-  // THE START CARRIES THE BAND, the same text as the leg's cue line (legBand), because the start is
-  // where he sets the Contour alarm and Depth Shading for the leg.
-  //
-  // ONE END MARK PER PLACE, AND THE PLACE IS EXACT. A leg fished back starts on the very coordinate
-  // the one before it ended on, and ends on that one's start. There the start is kept -- `L2 start`
-  // says what to do at that spot and `L1 end` would sit on top of it. Equal coordinates, not near
-  // ones: no distance is chosen here.
-  //
-  // BUT EVERY START GETS ITS FLAG, even where starts share a spot. This kept the first mark to claim
-  // a spot, which was harmless while only an end could land on a start -- and then the day became
-  // loops from the ramp, all of them starting on one coordinate. Ryan's 10/5 Rowland plan (built
-  // 10/4): three loops, and the one green flag at their start read `L1 22-32ft`; nothing on the unit
-  // but the cue routes said 18-28 for loop 2 or 14-24 for loop 3, which is the one thing a start is
-  // there to tell him. *"you can fix the little things you found"*. A start is dropped now only when
-  // an earlier start on that spot already carries the same band -- a third pass of one leg, which
-  // starts where the first did and is set the same, still gets no second flag.
-  const legs = ((plan && plan.legs) || []).filter((leg) => leg.type !== 'transit'
-    && Array.isArray(leg.coordinates) && leg.coordinates.length >= 2);
-  const sameSpot = (p, q) => p[0] === q[0] && p[1] === q[1];
-  const startSpots = legs.map((leg) => leg.coordinates[0]);
-  const placed = [];
-  const startsPlaced = [];
-  for (const leg of legs) {
-    const co = leg.coordinates;
-    const start = co[0];
-    const end = co[co.length - 1];
-    const band = legBand(leg);
-    // Depth Shading paints the CHART, which has no level offset on the unit, so where the lake is
-    // off its chart's level the shading pair is the chart's and only the alarm's is today's.
-    const shade = legBand({ ...leg, drawdownFt: null });
-    // `L3 27-37ft`, NOT `L3 start 27-37ft`: his unit keeps ten characters, and that read
-    // `L3 start 2`. The green flag already says it is a start; the band is what he sets there.
-    const startName = band ? fitUnit([cueSafe(`${leg.id} ${band}`), cueSafe(`${leg.id} ${band.replace(/ft$/, '')}`)],
-                                     UNIT_CHARS.name)
-      : cueSafe(`${leg.id} start`);
-    if (!startsPlaced.some((p) => sameSpot(p.at, start) && p.band === band)) {
-      startsPlaced.push({ at: start, band });
-      placed.push(start);
-      out.push({
-        name: startName,
-        cmt: startComment(band, shade),
-        lat: start[1], lon: start[0], sym: 'Flag, Green',
-        legStart: true, scoutWaypoint: true, planRunId: runId,
-        legId: leg.id, atM: leg.startM || 0,
-        tacticalNote: !band ? `start of ${leg.id}`
-          : shade && shade !== band
-            ? `start of ${leg.id}: Contour alarm ${band}; Depth Shading ${shade} on the chart`
-            : `start of ${leg.id}: Contour alarm and Depth Shading ${band}`,
-      });
-    }
-    if (!startSpots.some((p) => sameSpot(p, end)) && !placed.some((p) => sameSpot(p, end))) {
-      placed.push(end);
-      out.push({
-        name: cueSafe(`${leg.id} end`),
-        lat: end[1], lon: end[0], sym: 'Flag, Red',
-        legEnd: true, scoutWaypoint: true, planRunId: runId,
-        legId: leg.id, atM: (leg.startM || 0) + (leg.lengthM || 0),
-        tacticalNote: `end of ${leg.id}`,
-      });
-    }
-  }
+  // NO FLAG AT A LEG'S START OR END. They were there to Go To and to carry the Contour alarm band to
+  // set (9/27); the steering box takes him along the legs and the phone says what changes at each
+  // start (plan-popups.js). Ryan, 11/29: "lets build that".
   for (const leg of ((plan && plan.legs) || [])) {
     for (const s of (leg.stops || [])) {
       const at = Array.isArray(s.at) && s.at.length === 2 ? s.at : null;
@@ -646,8 +441,6 @@ export function planWaypoints(plan, launch = null, runId = null, opts = {}) {
       const unit = stopUnit(s, legDrawdown(leg));
       out.push({
         name: unit.name, cmt: unit.cmt, lat: at[1], lon: at[0], sym: 'Fishing Area',
-        // A route keeps fifteen, so the stop's cue line has room for the depth too.
-        routeName: fitUnit([`${s.id} ${unit.cmt}`, unit.name], UNIT_CHARS.route),
         // `castingStop` is what parsers.js:111 turns into the GPX type CAST and what
         // smart-plan-ui.js filters on, so a stop written here replaces the one it would make
         // rather than sitting beside it.
@@ -686,6 +479,10 @@ export function planWaypoints(plan, launch = null, runId = null, opts = {}) {
   //     work."
   //
   // Unresolved on purpose. A mark at the place is worth having on its own.
+  //
+  // RESOLVED 2026-11-29, ON THE PHONE. The phone now rides where he can see it all day with the app
+  // open, and the steering panel puts each change up a minute before its place off the box's GPS
+  // (plan-popups.js). This mark stays: it is where the change is, on the chart.
   for (const c of ((plan && plan.changes) || [])) {
     const at = pointAtM(plan, c.atM);
     if (!at || !Number.isFinite(at[0]) || !Number.isFinite(at[1])) continue;
@@ -698,7 +495,6 @@ export function planWaypoints(plan, launch = null, runId = null, opts = {}) {
       // whole lure.
       name: fitUnit([`${rod} ${to}`], UNIT_CHARS.name),
       cmt: fitUnit([`${rod} tie on ${to}`, `${rod} ${to}`], UNIT_CHARS.comment),
-      routeName: fitUnit([`${rod} ${to}`], UNIT_CHARS.route),
       legId: legAtM(plan, c.atM),
       // NOT `Fish`. His unit's own export used seven symbols and that was not one of them, so it
       // was very likely drawing as the default pin. A blue pin is in the grid he read off the
@@ -940,17 +736,16 @@ export function materialisePlan(plan, o = {}) {
   // A day laid as options carries the others beside its own legs (see optionTracks()).
   const tracks = [...planTracks(plan, runId), ...optionTracks(o.options, runId)];
   const waypoints = [...planWps, ...optionWaypoints(o.options, runId)];
-  const cueLines = planCueLines(plan, planWps, runId);
 
   // Everything this app generated goes; everything the user loaded stays.
   state.DATA.tracks = [...state.DATA.tracks.filter((t) => !t.scoutRoute && !t.smartPlan), ...tracks];
   state.DATA.waypoints = [...state.DATA.waypoints.filter((w) => !w.scoutWaypoint && !w.castingStop
                                                                 && !w.chartMark),
                           ...waypoints];
-  // The cue lines are ours the same way the tracks are, so the cleaner treats them the same.
-  state.DATA.routes = [...state.DATA.routes.filter((r) => !r.smartPlan), ...cueLines];
+  // NO ROUTES OF OURS. The plan wrote cue lines here, routes he turned into boundaries on the unit, until 11/29; a
+  // plan built before then may have left some, and they go with the rest of the last run.
+  state.DATA.routes = state.DATA.routes.filter((r) => !r.smartPlan);
 
   return { runId, tracks: tracks.length, waypoints: waypoints.length,
-           cueLines: cueLines.length,
            trackPoints: tracks.reduce((a, t) => a + t.pts.length, 0) };
 }

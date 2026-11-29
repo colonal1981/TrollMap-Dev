@@ -2,7 +2,7 @@ import { describe, it, expect } from './expect-shim.mjs';
 import { readFileSync } from 'node:fs';
 import { assemblePlan, planRoute } from '../js/modules/plan-assemble.js';
 import { state } from '../js/core/state.js';
-import { materialisePlan, planTracks, planWaypoints, trackName, legColor, planCueLines,
+import { materialisePlan, planTracks, planWaypoints, trackName, legColor,
          HAND_STEER_BAND_FT } from '../js/modules/plan-tracks.js';
 import { metresBetween } from '../js/modules/plan-candidates.js';
 import { planToTimeline, LEG_COLORS, TRANSIT_COLOR, RETURN_COLOR }
@@ -121,16 +121,15 @@ describe('plan-tracks — the route reaches state.DATA', () => {
     }
   });
 
-  it('waypoints are the launch, each leg’s start and end, and one stop each, at the stop’s own position', () => {
+  it('waypoints are the launch and one stop each, at the stop’s own position', () => {
     const p = plan();
     const stops = p.legs.flatMap((l) => l.stops || []);
     const wpts = planWaypoints(p, LAUNCH, 'run1');
-    // 2026-09-27: each leg's start and end joined the list (a-leg-has-a-start-he-can-go-to.test.js),
-    // so a stop is found by what it is rather than by where it sits in the array.
+    // Each leg's start and end had a flag from 2026-09-27 to 11-29; the phone says what changes there now.
     const legMarks = wpts.filter((w) => w.legStart || w.legEnd);
     const cast = wpts.filter((w) => w.castingStop);
-    expect(legMarks.length).toBe(4);                 // two separate legs, a start and an end each
-    expect(wpts.length).toBe(1 + legMarks.length + stops.length);
+    expect(legMarks.length).toBe(0);
+    expect(wpts.length).toBe(1 + stops.length);
     expect(cast.length).toBe(stops.length);
     expect(wpts[0].name).toBe('Launch');
     expect(wpts[0].lat).toBe(LAUNCH[1]);
@@ -576,7 +575,10 @@ describe('a leg colour survives the trip to the chartplotter', () => {
 // and a trolling leg closed end-to-start crosses its own return chord — all five legs of his
 // 8/26 plan were clean as open lines and every one gained exactly one crossing when closed.
 // ---------------------------------------------------------------------------
-describe('the cues ship as lines the unit can make boundaries from', () => {
+// THE CUES DO NOT SHIP AS ROUTES ANY MORE. Until 2026-11-29 a triangle per leg start, stop and lure change went to the
+// unit as a route for him to make a boundary from. Ryan, 11/29: popups "instead of boundaries", and "make sure the
+// boundary files and routes that could build them go away as well".
+describe('no route the plan makes reaches the unit', () => {
   const legs = [
     { id: 'L1', type: 'troll', depthFt: 15.1, startM: 0, lengthM: 1000, stops: [], marks: [],
       coordinates: [[-80.80, 34.40], [-80.79, 34.40], [-80.78, 34.40]] },
@@ -587,70 +589,28 @@ describe('the cues ship as lines the unit can make boundaries from', () => {
   ];
   const p = { legs, changes: [
     { id: 'C1', atM: 1050, rodId: 'rod2', cost: 'snap', from: 'shad rap', to: 'umbrella rig' }] };
-  const lines = () => planCueLines(p, planWaypoints(p, null, 'r1'), 'r1');
 
-  it('writes one per trolling leg start and one per lure change, and none for a transit', () => {
-    const L = lines();
-    expect(L.filter((x) => x.cueKind === 'band').map((x) => x.legId)).toEqual(['L1', 'L2']);
-    expect(L.filter((x) => x.cueKind === 'change').length).toBe(1);
-    // A depth cue never becomes a boundary. Once the Contour alarm is set the sounder answers it
-    // from the actual bottom, which beats a place the plan guessed at.
-    expect(L.some((x) => x.cueKind === 'depth')).toBe(false);
-  });
-
-  it('the leg line carries the band to set, at the offset he asked for', () => {
-    const b = lines().filter((x) => x.cueKind === 'band');
-    // Ryan: "i would probably give at least 5 ft offset because i am hand steering."
-    expect(HAND_STEER_BAND_FT).toBe(5);
-    expect(b[0].name).toBe('L1 10-20ft');
-    expect(b[1].name).toBe('L2 21-31ft');
-  });
-
-  it('no cue name contains a period — that is the character the unit eats', () => {
-    // `L1 · 15.1 ft` came back off his unit as `L1  151 FT`. A name that turns fifteen feet into
-    // a hundred and fifty-one is worse than no name, so none of these can carry the character.
-    for (const x of lines()) expect(x.name.includes('.')).toBe(false);
-    for (const x of lines()) expect(x.name.length).toBeLessThanOrEqual(24);
-  });
-
-  it('every cue line is a shape the unit will accept, closed', () => {
-    // The exact test the 93sv applies. A leg fails it; these must not.
-    const cross = (a, b, c, d) => {
-      const cw = (p1, p2, p3) => (p3[1] - p1[1]) * (p2[0] - p1[0]) > (p2[1] - p1[1]) * (p3[0] - p1[0]);
-      return cw(a, c, d) !== cw(b, c, d) && cw(a, b, c) !== cw(a, b, d);
-    };
-    for (const x of lines()) {
-      expect(x.pts.length).toBeGreaterThanOrEqual(3);
-      const q = [...x.pts, x.pts[0]];               // closed, the way conversion closes it
-      let hits = 0;
-      for (let i = 0; i < q.length - 1; i++) {
-        for (let j = i + 2; j < q.length - 1; j++) {
-          if (i === 0 && j === q.length - 2) continue;
-          if (cross(q[i], q[i + 1], q[j], q[j + 1])) hits++;
-        }
-      }
-      expect(hits).toBe(0);
-    }
-  });
-
-  it('a stop on top of the leg start absorbs the band instead of alarming twice', () => {
-    const withStop = { legs: [{ ...legs[0],
-      stops: [{ id: 'S1.1', atM: 5, structure: 'hump', depthFt: 12, rods: ['R6'],
-                at: [-80.80, 34.40] }] }], changes: [] };
-    const L = planCueLines(withStop, planWaypoints(withStop, null, 'r1'), 'r1');
-    expect(L.filter((x) => x.cueKind === 'band').length).toBe(0);
-    const stop = L.find((x) => x.cueKind === 'stop');
-    expect(stop.name.endsWith('10-20ft')).toBe(true);
-    expect(stop.name.includes('.')).toBe(false);      // S1.1 becomes S1-1
-  });
-
-  it('materialisePlan puts them on state.DATA.routes and wipes only the previous run', () => {
+  it('materialisePlan writes no route, takes the last plan\'s cue lines away, and leaves his own', () => {
     state.DATA = { waypoints: [], tracks: [],
                    routes: [{ name: 'mine', pts: [[1, 2], [3, 4]] },
-                            { name: 'old cue', pts: [[1, 2], [3, 4]], smartPlan: true }] };
+                            { name: 'old cue', pts: [[1, 2], [3, 4], [5, 6]], smartPlan: true, cueKind: 'band' }] };
     const r = materialisePlan(p, { runId: 'r2' });
-    expect(r.cueLines).toBe(planCueLines(p, planWaypoints(p, null, 'r2'), 'r2').length);
-    expect(state.DATA.routes.some((x) => x.name === 'mine')).toBe(true);
-    expect(state.DATA.routes.some((x) => x.name === 'old cue')).toBe(false);
+    expect(r.cueLines).toBe(undefined);
+    expect(state.DATA.routes.map((x) => x.name)).toEqual(['mine']);
+  });
+
+  it('the GPX writes his own routes and never one the plan made, even one left on a saved day', () => {
+    const gpx = buildGPX({ waypoints: [], tracks: [],
+      routes: [{ name: 'mine', pts: [[34.4, -80.8], [34.41, -80.79]] },
+               { name: 'L1 10-20ft', pts: [[34.4, -80.8], [34.401, -80.8], [34.4, -80.801]], smartPlan: true, cueKind: 'band' }] });
+    expect(gpx.includes('<name>mine</name>')).toBe(true);
+    expect(gpx.includes('L1 10-20ft')).toBe(false);
+  });
+
+  it('the lure change is still a mark at its place, and nothing alarms', () => {
+    const w = planWaypoints(p, null, 'r1');
+    expect(w.filter((x) => x.lureChange).length).toBe(1);
+    expect(w.some((x) => x.legStart || x.legEnd)).toBe(false);
+    expect(HAND_STEER_BAND_FT).toBe(5);
   });
 });

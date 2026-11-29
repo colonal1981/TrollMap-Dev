@@ -80,23 +80,12 @@ describe('the water state carries it, and the offset is against it', () => {
   });
 });
 
-describe('the start flag tells the alarm from the shading', () => {
-  it('the alarm band is today\'s water and the shading band is the chart', () => {
+// The start flag that told the alarm band from the shading band went on 2026-11-29 with the other leg flags
+// (plan-tracks.js); the report's table still gives both, per leg.
+describe('no start flag carries an alarm band to the unit', () => {
+  it('a leg off its chart\'s level writes no flag at its start', () => {
     const leg = { id: 'L1', type: 'troll', depthFt: 20, drawdownFt: 1.2, startM: 0, lengthM: 900,
                   coordinates: [[-80.72, 34.37], [-80.71, 34.37]], stops: [], marks: [] };
-    const start = planWaypoints({ legs: [leg] }).find((w) => w.legStart);
-    assert.equal(start.name, 'L1 14-24ft');                  // 20 - 1.2 = 18.8, the sounder's
-    // The comment is the line his unit shows under the name, twenty characters of it.
-    assert.equal(start.cmt, 'alarm 14-24 shd15-25');
-    assert.equal(start.tacticalNote,
-      'start of L1: Contour alarm 14-24ft; Depth Shading 15-25ft on the chart');
-  });
-
-  it('with no offset the two are one band', () => {
-    const leg = { id: 'L1', type: 'troll', depthFt: 20, startM: 0, lengthM: 900,
-                  coordinates: [[-80.72, 34.37], [-80.71, 34.37]], stops: [], marks: [] };
-    const start = planWaypoints({ legs: [leg] }).find((w) => w.legStart);
-    assert.equal(start.tacticalNote, 'start of L1: Contour alarm and Depth Shading 15-25ft');
-    assert.equal(start.cmt, 'alarm & shade 15-25');
+    assert.equal(planWaypoints({ legs: [leg] }).filter((w) => w.legStart).length, 0);
   });
 });

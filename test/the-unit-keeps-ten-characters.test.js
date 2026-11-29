@@ -11,17 +11,16 @@
 //
 // What these hold:
 //   1. fitUnit() takes the first candidate that fits, and unitLabel() keeps the depth whole;
-//   2. every waypoint a plan writes fits 10, every comment 20, every cue line 15, every track 20;
-//   3. the GPX carries the comment;
-//   4. each cue line carries its leg's colour, a lure change included, and the ADM writes it as
-//      Garmin's colour index.
+//   2. every waypoint a plan writes fits 10, every comment 20, every track 20;
+//   3. the GPX carries the comment.
+// The cue lines (15 characters, a route each) and the ADM boundaries in their legs' colours went on 2026-11-29: Ryan,
+// popups "instead of boundaries" (plan-popups.js).
 
 import { describe, it } from './expect-shim.mjs';
 import assert from 'node:assert/strict';
-import { fitUnit, unitLabel, UNIT_CHARS, planWaypoints, planCueLines, planTracks, legColor }
+import { fitUnit, unitLabel, UNIT_CHARS, planWaypoints, planTracks }
   from '../js/modules/plan-tracks.js';
 import { buildGPX } from '../js/utils/parsers.js';
-import { bdyFile, cueBoundaries, colorIndex, GARMIN_COLOR_ORDER } from '../js/utils/adm.js';
 
 describe('a name is fitted, not cut', () => {
   it('takes the first candidate that fits, and cuts the last only when none does', () => {
@@ -65,7 +64,6 @@ const plan = { legs, changes: [
   { id: 'C2', atM: 10500, rodId: 'R12', to: 'Carolina rig, 3/4 oz' },
 ] };
 const wps = planWaypoints(plan, [-80.7288, 34.3793], 'run', { marks: true });
-const cues = planCueLines(plan, wps, 'run');
 
 describe('everything a plan writes fits what his unit keeps', () => {
   it('every waypoint name fits ten and every comment twenty', () => {
@@ -76,19 +74,14 @@ describe('everything a plan writes fits what his unit keeps', () => {
     assert.deepEqual(longCmt.map((w) => w.cmt), []);
   });
 
-  it('every cue line fits fifteen and every track twenty', () => {
-    assert.deepEqual(cues.filter((c) => c.name.length > UNIT_CHARS.route).map((c) => c.name), []);
+  it('every track fits twenty', () => {
     assert.deepEqual(planTracks(plan).filter((t) => t.name.length > UNIT_CHARS.track).map((t) => t.name), []);
   });
 
-  it('a stop names its id and kind, a leg start its band, and each comment carries the rest', () => {
+  it('a stop names its id and kind, and each comment carries the rest', () => {
     const stop = wps.find((w) => w.stopId === 'S1.1');
     assert.equal(stop.name, 'S1.1 point');
     assert.equal(stop.cmt, 'point 19ft', '20 charted, 1.15 ft down');
-    assert.equal(cues.find((c) => c.name.startsWith('S1-1')).name, 'S1-1 point 19ft',
-      'a cue line keeps fifteen, so it has room for the depth');
-    const start = wps.find((w) => w.legStart && w.legId === 'L1');
-    assert.equal(start.name, 'L1 2-12ft');
     const change = wps.find((w) => w.changeId === 'C1');
     assert.equal(change.name, 'R3 DD2 Cra');
     assert.equal(change.cmt, 'R3 DD2 Crankbait', 'the whole lure, dropping "tie on" to fit');
@@ -97,32 +90,5 @@ describe('everything a plan writes fits what his unit keeps', () => {
   it('writes the comment into the GPX, where the unit shows it as the second line', () => {
     const gpx = buildGPX({ waypoints: wps, tracks: [], routes: [] });
     assert.match(gpx, /<name>S1\.1 point<\/name>[\s\S]*?<cmt>point 19ft<\/cmt>/);
-    assert.match(gpx, /<name>L1 2-12ft<\/name>[\s\S]*?<cmt>alarm 2-12 shd 3-13<\/cmt>/);
-  });
-});
-
-describe('a boundary is drawn in its leg\'s colour', () => {
-  it('every cue line carries the colour its leg\'s track draws in, a lure change included', () => {
-    const tracks = new Map(planTracks(plan).map((t) => [t.legId, t.color]));
-    for (const c of cues) assert.equal(c.color, tracks.get(c.legId), c.name);
-    const change = cues.find((c) => c.cueKind === 'change' && c.name.startsWith('R3'));
-    assert.equal(change.legId, 'L3', 'the change at 2,500 m falls on L3');
-    assert.equal(legColor(legs[0], 0), '#00e5ff');
-  });
-
-  it('writes Garmin\'s colour index, in the order his unit\'s tracks carry it', () => {
-    assert.equal(GARMIN_COLOR_ORDER[colorIndex('#00e5ff')], 'Cyan');
-    assert.equal(GARMIN_COLOR_ORDER[colorIndex('#ff6d00')], 'DarkYellow');
-    assert.equal(GARMIN_COLOR_ORDER[colorIndex('#7c4dff')], 'Magenta');
-    assert.equal(colorIndex(null), 14, 'no colour is the Cyan his unit gives a converted route');
-    const bds = cueBoundaries(cues);
-    const bdy = bdyFile(bds, () => 0.5);
-    const d = new DataView(bdy.buffer, bdy.byteOffset);
-    let off = d.getUint32(0x25, true);
-    for (const b of bds) {
-      assert.equal(d.getUint32(off + 85, true), b.color);
-      off = d.getUint32(off + 104, true) + 16 * b.pts.length;
-    }
-    assert.ok(new Set(bds.map((b) => b.color)).size > 3, 'more than one colour on the card');
   });
 });

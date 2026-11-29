@@ -17,7 +17,7 @@
 import { describe, it, expect } from './expect-shim.mjs';
 import { readFileSync } from 'node:fs';
 import { assemblePlan } from '../js/modules/plan-assemble.js';
-import { planTracks, legColor, planCueLines, planWaypoints } from '../js/modules/plan-tracks.js';
+import { planTracks, legColor } from '../js/modules/plan-tracks.js';
 import { planToTimeline, LEG_COLORS, LOOP_COLORS, loopOf, loopColor, RETURN_COLOR, TRANSIT_COLOR }
   from '../js/modules/plan-to-timeline.js';
 import { displayColor, buildGPX } from '../js/utils/parsers.js';
@@ -146,14 +146,6 @@ describe('one colour a loop', () => {
     }
   });
 
-  it('the cue line at a leg start is the colour of its leg', () => {
-    const p = loopPlan();
-    const colours = new Map(planTracks(p).map((t) => [t.legId, t.color]));
-    for (const c of planCueLines(p, planWaypoints(p))) {
-      if (c.legId && colours.has(c.legId)) expect(c.color).toBe(colours.get(c.legId));
-    }
-  });
-
   it('a day that is not loops is coloured exactly as before', () => {
     const plain = { legs: [
       { id: 'T1', type: 'transit' }, { id: 'L1', type: 'troll', runId: 'w#1' },
@@ -172,7 +164,8 @@ describe('one colour a loop', () => {
     expect(restore).toMatch(/const lc = loopColor\(leg\), lp = loopOf\(leg\);/);
     expect(restore.includes('cardDefs, unified: unifiedLoops')).toBe(true);
     expect(restore).toMatch(/loopHome: \(loopOf\(legOf\.get\(legId\)\) \|\| \{\}\)\.half === 'back'/);
-    expect(restore).toMatch(/loopColor\(legOf\.get\(r\.legId\)\)/);
+    // The cue lines it recoloured too are not put back since 2026-11-29 (plan-tracks.js): none to colour.
+    expect(restore.includes('state.DATA.routes = (state.DATA.routes || []).filter((r) => !r.smartPlan);')).toBe(true);
   });
 
   it('the map draws a loop home dashed, with the fishing halo', () => {

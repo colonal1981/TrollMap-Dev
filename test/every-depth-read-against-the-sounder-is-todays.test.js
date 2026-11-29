@@ -14,7 +14,7 @@
 import { describe, it, expect } from './expect-shim.mjs';
 import { planFromWater } from '../js/modules/plan-from-water.js';
 import { planToTimeline } from '../js/modules/plan-to-timeline.js';
-import { trackName, stopName, stopUnit, planWaypoints, planCueLines } from '../js/modules/plan-tracks.js';
+import { trackName, stopName, stopUnit, planWaypoints } from '../js/modules/plan-tracks.js';
 import { buildGPX } from '../js/utils/parsers.js';
 import { TACKLE_INVENTORY } from '../js/data/tackle-inventory.js';
 
@@ -65,12 +65,8 @@ describe('the GPX carries the depth the sounder will read', () => {
     expect(w.chartDepth).toBe(42);
   });
 
-  it('sets the Contour alarm band around today\'s water', () => {
-    const plan = planOf(DD);
-    const cues = planCueLines(plan, planWaypoints(plan, LAUNCH, 'r'), 'r');
-    const band = cues.find((c) => /^L1 /.test(c.name));
-    expect(band.name).toBe('L1 23-33ft');
-  });
+  // The Contour alarm band went to the unit on a cue line at each leg start until 2026-11-29; the cue lines are gone
+  // (plan-popups.js says what changes at a leg's start, on the phone).
 });
 
 describe('the leg card says what is under the boat today', () => {

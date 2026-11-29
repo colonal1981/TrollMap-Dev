@@ -19,6 +19,7 @@
 
 import { state, CF_WORKER_URL } from '../core/state.js';
 import { planCues, weatherCues } from './plan-assemble.js';
+import { popupsLive } from './plan-popups.js';
 import { geoDistanceFt as distFt } from '../utils/geo.js';
 
 import { callGlobal } from '../utils/call-global.js';
@@ -449,7 +450,9 @@ function checkProximity(lat, lon) {
   // THE PLAN FIRST. These are the things the day was built to tell him, and unlike the community
   // spots below they are his own plan talking, so they go before anything else can use up the
   // notification's moment.
-  for (const pin of _planPins) {
+  // NOT WHILE THE STEERING PANEL'S POPUPS HAVE THEM (plan-popups.js): the box's GPS puts the same stops and changes on
+  // the phone a minute ahead, and one place says each thing once. Ryan, 11/29: popups "instead of boundaries".
+  for (const pin of (popupsLive() ? [] : _planPins)) {
     if (_firedPins.has(pin.id)) continue;
     const ft = distFt(lat, lon, pin.lat, pin.lon);
     if (ft <= PROXIMITY_RADIUS_FT) {

@@ -23,6 +23,10 @@
  *     plan's own turn, into the next (leaveRing()).
  *   - THE DAY'S LAST LAP, WITH NOTHING AFTER IT, GOES ROUND AGAIN, as a loop always did: it goes in to where its ring
  *     starts, and at its end the ring goes in, so the turn where it closes is wide too (a loop day's last loop).
+ *   - POPUPS INSTEAD OF BOUNDARIES (11/29): "we can actually use popups instead of boundaries to tell me where the
+ *     casting stops are or speed changes or pretty much any change in the app". A card over the whole app with a
+ *     buzz, until Done: the plan's stops, rod, lure and speed changes, lines in and up, shallows and wood, a minute
+ *     ahead off the box's GPS (plan-popups.js); and the box's own news. The lap's question is a card too.
  *   - A DROPPED LINK KEEPS STEERING: "keep following". The pause button on the mount is the stop that
  *     always works; the panel just reconnects.
  *   - THE FIRST TEST ROUTE IS TAPPED ON THE MAP: "probably the easiest way to build a route for this test".
@@ -36,6 +40,7 @@ import { createLink } from './autopilot-ble.js';
 import { newStatus, applyLine, bowTrue, offLineText, distText, motorText } from '../utils/autopilot-status.js';
 import { dayPieces, thin, routeCommands, leaveRing } from '../utils/autopilot-route.js';
 import { keepLine, countLines, saveLogFile } from '../utils/autopilot-log.js';
+import { planPopups, popupsDue, nextAfter, setPopupsLive } from './plan-popups.js';
 
 const S = {
   open: false, folded: false, built: false,
@@ -52,6 +57,9 @@ const S = {
   wake: null,
   logCount: 0,
   renderQueued: false,
+  // THE POPUPS (plan-popups.js): the plan's, a minute ahead off the box's GPS, and the box's own news. One card at a
+  // time, each until Done; `queue` is the rest, `plan` the plan `list` was read from.
+  pops: { plan: undefined, list: [], st: { fired: new Set() }, queue: [], showing: null, el: null },
 };
 
 const $q = (sel) => (S.el ? S.el.querySelector(sel) : null);
@@ -68,6 +76,8 @@ function link() {
       onState: (st, why) => {
         S.linkState = st;
         S.linkWhy = why || '';
+        // While the box's GPS reaches the popups, the phone's own position notices for the plan keep quiet.
+        setPopupsLive(st === 'on');
         if (st === 'on') {
           say('Connected.');
           // What route does it hold? (It keeps the last one it followed through a power cycle.)
@@ -110,6 +120,7 @@ function onLine(line) {
     }
   }
   if (ev) onEvent(ev);
+  if (/^HDG /.test(String(line || '')) && S.status.fix) checkPops();
   render();
 }
 
@@ -120,38 +131,40 @@ function onEvent(ev) {
   const cur = day && day.pieces[day.i];
   const next = day && day.pieces[day.i + 1];
   if (ev.type === 'lap') {
-    if (cur && cur.kind === 'loop' && next && !S.ask) {
-      buzz();
+    if (cur && cur.kind === 'loop' && next && !popAsking()) {
       // Off a lap gone round again: on along the lap as laid, through the plan's own wide turn, into the next one.
       const staying = day.stay === day.i;
-      ask({ text: `${cur.name} is done. Ready for the next leg?`,
-            sub: `${next.name}, ${distText(next.lengthM)}. Until you say, it keeps going round ${cur.name.toLowerCase()}.`,
-            yesLabel: 'Yes, go', yes: () => startPiece(day.i + 1, staying ? { coords: leaveRing(cur, next) } : {}) });
+      popNow({ kind: 'ask', title: `${cur.name} is done`, sub: 'Ready for the next leg?',
+               lines: [`${next.name}, ${distText(next.lengthM)}`],
+               note: `Until you say, it keeps going round ${cur.name.toLowerCase()}.`,
+               yesLabel: 'Yes, go', yes: () => startPiece(day.i + 1, staying ? { coords: leaveRing(cur, next) } : {}) });
     } else say('Lap done. Going round again.');
   } else if (ev.type === 'end') {
     if (cur && cur.kind === 'loop' && next) {
       // A LAP FISHED ONE WAY CARRIES ON INTO THE NEXT. Ryan, 11/28, asked what the box should do at a lap's end now
       // its turns are wide: "Carry on into the next lap". The next one starts where this one ended, going the same
       // way, so there is no turn; holding the heading would run him off the end of the plan with a fish on.
-      buzz();
-      S.ask = null;
       say(`${cur.name} done. On into ${next.name}.`);
       startPiece(day.i + 1);
+      popNow({ kind: 'note', title: `${cur.name} done`, sub: `On into ${next.name}` });
     } else if (cur && cur.kind === 'loop' && !next && cur.toRing) {
       // THE DAY'S LAST LAP GOES ROUND AGAIN, as a loop with nothing after it always did, on its ring: from where the
       // boat is, so the turn where the lap closes is a wide one too (dayPieces()).
-      buzz();
-      S.ask = null;
       say(`${cur.name} done. Going round it again until you say.`);
+      dropPopAsks();
       stayOnPiece();
+      popNow({ kind: 'note', title: `${cur.name} done`, sub: 'Going round it again until you say' });
     } else if (cur && cur.kind === 'run' && next) {
       if (next.kind === 'loop') { say(`${cur.name} done. Putting ${next.name} in.`); startPiece(day.i + 1); }
-      else { buzz(); ask({ text: `${cur.name} is done.`, sub: `Next: ${next.name}, ${distText(next.lengthM)}.`, yesLabel: 'Go', yes: () => startPiece(day.i + 1) }); }
-    } else { buzz(); say('End of the route. Holding the last heading.'); }
+      else popNow({ kind: 'ask', title: `${cur.name} is done`, sub: `Next: ${next.name}, ${distText(next.lengthM)}`, yesLabel: 'Go', yes: () => startPiece(day.i + 1) });
+    } else { say('End of the route. Holding the last heading.'); popNow({ kind: 'note', title: 'End of the route', sub: 'Holding the last heading' }); }
   } else if (ev.type === 'no') say(`The box said no: ${ev.text}`, true);
   else if (ev.type === 'paused') say('Paused at the mount. Press it again, or Follow, to rejoin the route.');
   else if (ev.type === 'hold-off') say(ev.text.replace(/^HOLD off: /, 'Steering off: '));
-  else if (ev.type === 'fault') { buzz(); say(`${ev.text} -- check the rod's wiring.`, true); }
+  else if (ev.type === 'fault') {
+    say(`${ev.text} -- check the rod's wiring.`, true);
+    popNow({ kind: 'bad', title: 'Steering fault', sub: `${ev.text} -- check the rod's wiring` }, { first: true });
+  }
   else if (ev.type === 'wp-bad') say(`The box refused a point (${ev.text}).`, true);
   else if (ev.type === 'compass') say(ev.text, /^(not a full|fit |BOW bad|[KL] is learning)/.test(ev.text));
 }
@@ -214,6 +227,7 @@ async function startPiece(i, o = {}) {
   S.day.i = i;
   S.day.stay = null;
   S.ask = null;
+  dropPopAsks();
   const p = S.day.pieces[i];
   render();
   try { await sendRoute(o.coords || p.coords, { loop: p.kind === 'loop' && p.closed !== false, label: p.name }); } catch (e) { say(`${p.name} not sent: ${e.message}`, true); }
@@ -358,6 +372,127 @@ async function wakeLock() {
   } catch { /* the screen may sleep; nothing steers from here */ }
 }
 
+// ── THE POPUPS ───────────────────────────────────────────────────────────────────────────────────
+//
+// Ryan, 11/29: "we can actually use popups instead of boundaries to tell me where the casting stops are or speed
+// changes or pretty much any change in the app... lure changes, rod changes all of that can be actual popups in the
+// app", and to the cards put to him, "lets build that". A card over the whole app, whichever tab is up, with a buzz;
+// it stays until Done. What the plan asks comes up about a minute ahead off the box's own GPS (plan-popups.js); what
+// the box says (a lap done, the end of the route, a fault) comes up as it happens.
+
+/** The lap the box is on and the next: a plan's popups only for those, so a lap passed close by keeps quiet. */
+function dayLegIds() {
+  const d = S.day;
+  if (!d) return null;
+  const cur = d.pieces[d.i], nxt = d.pieces[d.i + 1];
+  return new Set([...((cur && cur.legIds) || []), ...((nxt && nxt.legIds) || [])]);
+}
+
+function checkPops() {
+  const P = S.pops;
+  const plan = typeof window !== 'undefined' ? window._planV2 : null;
+  if (plan !== P.plan) {
+    P.plan = plan;
+    try { P.list = planPopups(plan); } catch (e) { P.list = []; console.warn('[autopilot] popups:', e.message); }
+    P.st.fired = new Set();
+  }
+  if (!P.list.length) return;
+  const s = S.status;
+  const legIds = dayLegIds();
+  // A course from the GPS at a standstill is noise: then a popup comes up on distance alone.
+  const boat = { lat: s.lat, lon: s.lon, mph: s.mph, courseDeg: s.mph != null && s.mph >= 0.5 ? s.courseDeg : null };
+  const due = popupsDue(P.list, boat, P.st, { legIds });
+  if (!due.length) return;
+  for (const p of due) P.queue.push({ ...p, next: nextAfter(P.list, p, { legIds }) });
+  if (!P.showing) showNextPop();
+}
+
+/** A card now: behind the one showing, or in front of it (`first`) for news that cannot wait. */
+function popNow(card, { first = false } = {}) {
+  const P = S.pops;
+  if (first && P.showing) { P.queue.unshift(P.showing); P.showing = null; }
+  if (first) P.queue.unshift(card); else P.queue.push(card);
+  if (!P.showing) showNextPop();
+  else drawPop();
+}
+
+const popAsking = () => [S.pops.showing, ...S.pops.queue].some((p) => p && p.yes);
+/** A question the boat has moved past (another piece went in) is no longer asked. */
+function dropPopAsks() {
+  const P = S.pops;
+  P.queue = P.queue.filter((p) => !p.yes);
+  if (P.showing && P.showing.yes) { P.showing = null; showNextPop(); }
+}
+
+function showNextPop() {
+  const P = S.pops;
+  P.showing = P.queue.shift() || null;
+  drawPop();
+  if (P.showing) buzz();
+}
+
+const POP_CSS = `
+.ap-pop{position:fixed;left:12px;right:12px;bottom:16px;z-index:20000;max-width:560px;margin:0 auto;max-height:80vh;overflow:auto;
+  background:#0b1623;color:#f3f7fa;border:3px solid #ffd54f;border-radius:14px;padding:14px 16px 12px;
+  font:16px/1.35 system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.6)}
+.ap-pop.k-stop{border-color:#ffb300}.ap-pop.k-in,.ap-pop.k-up{border-color:#69f0ae}
+.ap-pop.k-rods,.ap-pop.k-speed,.ap-pop.k-change{border-color:#4fc3f7}
+.ap-pop.k-depth,.ap-pop.k-wood,.ap-pop.k-bad{border-color:#ff5252}.ap-pop.k-ask{border-color:#ff4081}
+.ap-pop-t{font-size:26px;font-weight:800;line-height:1.15;text-wrap:balance}
+.ap-pop-s{font-size:19px;margin-top:4px;color:#cfe3f0}
+.ap-pop ul{margin:8px 0 0;padding-left:20px}.ap-pop li{font-size:17px;margin:3px 0}
+.ap-pop-n{font-size:14px;color:#b0c4d2;margin-top:8px}
+.ap-pop-x{font-size:14px;color:#9fb3c3;margin-top:8px}
+.ap-pop-b{display:flex;gap:8px;margin-top:12px}
+.ap-pop-b button{flex:1;min-height:56px;border-radius:10px;border:1px solid rgba(243,247,250,.3);background:#1c3349;color:#f3f7fa;
+  font:700 18px system-ui,sans-serif;cursor:pointer}
+.ap-pop-b button.go{background:#0277bd}
+.ap-pop-b button:focus-visible{outline:3px solid #ffd54f;outline-offset:2px}
+`;
+
+function popEl() {
+  if (S.pops.el) return S.pops.el;
+  if (typeof document === 'undefined') return null;
+  const st = document.createElement('style');
+  st.textContent = POP_CSS;
+  document.head.appendChild(st);
+  const el = document.createElement('div');
+  el.className = 'ap-pop';
+  el.setAttribute('role', 'alertdialog');
+  el.style.display = 'none';
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pop]');
+    if (!b) return;
+    const p = S.pops.showing;
+    const f = b.getAttribute('data-pop') === 'yes' && p && p.yes;
+    S.pops.showing = null;
+    showNextPop();
+    if (f) f();
+  });
+  document.body.appendChild(el);
+  S.pops.el = el;
+  return el;
+}
+
+function drawPop() {
+  const el = popEl();
+  if (!el) return;
+  const p = S.pops.showing;
+  if (!p) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  el.className = `ap-pop k-${p.kind || 'note'}`;
+  const more = S.pops.queue.length;
+  el.innerHTML = `<div class="ap-pop-t">${esc(p.title)}</div>`
+    + (p.sub ? `<div class="ap-pop-s">${esc(p.sub)}</div>` : '')
+    + (p.lines && p.lines.length ? `<ul>${p.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : '')
+    + (p.note ? `<div class="ap-pop-n">${esc(p.note)}</div>` : '')
+    + (p.next ? `<div class="ap-pop-x">${esc(p.next)}</div>` : '')
+    + (more ? `<div class="ap-pop-x">${more} more after this</div>` : '')
+    + (p.yes
+      ? `<div class="ap-pop-b"><button class="go" data-pop="yes">${esc(p.yesLabel || 'Yes')}</button><button data-pop="done">Not yet</button></div>`
+      : '<div class="ap-pop-b"><button class="go" data-pop="done">Done</button></div>');
+  el.style.display = '';
+}
+
 // ── THE PANEL ────────────────────────────────────────────────────────────────────────────────────
 
 function say(msg, bad = false) {
@@ -474,7 +609,7 @@ async function onPanelClick(e) {
             yesLabel: 'Park', yes: () => send('R').catch((er) => say(er.message, true)) });
       return;
     }
-    if (c === 'G' && S.day) S.ask = null;
+    if (c === 'G' && S.day) { S.ask = null; dropPopAsks(); }
     send(c).catch((er) => say(er.message, true));
     return;
   }

@@ -17,27 +17,19 @@ import { depthWindow } from '../js/data/lure-knowledge.js';
 
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
 
-test('three loops from one start: each loop\'s start carries its own flag and band', () => {
-  // The coordinates of his plan: every loop starts and ends at 33.5425632,-80.2212613.
+// THE LOOP STARTS' FLAGS ARE GONE (2026-11-29). Each loop's start carried a green flag with its Contour alarm band, for Go
+// To and for the setting; the steering box takes him round the loops and the phone says what changes at each start
+// (plan-popups.js). Ryan: "lets build that... make sure the boundary files and routes that could build them go away as
+// well".
+test('three loops from one start: no flag at any start or end goes to the unit', () => {
   const S = [-80.2212613, 33.5425632];
   const T1 = [-80.1975489, 33.5154237], T2 = [-80.2123691, 33.5192685], T3 = [-80.1967405, 33.5161022];
   const leg = (id, from, to, depthFt, startM) => ({ id, type: 'troll', coordinates: [from, to], depthFt, startM, lengthM: 4000 });
   const plan = { legs: [leg('L1', S, T1, 27, 545), leg('L2', T1, S, 28, 4703), leg('L3', S, T2, 23, 8881),
                         leg('L4', T2, S, 24, 12522), leg('L5', S, T3, 19, 16395), leg('L6', T3, S, 19, 20679)] };
-  const flags = planWaypoints(plan, null, 'r').filter((w) => w.legStart);
-  assert.deepEqual(flags.map((w) => w.name), ['L1 22-32ft', 'L2 23-33ft', 'L3 18-28ft', 'L4 19-29ft', 'L5 14-24ft', 'L6 14-24ft']);
-  // the three at the start are on the one coordinate, as his were
-  assert.equal(flags.filter((w) => w.lat === S[1] && w.lon === S[0]).length, 3);
-  // and an end that lands on a start is still not a second mark there
-  assert.equal(planWaypoints(plan, null, 'r').filter((w) => w.legEnd).length, 0);
-});
-
-test('a leg fished back still gets one mark at the turn: its own start, not the last one\'s end', () => {
-  const A = [-80.70, 34.35], B = [-80.68, 34.36];
-  const plan = { legs: [{ id: 'L1', type: 'troll', coordinates: [A, B], depthFt: 20, startM: 0, lengthM: 1800 },
-                        { id: 'L2', type: 'troll', coordinates: [B, A], depthFt: 22, startM: 1800, lengthM: 1800 }] };
-  const marks = planWaypoints(plan, null, 'r').filter((w) => w.legStart || w.legEnd);
-  assert.deepEqual(marks.map((w) => w.name), ['L1 15-25ft', 'L2 17-27ft']);
+  const wps = planWaypoints(plan, null, 'r');
+  assert.equal(wps.filter((w) => w.legStart || w.legEnd).length, 0);
+  assert.equal(wps.filter((w) => /^Flag, (Green|Red)$/.test(w.sym)).length, 0);
 });
 
 test('the same hump on a later leg says which leg and id it was first listed under', () => {

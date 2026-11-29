@@ -1,0 +1,258 @@
+/**
+ * WHAT THE PLAN ASKS OF HIM, ON THE PHONE, A MINUTE BEFORE THE PLACE IT HAPPENS.
+ *
+ * Personal use only, not for distribution or resale; not for navigation.
+ *
+ * Ryan, 2026-11-29, once the phone was going to ride where he can see it all day: "now that my phone will be open to
+ * the app and displayed somewhere where i can see it all day long, we can actually use popups instead of boundaries to
+ * tell me where the casting stops are or speed changes or pretty much any change in the app... lure changes, rod
+ * changes all of that can be actual popups in the app". Put to him as cards that come up about a minute ahead with a
+ * buzz and stay until Done, and the boundaries off the ECHOMAP: "lets build that... make sure the boundary files and
+ * routes that could build them go away as well".
+ *
+ * So the ECHOMAP gets the route and the marks, and nothing that alarms (plan-tracks.js; the ADM writer is gone). What
+ * the day asks of him comes from here, shown by the steering panel (autopilot-panel.js) off the box's own GPS:
+ *
+ *   - a trolling leg's start, where something changes: the lines go in (the first leg, and after a run with them
+ *     up), the rods change, or the speed does. Each rod out, its lead, the speed, the water;
+ *   - a run with the lines up, after a leg with them out;
+ *   - a casting stop: what it is, how deep, how long, what to throw, how to sit on it;
+ *   - a lure change: which rod, what goes on, what comes off, snap or retie;
+ *   - the shallowest water on a leg, and wood the baits will meet (planCues(), as the timeline reads them).
+ *
+ * Mine, not his: the minute (`LEAD_S`), the 40-150 m it comes to, and a stop or a shoal coming up again after 300 m
+ * away (a lap gone round again meets it again). A leg's start and a lure change come up once.
+ *
+ * Pure: no window, no DOM. planPopups() reads a plan; popupsDue() says which are due where the boat is.
+ */
+
+import { planToTimeline } from './plan-to-timeline.js';
+import { planCues } from './plan-assemble.js';
+
+/** About a minute ahead, at the boat's own speed. */
+export const LEAD_S = 60;
+const LEAD_MIN_M = 40, LEAD_MAX_M = 150;
+/** A stop, a shoal or wood comes up again once the boat has been this far from it. */
+export const REARM_M = 300;
+/** Close enough that ahead or behind no longer matters. */
+const ON_IT_M = 20;
+const MPS_PER_MPH = 0.44704;
+
+const R = 6371008.8;
+const rad = (d) => (d * Math.PI) / 180;
+/** Metres between two [lon, lat]. */
+export function metres(a, b) {
+  const dLat = rad(b[1] - a[1]), dLon = rad(b[0] - a[0]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+/** Degrees true from a to b, both [lon, lat]. */
+function bearing(a, b) {
+  const y = Math.sin(rad(b[0] - a[0])) * Math.cos(rad(b[1]));
+  const x = Math.cos(rad(a[1])) * Math.sin(rad(b[1])) - Math.sin(rad(a[1])) * Math.cos(rad(b[1])) * Math.cos(rad(b[0] - a[0]));
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+const mi = (m) => `${((Number(m) || 0) / 1609.344).toFixed(1)} mi`;
+const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+
+/** The point `alongM` metres along a line of [lon, lat], by its own lengths. */
+function along(co, alongM) {
+  if (!Array.isArray(co) || !co.length) return null;
+  let left = Math.max(0, alongM);
+  for (let i = 1; i < co.length; i++) {
+    const d = metres(co[i - 1], co[i]);
+    if (left <= d) {
+      const t = d ? left / d : 0;
+      return [co[i - 1][0] + t * (co[i][0] - co[i - 1][0]), co[i - 1][1] + t * (co[i][1] - co[i - 1][1])];
+    }
+    left -= d;
+  }
+  return co[co.length - 1];
+}
+
+/** Where on the water `atM` metres along the day is: on the leg it falls in, scaled to that leg's own line. */
+function pointAtM(plan, atM) {
+  for (const leg of ((plan && plan.legs) || [])) {
+    const co = leg.coordinates || [];
+    if (co.length < 2 || !(leg.lengthM > 0)) continue;
+    const s0 = leg.startM || 0;
+    if (atM < s0 - 1e-6 || atM > s0 + leg.lengthM + 1e-6) continue;
+    let total = 0;
+    for (let i = 1; i < co.length; i++) total += metres(co[i - 1], co[i]);
+    return { at: along(co, ((atM - s0) / leg.lengthM) * total), legId: leg.id };
+  }
+  return null;
+}
+
+/** "Lap 3, on the way out" -- off the runId the day was laid with; the card's own label otherwise. */
+export function legName(leg, card) {
+  const id = String((leg && leg.runId) || '');
+  let m;
+  if ((m = /lap(\d+)-(out|back)$/.exec(id))) return `Lap ${m[1]}, on the way ${m[2]}`;
+  if ((m = /#loop(\d+)-(out|back)$/.exec(id))) return `Loop ${m[1]}, on the way ${m[2]}`;
+  if (/-move\d+$/.exec(id)) return 'The move to the next lap';
+  return clean(card && card.label) || (leg && leg.id) || '';
+}
+
+const rodLine = (r) => `${r.rod} ${clean(r.lure)}${clean(r.color) ? ` (${clean(r.color)})` : ''}`
+  + (Number(r.lead) > 0 ? `, ${Math.round(Number(r.lead))} ft back` : '');
+
+/**
+ * Every popup the day has, in the order the boat meets them.
+ *
+ * @param {object} plan  the assembled plan (window._planV2): legs with coordinates, stops, changes
+ * @returns {{id:string, kind:'in'|'rods'|'speed'|'up'|'stop'|'change'|'depth'|'wood', at:number[], legId:string|null,
+ *            atM:number, title:string, sub:string, lines:string[], note:string, once:boolean}[]}
+ */
+export function planPopups(plan) {
+  if (!plan || !Array.isArray(plan.legs) || !plan.legs.length) return [];
+  let timeline = [];
+  try { timeline = planToTimeline(plan).timeline || []; } catch { timeline = []; }
+  const card = new Map(timeline.filter((e) => e.type === 'troll' && e.legId).map((e) => [e.legId, e]));
+  const out = [];
+
+  // ── THE LEGS: lines in, rods, speed; and lines up for a run ──
+  let prev = null, prevTroll = null;
+  const legs = plan.legs.filter((l) => Array.isArray(l.coordinates) && l.coordinates.length >= 2);
+  legs.forEach((leg, k) => {
+    const c = card.get(leg.id) || {};
+    const at = leg.coordinates[0];
+    const atM = leg.startM || 0;
+    if (leg.type === 'transit') {
+      if (prev && prev.type !== 'transit') {
+        const next = legs.slice(k + 1).find((l) => l.type !== 'transit');
+        out.push({ id: `up:${leg.id}`, kind: 'up', at, legId: leg.id, atM, once: true,
+                   title: 'Lines up',
+                   sub: next ? `Run to ${legName(next, card.get(next.id)).toLowerCase()}` : 'The way home',
+                   lines: [`${mi(leg.lengthM)} at ${leg.speedMph} mph`], note: '' });
+      }
+      prev = leg;
+      return;
+    }
+    const rods = (c.rods || []).filter((r) => r && r.rod && clean(r.lure));
+    const key = rods.map((r) => `${r.rod}|${clean(r.lure)}|${r.lead}`).join(';');
+    const linesIn = !prev || prev.type === 'transit';
+    const rodsChanged = !linesIn && prevTroll && key !== prevTroll.key;
+    const speedChanged = !linesIn && prevTroll && Number(leg.speedMph) !== Number(prevTroll.mph);
+    if (linesIn || rodsChanged || speedChanged) {
+      const was = new Set(prevTroll && !linesIn ? prevTroll.key.split(';') : []);
+      const water = Number.isFinite(c.depthMin) && Number.isFinite(c.depthMax)
+        ? (c.depthMin === c.depthMax ? `Water ${c.depthMin} ft` : `Water ${c.depthMin}-${c.depthMax} ft`) : null;
+      out.push({
+        id: `leg:${leg.id}`, kind: linesIn ? 'in' : rodsChanged ? 'rods' : 'speed', at, legId: leg.id, atM, once: true,
+        title: linesIn ? 'Lines in' : rodsChanged ? 'Change rods' : `Speed to ${leg.speedMph} mph`,
+        sub: legName(leg, c),
+        lines: [
+          ...(linesIn || rodsChanged
+            ? rods.map((r) => `${rodLine(r)}${rodsChanged && !was.has(`${r.rod}|${clean(r.lure)}|${r.lead}`) ? ' (new)' : ''}`)
+            : []),
+          `Troll at ${leg.speedMph} mph`,
+          ...(water ? [water] : []),
+        ],
+        note: '',
+      });
+    }
+    prevTroll = { key, mph: leg.speedMph };
+    prev = leg;
+  });
+
+  // ── THE STOPS AND THE CHANGES, as the timeline already resolved them ──
+  for (const e of timeline) {
+    if (e.type === 'stop_and_cast' && e.lat != null && e.lon != null) {
+      const depth = Number.isFinite(Number(e.targetDepth)) && e.targetDepth != null ? `${Math.round(Number(e.targetDepth))} ft` : null;
+      const mins = Number(e.estDurationMin) > 0 ? `about ${Math.round(Number(e.estDurationMin))} min` : null;
+      out.push({
+        id: `stop:${e.id}`, kind: 'stop', at: [Number(e.lon), Number(e.lat)], legId: e.legId || null, atM: e.atM || 0,
+        once: false,
+        title: `Casting stop: ${clean(e.name) || 'structure'}`,
+        sub: [depth, mins].filter(Boolean).join(', '),
+        lines: (e.recommendedLures || []).map(clean).filter(Boolean),
+        note: clean(e.positioning) || clean(e.presentation),
+      });
+    } else if (e.type === 'change') {
+      const p = pointAtM(plan, e.atM);
+      if (!p) continue;
+      out.push({
+        id: `change:${e.id}`, kind: 'change', at: p.at, legId: e.legId || p.legId, atM: e.atM || 0, once: true,
+        title: `${e.rodId}: tie on ${clean(e.to)}`,
+        sub: e.from ? `Off comes ${clean(e.from)}` : '',
+        lines: [clean(e.costLabel)].filter(Boolean),
+        note: clean(e.why),
+      });
+    }
+  }
+
+  // ── THE SHALLOWEST WATER ON A LEG, AND WOOD: at the place itself, a minute ahead like the rest ──
+  let cues = [];
+  try { cues = planCues(plan); } catch { cues = []; }
+  for (const q of cues) {
+    if (q.kind !== 'depth' && q.kind !== 'wood') continue;
+    const spotM = (q.atM || 0) + (Number(q.aheadM) || 0);
+    const p = pointAtM(plan, spotM) || pointAtM(plan, q.atM || 0);
+    if (!p) continue;
+    if (q.kind === 'depth') {
+      out.push({ id: `depth:${q.ref}`, kind: 'depth', at: p.at, legId: q.legId || p.legId, atM: spotM, once: false,
+                 title: 'Shallow ahead', sub: `${q.depthFt} ft, the shallowest water on this leg`,
+                 lines: ['Your baits are behind you: they get there after the boat'], note: '' });
+    } else {
+      out.push({ id: `wood:${q.ref}`, kind: 'wood', at: p.at, legId: q.legId || p.legId, atM: spotM, once: false,
+                 title: q.verdict === 'snag' ? 'Wood ahead' : 'Wood under you',
+                 sub: clean(q.what).replace(/ in \d+ m\b/, ' ahead'), lines: [], note: '' });
+    }
+  }
+  return out.sort((a, b) => a.atM - b.atM);
+}
+
+/** How far ahead a popup comes up at this speed: about a minute, never under 40 m or over 150 m. */
+export function leadM(mph) {
+  const v = Number(mph) > 0.3 ? Number(mph) : 2;
+  return Math.max(LEAD_MIN_M, Math.min(LEAD_MAX_M, v * MPS_PER_MPH * LEAD_S));
+}
+
+/**
+ * Which popups are due with the boat where it is. Changes `st.fired` (a Set of ids) as they come up and as the stops,
+ * shoals and wood come round again.
+ *
+ * @param {object[]} pops         planPopups()
+ * @param {{lat:number, lon:number, mph?:number, courseDeg?:number}} boat
+ * @param {{fired:Set<string>}} st
+ * @param {object} [o]
+ * @param {Set<string>|null} [o.legIds]  only these legs' popups (the lap the box is on and the next); null for all
+ * @returns {object[]}  the ones to show, in the order the boat meets them
+ */
+export function popupsDue(pops, boat, st, { legIds = null } = {}) {
+  if (!boat || !Number.isFinite(boat.lat) || !Number.isFinite(boat.lon)) return [];
+  const here = [boat.lon, boat.lat];
+  const lead = leadM(boat.mph);
+  const due = [];
+  for (const p of pops || []) {
+    const d = metres(here, p.at);
+    if (st.fired.has(p.id)) {
+      if (!p.once && d > REARM_M) st.fired.delete(p.id);
+      continue;
+    }
+    if (legIds && p.legId && !legIds.has(p.legId)) continue;
+    if (d > lead) continue;
+    if (d > ON_IT_M && Number.isFinite(boat.courseDeg)) {
+      let off = Math.abs(bearing(here, p.at) - boat.courseDeg) % 360;
+      if (off > 180) off = 360 - off;
+      if (off > 90) continue;                     // behind the boat: passed, or on the line the other way
+    }
+    st.fired.add(p.id);
+    due.push(p);
+  }
+  return due;
+}
+
+/** "Next: Lines up, 0.4 mi on" -- the next popup after this one along the day, if there is one. */
+export function nextAfter(pops, p, { legIds = null } = {}) {
+  const n = (pops || []).find((q) => q.atM > p.atM + 1 && (!legIds || !q.legId || legIds.has(q.legId)));
+  return n ? `Next: ${n.title}, ${mi(n.atM - p.atM)} on` : '';
+}
+
+// ── WHO SAYS IT ──
+// While the steering panel shows these, the phone's own position notices for the plan (notifications.js) keep quiet,
+// so a stop is not said twice.
+let live = false;
+export function setPopupsLive(on) { live = !!on; }
+export function popupsLive() { return live; }

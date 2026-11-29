@@ -653,12 +653,8 @@ export function collectPlan(){
       // NOT the [lon, lat] the plan uses everywhere else. It is in the `gpx` block, beside the
       // count it belongs to, for exactly that reason.
       trackList: state.DATA.tracks.map(t=>({name:t.name, points:t.pts.length, pts:t.pts})),
-      // THE CUE LINES, so a loaded plan can still be written as boundaries (Save ADM). They were
-      // in the GPX and in nothing saved, so a plan loaded from a file had no cue lines to write.
-      // [lat, lon], like trackList.
-      routeList: (state.DATA.routes || []).filter((r) => r.smartPlan && Array.isArray(r.pts))
-        .map((r) => ({ name: r.name, pts: r.pts, cueKind: r.cueKind || null, legId: r.legId || null,
-                       color: r.color || null })),
+      // No `routeList`: it carried the cue lines, the routes he made boundaries from, and those went
+      // on 2026-11-29 (plan-tracks.js; the phone's popups say it now).
     },
     // ── WHAT THE MODEL WAS SENT AND WHAT IT SENT BACK ──────────────────────────────────────────
     //
@@ -856,14 +852,10 @@ function restorePlanView(p) {
     state.DATA.waypoints = [...(state.DATA.waypoints || []).filter((w) => !w.scoutWaypoint
                               && !w.castingStop && !w.chartMark), ...waypoints];
   }
-  // The cue lines, where the file carries them (saved from 2026-09-28), so Save ADM and Save GPX
-  // write them for a loaded plan as they do for a built one.
-  const routes = ((p.gpx && p.gpx.routeList) || [])
-    .filter((r) => Array.isArray(r.pts) && r.pts.length >= 3)
-    .map((r) => ({ ...r, smartPlan: true, ...(loopColor(legOf.get(r.legId)) ? { color: loopColor(legOf.get(r.legId)) } : {}) }));
-  if (routes.length) {
-    state.DATA.routes = [...(state.DATA.routes || []).filter((r) => !r.smartPlan), ...routes];
-  }
+  // A FILE SAVED BEFORE 2026-11-29 CARRIES ITS CUE LINES (`routeList`), the routes he made boundaries from. They are
+  // not put back: Ryan, 11/29, "make sure the boundary files and routes that could build them go away as well". Any
+  // left from the last plan go too.
+  state.DATA.routes = (state.DATA.routes || []).filter((r) => !r.smartPlan);
 
   // The plan block and the exchange, as the build path leaves them, so a Save of this restored
   // plan writes the same `plan` and `model` blocks back out. collectPlan() matches the result to
@@ -2390,7 +2382,7 @@ ${(p.gpx?.waypoints || p.gpx?.tracks) ? `
 <p class="rp-small">Reserve 20% (${Math.round(battAh*0.2)}Ah) — never run below 20% on LiFePO4. Return when indicator hits 20%.</p>
 
 ${sonarRows?`<h2>📡 Set These On The ${esc(sonarUnit)}</h2>
-<p class="rp-small">Sonar Setup &gt; Alarms &gt; Contour, and Layers &gt; Chart &gt; Depth &gt; Depth Shading. Reset both at each leg change — the cue line at the leg start carries the numbers.</p>
+<p class="rp-small">Sonar Setup &gt; Alarms &gt; Contour, and Layers &gt; Chart &gt; Depth &gt; Depth Shading, if you use them. Nothing on the unit reminds you at a leg change.</p>
 <table>
   <thead><tr style="background:#eef4fa"><th>Leg</th><th>Charted line</th><th>Contour alarm (shallow / deep)</th><th>Depth shading</th></tr></thead>
   <tbody>${sonarRows}</tbody>
