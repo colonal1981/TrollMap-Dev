@@ -67,6 +67,47 @@ export function alertsFromSaved(p, now = new Date()) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { plan: null, why: 'the plan has no date' };
   if (date < localDay(now)) return { plan: null, why: `${date} has gone by` };
 
+  const legs = legsFromSaved(p);
+  const first = legs[0].coordinates;
+  const home = legs.filter((l) => l.role === 'return').map((l) => l.coordinates).find(Boolean);
+  const ramp = (first && first[0]) || (home && home[home.length - 1]) || null;
+  if (!ramp) return { plan: null, why: 'the file carries no line for the first leg' };
+
+  const positions = legs.filter((l) => Array.isArray(l.coordinates)).length;
+  return {
+    plan: { ...plan, legs },
+    launch: { lat: ramp[1], lon: ramp[0] },
+    date,
+    returnTime: meta.returnTime || (plan.meta && plan.meta.returnTime) || null,
+    water: meta.lake || (plan.meta && plan.meta.water) || null,
+    slug: (plan.meta && plan.meta.slug) || null,
+    positions,
+  };
+}
+
+/**
+ * THE PLAN THE STEERING BOX FOLLOWS, PUT BACK FROM A SAVED FILE (2026-11-28; Ryan, on a reload leaving the box with
+ * no plan: "lets do that..."). The legs with their lines and stops (as above), each lap's `again` and the water and
+ * wood under each leg (the file carries them since that day), and the day's timeline as the app showed it, which the
+ * popups read the rods and the speeds from (plan-popups.js). Null when the file holds no line a box could follow.
+ * Any day, gone by or not: this is what the box is sent, not what the Worker watches.
+ *
+ * @param {object} p  a saved plan file, as collectPlan() writes it
+ * @returns {object|null}
+ */
+export function boxPlanFromSaved(p) {
+  const plan = p && p.plan;
+  if (!plan || !Array.isArray(plan.legs) || !plan.legs.length) return null;
+  const legs = legsFromSaved(p);
+  if (!legs.some((l) => Array.isArray(l.coordinates) && l.coordinates.length > 1)) return null;
+  const timeline = (Array.isArray(p.unifiedTimeline) && p.unifiedTimeline.length)
+    ? p.unifiedTimeline : (Array.isArray(p.timeline) ? p.timeline : []);
+  return { ...plan, legs, savedTimeline: timeline };
+}
+
+/** The saved legs with each one's line (its track) and its stops (the timeline's stop_and_cast entries) on it. */
+function legsFromSaved(p) {
+  const plan = p.plan;
   const lines = new Map();
   for (const t of ((p.gpx && p.gpx.trackList) || [])) {
     const id = legIdOf(t && t.name);
@@ -91,24 +132,9 @@ export function alertsFromSaved(p, now = new Date()) {
     });
   }
 
-  const legs = plan.legs.map((l) => ({
+  return plan.legs.map((l) => ({
     ...l,
     coordinates: lines.get(l.id) || l.coordinates || null,
     stops: stopsOn.get(l.id) || [],
   }));
-  const first = legs[0].coordinates;
-  const home = legs.filter((l) => l.role === 'return').map((l) => l.coordinates).find(Boolean);
-  const ramp = (first && first[0]) || (home && home[home.length - 1]) || null;
-  if (!ramp) return { plan: null, why: 'the file carries no line for the first leg' };
-
-  const positions = legs.filter((l) => Array.isArray(l.coordinates)).length;
-  return {
-    plan: { ...plan, legs },
-    launch: { lat: ramp[1], lon: ramp[0] },
-    date,
-    returnTime: meta.returnTime || (plan.meta && plan.meta.returnTime) || null,
-    water: meta.lake || (plan.meta && plan.meta.water) || null,
-    slug: (plan.meta && plan.meta.slug) || null,
-    positions,
-  };
 }

@@ -15,6 +15,7 @@
  */
 
 import { openDB, ready as dbReady } from './utils/db.js';
+import { keptPlan } from './utils/kept-day.js';
 import { state } from './core/state.js';
 import {
   initMap,
@@ -157,6 +158,19 @@ async function boot() {
     await dbReady(async () => {
       // Restore persisted state from IndexedDB
       try { await restoreWorkingData(); } catch (e) { console.warn('Working data restore failed:', e); }
+      // THE PLAN THE STEERING BOX FOLLOWS, back from the phone after a reload, when the map shows its legs
+      // (kept-day.js). Ryan, 11/28: "you are just now telling me that if my phone reloads i have to hope to have
+      // signal to get it to steer?" The steering panel takes up the lap it was on when it hears this.
+      try {
+        if (!window._planV2) {
+          const plan = await keptPlan(state.DATA && state.DATA.tracks);
+          if (plan) {
+            window._planV2 = plan;
+            console.log('[main] the plan for the steering box is back from the phone:', plan.legs.length, 'legs');
+            window.dispatchEvent(new CustomEvent('trollmap:plan-back'));
+          }
+        }
+      } catch (e) { console.warn('Kept plan restore failed:', e); }
       try { await loadAllLayers(); } catch (e) { console.warn('Layers restore failed:', e); }
       try { await loadSavedSpreads(); } catch (e) { console.warn('Spreads restore failed:', e); }
       try { await loadCatches(); } catch (e) { console.warn('Catches restore failed:', e); }

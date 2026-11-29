@@ -101,13 +101,16 @@ const rodLine = (r) => `${r.rod} ${clean(r.lure)}${clean(r.color) ? ` (${clean(r
  * Every popup the day has, in the order the boat meets them.
  *
  * @param {object} plan  the assembled plan (window._planV2): legs with coordinates, stops, changes
- * @returns {{id:string, kind:'in'|'rods'|'speed'|'up'|'stop'|'change'|'depth'|'wood', at:number[], legId:string|null,
+ * @returns {{id:string, kind:'in'|'rods'|'speed'|'lead'|'up'|'stop'|'change'|'depth'|'wood', at:number[], legId:string|null,
  *            atM:number, title:string, sub:string, lines:string[], note:string, once:boolean}[]}
  */
 export function planPopups(plan) {
   if (!plan || !Array.isArray(plan.legs) || !plan.legs.length) return [];
+  // A plan read back from a saved file carries the day's timeline as the app showed it (boxPlanFromSaved()): its legs
+  // have their lines and stops but not the rods' working, so the rods and speeds are read from what was shown.
   let timeline = [];
-  try { timeline = planToTimeline(plan).timeline || []; } catch { timeline = []; }
+  if (Array.isArray(plan.savedTimeline) && plan.savedTimeline.length) timeline = plan.savedTimeline;
+  else { try { timeline = planToTimeline(plan).timeline || []; } catch { timeline = []; } }
   const card = new Map(timeline.filter((e) => e.type === 'troll' && e.legId).map((e) => [e.legId, e]));
   const out = [];
 
@@ -130,29 +133,42 @@ export function planPopups(plan) {
       return;
     }
     const rods = (c.rods || []).filter((r) => r && r.rod && clean(r.lure));
-    const key = rods.map((r) => `${r.rod}|${clean(r.lure)}|${r.lead}`).join(';');
+    // WHAT IS TIED ON, AND HOW FAR BACK, ARE TWO CHANGES. A rod with a new lure is a change of rods; the same lure let
+    // out or wound in is a lead, and says so: on 11/30's day an A-rig went 96 ft back on a lap's way out and 100 ft on
+    // its way home, which is not a new rod.
+    const tied = (r) => `${r.rod}|${clean(r.lure)}`;
+    const key = rods.map(tied).join(';');
+    const leads = new Map(rods.map((r) => [tied(r), Number(r.lead) > 0 ? Math.round(Number(r.lead)) : null]));
     const linesIn = !prev || prev.type === 'transit';
     const rodsChanged = !linesIn && prevTroll && key !== prevTroll.key;
     const speedChanged = !linesIn && prevTroll && Number(leg.speedMph) !== Number(prevTroll.mph);
-    if (linesIn || rodsChanged || speedChanged) {
+    const leadMoves = !linesIn && !rodsChanged && prevTroll
+      ? rods.filter((r) => leads.get(tied(r)) != null && prevTroll.leads.get(tied(r)) != null
+                          && leads.get(tied(r)) !== prevTroll.leads.get(tied(r)))
+      : [];
+    const leadText = (r) => `${r.rod} ${leads.get(tied(r)) > prevTroll.leads.get(tied(r)) ? 'out' : 'in'} to `
+      + `${leads.get(tied(r))} ft back (was ${prevTroll.leads.get(tied(r))})`;
+    if (linesIn || rodsChanged || speedChanged || leadMoves.length) {
       const was = new Set(prevTroll && !linesIn ? prevTroll.key.split(';') : []);
       const water = Number.isFinite(c.depthMin) && Number.isFinite(c.depthMax)
         ? (c.depthMin === c.depthMax ? `Water ${c.depthMin} ft` : `Water ${c.depthMin}-${c.depthMax} ft`) : null;
+      const kind = linesIn ? 'in' : rodsChanged ? 'rods' : speedChanged ? 'speed' : 'lead';
       out.push({
-        id: `leg:${leg.id}`, kind: linesIn ? 'in' : rodsChanged ? 'rods' : 'speed', at, legId: leg.id, atM, once: true,
-        title: linesIn ? 'Lines in' : rodsChanged ? 'Change rods' : `Speed to ${leg.speedMph} mph`,
+        id: `leg:${leg.id}`, kind, at, legId: leg.id, atM, once: true,
+        title: kind === 'in' ? 'Lines in' : kind === 'rods' ? 'Change rods' : kind === 'speed' ? `Speed to ${leg.speedMph} mph`
+          : (leadMoves.length === 1 ? leadText(leadMoves[0]).replace(/ \(was \d+\)$/, '') : 'Leads change'),
         sub: legName(leg, c),
         lines: [
           ...(linesIn || rodsChanged
-            ? rods.map((r) => `${rodLine(r)}${rodsChanged && !was.has(`${r.rod}|${clean(r.lure)}|${r.lead}`) ? ' (new)' : ''}`)
-            : []),
+            ? rods.map((r) => `${rodLine(r)}${rodsChanged && !was.has(tied(r)) ? ' (new)' : ''}`)
+            : leadMoves.map(leadText)),
           `Troll at ${leg.speedMph} mph`,
           ...(water ? [water] : []),
         ],
         note: '',
       });
     }
-    prevTroll = { key, mph: leg.speedMph };
+    prevTroll = { key, leads, mph: leg.speedMph };
     prev = leg;
   });
 

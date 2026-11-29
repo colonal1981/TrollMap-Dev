@@ -79,6 +79,7 @@ import { lightFactsFrom, patternFactsFrom } from './plan-prompt.js';
 import { syncClarityIntelData } from './lake-intel.js';
 import { planIssuesHtml } from './plan-issues.js';
 import { materialisePlan, HAND_STEER_BAND_FT } from './plan-tracks.js';
+import { keepPlan } from '../utils/kept-day.js';
 import { loadSessionFromPlan, isEnabled, launchFrom } from './notifications.js';
 import { renderAll } from '../core/map-init.js';
 import { TACKLE_INVENTORY } from '../data/tackle-inventory.js';
@@ -2293,6 +2294,8 @@ export async function buildFromPicked() {
   if (laid.length && r.plan) r.plan.options = laid.map(({ coords, ring, ...what }) => what);
   window._planV2 = r.plan;
   window._planV2Result = r;
+  // Kept on the phone, so a reload on the water still has the plan to send the box (kept-day.js).
+  keepPlan(r.plan);
   const gpx = materialisePlan(r.plan, { launch: T.ramp, win: window, marks: true, options: laid });
   window._planV2Gpx = gpx;
   renderAll();

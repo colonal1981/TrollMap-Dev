@@ -23,6 +23,8 @@
  *     plan's own turn, into the next (leaveRing()).
  *   - THE DAY'S LAST LAP, WITH NOTHING AFTER IT, GOES ROUND AGAIN, as a loop always did: it goes in to where its ring
  *     starts, and at its end the ring goes in, so the turn where it closes is wide too (a loop day's last loop).
+ *   - A RELOAD DOES NOT LOSE THE DAY (11/28): the plan and the piece the box is on are kept on the phone
+ *     (kept-day.js) and taken back up, so a lap's end still carries on and the popups still come up. No signal needed.
  *   - POPUPS INSTEAD OF BOUNDARIES (11/29): "we can actually use popups instead of boundaries to tell me where the
  *     casting stops are or speed changes or pretty much any change in the app". A card over the whole app with a
  *     buzz, until Done: the plan's stops, rod, lure and speed changes, lines in and up, shallows and wood, a minute
@@ -41,6 +43,7 @@ import { newStatus, applyLine, bowTrue, offLineText, distText, motorText } from 
 import { dayPieces, thin, routeCommands, leaveRing } from '../utils/autopilot-route.js';
 import { keepLine, countLines, saveLogFile } from '../utils/autopilot-log.js';
 import { planPopups, popupsDue, nextAfter, setPopupsLive } from './plan-popups.js';
+import { keepDay, keptDay } from '../utils/kept-day.js';
 
 const S = {
   open: false, folded: false, built: false,
@@ -78,6 +81,7 @@ function link() {
         S.linkWhy = why || '';
         // While the box's GPS reaches the popups, the phone's own position notices for the plan keep quiet.
         setPopupsLive(st === 'on');
+        if (st === 'on') resumeDay();
         if (st === 'on') {
           say('Connected.');
           // What route does it hold? (It keeps the last one it followed through a power cycle.)
@@ -221,6 +225,25 @@ function startDay() {
   startPiece(0);
 }
 
+/**
+ * AFTER A RELOAD, THE DAY TAKES UP WHERE IT WAS (kept-day.js). The box kept steering the piece it held; the phone had
+ * forgotten which piece that was, so at its end nothing sent the next one. The plan comes back from the phone and so
+ * does the piece, for the same plan and the same day; then a lap's end carries on as it did. Ryan, 11/28: "you are
+ * just now telling me that if my phone reloads i have to hope to have signal to get it to steer?"
+ */
+async function resumeDay() {
+  if (S.day || !window._planV2) return;
+  const plan = window._planV2;
+  const k = await keptDay(plan);
+  if (!k || S.day || window._planV2 !== plan) return;
+  const pieces = dayPieces(plan);
+  if (!pieces[k.i]) return;
+  S.day = { pieces, i: k.i, stay: k.stay === k.i ? k.i : null };
+  say(`Back on ${pieces[k.i].name} of the plan${S.day.stay != null ? ', going round it' : ''}. It carries on from there.`);
+  render();
+}
+if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('trollmap:plan-back', () => resumeDay());
+
 /** Put piece `i` of the day in the box: as laid, or `o.coords` (the way off a lap gone round again into this one). */
 async function startPiece(i, o = {}) {
   if (!S.day || !S.day.pieces[i]) return;
@@ -228,6 +251,7 @@ async function startPiece(i, o = {}) {
   S.day.stay = null;
   S.ask = null;
   dropPopAsks();
+  keepDay(window._planV2, S.day);
   const p = S.day.pieces[i];
   render();
   try { await sendRoute(o.coords || p.coords, { loop: p.kind === 'loop' && p.closed !== false, label: p.name }); } catch (e) { say(`${p.name} not sent: ${e.message}`, true); }
@@ -245,6 +269,7 @@ async function stayOnPiece() {
   try {
     await sendRoute(p.again, { loop: true, label: `${p.name}, round again` });
     day.stay = day.i;
+    keepDay(window._planV2, day);
     say(`Going round ${p.name.toLowerCase()} until you say. At each lap it asks.`);
   } catch (e) { say(`${p.name} not sent again: ${e.message}`, true); }
   render();
@@ -253,6 +278,7 @@ async function stayOnPiece() {
 async function sendTapped() {
   if (S.tapPts.length < 2) { say('Tap two points or more on the water first.', true); return; }
   S.day = null;
+  keepDay(window._planV2, null);
   try {
     await sendRoute(S.tapPts, { loop: S.tapLoop, label: `the tapped route (${S.tapPts.length} points)` });
     setTapping(false);
@@ -268,6 +294,7 @@ async function sendOption(n) {
   const t = optionTracks().find((x) => x.option === n);
   if (!t) return;
   S.day = null;
+  keepDay(window._planV2, null);
   const coords = t.pts.map((p) => (Array.isArray(p) ? [p[1], p[0]] : [p.lon, p.lat]));
   try { await sendRoute(coords, { loop: true, label: `Option ${n}` }); } catch (e) { say(`Option ${n} not sent: ${e.message}`, true); }
 }

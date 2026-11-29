@@ -9,7 +9,8 @@
  */
 
 import { state, CF_WORKER_URL } from "../core/state.js";
-import { alertsFromSaved } from "./saved-plan-alerts.js";
+import { alertsFromSaved, boxPlanFromSaved } from "./saved-plan-alerts.js";
+import { keepPlan } from "../utils/kept-day.js";
 import { esc } from "../utils/escape.js";
 import { planIssues, planIssuesHtml } from "./plan-issues.js";
 import { renderSmartPlanUI } from "./smart-plan-ui.js";
@@ -610,6 +611,16 @@ export function collectPlan(){
         // this is the file Ryan exports and reads back.
         pass: l.pass ?? undefined, ofPasses: l.ofPasses ?? undefined,
         stopIds: (l.stops || []).map((x) => x.id),
+        // WHAT THE STEERING BOX AND THE POPUPS NEED THAT THE REST OF THE FILE DOES NOT CARRY (2026-11-28; Ryan, on a
+        // reload leaving the box with no plan: "lets do that..."). Each lap gone round again, the water under the leg
+        // (the shallowest-water popup) and the wood on it. The leg's line is its track and its stops are the
+        // timeline's, so those are not written twice; boxPlanFromSaved() puts the three together again. A tenth of a
+        // micro-degree is a centimetre: the rings are rounded to it, the file is synced and capped at 900 KB.
+        again: Array.isArray(l.again) && l.again.length > 2
+          ? l.again.map((q) => [Math.round(q[0] * 1e7) / 1e7, Math.round(q[1] * 1e7) / 1e7]) : undefined,
+        envelope: Array.isArray(l.envelope) && l.envelope.length ? l.envelope : undefined,
+        envelopeStepM: Array.isArray(l.envelope) && l.envelope.length ? (l.envelopeStepM ?? undefined) : undefined,
+        wood: Array.isArray(l.wood) && l.wood.length ? l.wood : undefined,
       })),
       changes: (v2.changes || []).slice(),
       // EVERY ROD, NOT ONLY THE ONES THAT GO IN THE WATER. The seated loadout: each id, its rig,
@@ -861,9 +872,15 @@ function restorePlanView(p) {
   // plan writes the same `plan` and `model` blocks back out. collectPlan() matches the result to
   // the plan by identity, which is why both point at the one object.
   const m = p.model || null;
-  window._planV2 = p.plan;
+  // THE PLAN THE STEERING BOX FOLLOWS, not only the plan block: each leg's line, its stops, each lap's ring and the
+  // day's timeline, read back from the file (boxPlanFromSaved()), so a loaded day can be sent to the box and its
+  // popups come up. A file with no line for any leg keeps the block as it is. Kept on the phone too (kept-day.js).
+  const box = boxPlanFromSaved(p);
+  const planBack = box || p.plan;
+  window._planV2 = planBack;
+  keepPlan(planBack);
   window._planV2Result = {
-    plan: p.plan, request: (m && m.request) || null, response: (m && m.response) || null,
+    plan: planBack, request: (m && m.request) || null, response: (m && m.response) || null,
     exchange: (m && m.exchange) || null, problems: (m && Array.isArray(m.problems)) ? m.problems : [],
     timings: (m && m.timings) || null,
   };

@@ -50,8 +50,12 @@ describe('loading a saved plan redraws the day', () => {
   });
 
   it('keeps the plan and model blocks so a re-save writes them back', () => {
-    expect(restore.includes('window._planV2 = p.plan')).toBe(true);
-    expect(restore.includes('plan: p.plan, request:')).toBe(true);
+    // Since 2026-11-28 the plan put back is the one the steering box follows, read from the file with each leg's
+    // line, stops and lap ring (boxPlanFromSaved(), a-reload-keeps-the-day.test.js), or the block as it is when the
+    // file has no line. The model block points at that same object, so collectPlan() still pairs the two.
+    expect(restore.includes('const planBack = box || p.plan;')).toBe(true);
+    expect(restore.includes('window._planV2 = planBack')).toBe(true);
+    expect(restore.includes('plan: planBack, request:')).toBe(true);
   });
 
   it('never calls the model', () => {

@@ -90,6 +90,26 @@ test('1. a change of rods or of speed comes up; the same rods at the same speed 
   assert.deepEqual(p2.map((p) => [p.legId, p.kind, p.title]), [['L1', 'in', 'Lines in'], ['L3', 'speed', 'Speed to 3 mph']]);
 });
 
+test('1. the same lure let out or wound in is a lead, not a change of rods', () => {
+  // as a day read back from a saved file gives them: the timeline the app showed, rods and leads per leg
+  const line = (a, b) => [[a, 34.38], [(a + b) / 2, 34.38], [b, 34.38]];
+  const rods = (leadR5) => [{ rod: 'R5', lure: 'A-Rig', lead: leadR5 }, { rod: 'R2', lure: 'Deep Crank', lead: 68 }];
+  const plan = { legs: [
+    { id: 'L1', type: 'troll', startM: 0, lengthM: 1800, speedMph: 2, coordinates: line(-80.72, -80.70) },
+    { id: 'L2', type: 'troll', startM: 1800, lengthM: 1800, speedMph: 2, coordinates: line(-80.70, -80.68) },
+    { id: 'L3', type: 'troll', startM: 3600, lengthM: 1800, speedMph: 2, coordinates: line(-80.68, -80.66) },
+  ], savedTimeline: [
+    { type: 'troll', legId: 'L1', rods: rods(96) }, { type: 'troll', legId: 'L2', rods: rods(100) },
+    { type: 'troll', legId: 'L3', rods: [{ rod: 'R5', lure: 'A-Rig', lead: 100 }, { rod: 'R3', lure: 'Bucktail', lead: 90 }] },
+  ] };
+  const legs = planPopups(plan).filter((p) => p.id.startsWith('leg:'));
+  assert.deepEqual(legs.map((p) => [p.legId, p.kind, p.title]),
+    [['L1', 'in', 'Lines in'], ['L2', 'lead', 'R5 out to 100 ft back'], ['L3', 'rods', 'Change rods']]);
+  assert.ok(legs[1].lines.includes('R5 out to 100 ft back (was 96)'));
+  assert.ok(legs[2].lines.some((l) => /^R3 Bucktail, 90 ft back \(new\)$/.test(l)));
+  assert.ok(legs[2].lines.some((l) => /^R5 A-Rig, 100 ft back$/.test(l)), 'the A-rig stays on: not new');
+});
+
 test('2. a casting stop, a lure change and the shallowest water come up at their own places', () => {
   const plan = day({ port: 'R1', starboard: 'R5' });
   const stop = planPopups(plan).find((p) => p.kind === 'stop');

@@ -12,6 +12,7 @@
  */
 
 import { state, CF_WORKER_URL } from '../core/state.js';
+import { keepPlan } from '../utils/kept-day.js';
 import { resolveR2Key } from '../data/lake-keys.js';
 import { matchRampIndex, normRampName } from '../utils/ramp-match.js';
 import { getLoadedAccessIndex, registryRecordFor } from '../data/access-index.js';
@@ -749,6 +750,8 @@ function finish(r, gpx) {
   window._planV2 = r.plan;
   window._planV2Result = r;
   window._planV2Gpx = gpx;
+  // Kept on the phone, so a reload on the water still has the plan to send the box (kept-day.js).
+  keepPlan(r.plan);
   return r;
 }
 
