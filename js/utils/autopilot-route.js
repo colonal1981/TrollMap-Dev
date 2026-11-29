@@ -13,9 +13,13 @@
  * every loop of the plan is one piece, and everything between two loops (the way out of the cove,
  * a move between areas, the way home) is one run. The plan already lays those runs over water.
  *
- * WHICH LEGS ARE ONE LOOP is what the plan says: a loop's legs carry `runId` "...#loopN-out" and
- * "...#loopN-back" (plan-troll-loop.js, plan-areas.js), read by loopOf(), the same test the map's
- * loop colours use. Nothing here guesses a loop from the shape of a line.
+ * WHICH LEGS ARE ONE LOOP is what the plan says, in the runId each planner puts on a lap's legs:
+ * "...#loopN-out" / "...#loopN-back" from plan-troll-loop.js (loopOf(), the same test the map's loop
+ * colours use), and "...#area<A>-lap<N>-out" / "-back" from plan-areas.js, which numbers the laps again
+ * in each area. Nothing here guesses a loop from the shape of a line. Until 2026-11-28 only the first
+ * form was read, and an areas day (Wateree from Clearwater, 11/30: six laps and four moves) went to the
+ * box as ONE 27 km run called "The way home" -- no "next lap?" at a lap's end, and a rejoin after a fish
+ * free to pick a later lap passing the same spot, since every lap there starts at the same place.
  *
  * THE POINTS ARE THINNED, NOT RESAMPLED. A leg's line has a point every few metres and the box holds
  * 300 (route::MAX_POINTS). Douglas-Peucker drops the points that lie on a straight stretch and keeps
@@ -92,6 +96,17 @@ export function thin(coords, { loop = false, max = MAX_POINTS } = {}) {
   return idx.map((i) => pts[i]);
 }
 
+/**
+ * Which lap of the day a leg is on: `{ key, n }`, or null for a leg that is on no lap. `key` tells two
+ * laps apart (an areas day has a lap 1 in every area); `n` is the lap's number where its planner put it.
+ */
+export function lapOf(leg) {
+  const lp = loopOf(leg);
+  if (lp) return { key: `loop${lp.n}`, n: lp.n };
+  const m = /#area(\d+)-lap(\d+)-(out|back)$/.exec(String((leg && leg.runId) || ''));
+  return m ? { key: `area${m[1]}-lap${m[2]}`, n: Number(m[2]) } : null;
+}
+
 /** Longest leg between a loop's out and its back that is still part of that loop. */
 const JOIN_M = 300;
 
@@ -112,9 +127,9 @@ export function dayPieces(plan) {
   for (const leg of (plan && plan.legs) || []) {
     const co = (leg && leg.coordinates) || [];
     if (co.length < 2) continue;
-    const lp = loopOf(leg);
+    const lp = lapOf(leg);
     const loop = !!(lp && lp.n >= 1);
-    const key = loop ? `loop${lp.n}` : 'run';
+    const key = loop ? lp.key : 'run';
     const last = out[out.length - 1];
     if (last && last.key === key) {
       const tail = last.coords[last.coords.length - 1];
@@ -132,7 +147,7 @@ export function dayPieces(plan) {
   // (plan-areas.js) the laps are numbered again in each area, and the run across is a run.
   for (let i = 1; i + 1 < out.length;) {
     const [a, b, c] = [out[i - 1], out[i], out[i + 1]];
-    if (a.kind === 'loop' && b.kind === 'run' && c.kind === 'loop' && a.loopN === c.loopN && lineM(b.coords) < JOIN_M) {
+    if (a.kind === 'loop' && b.kind === 'run' && c.kind === 'loop' && a.key === c.key && lineM(b.coords) < JOIN_M) {
       for (const q of [b, c]) {
         const tail = a.coords[a.coords.length - 1];
         a.coords.push(...(metres(tail, q.coords[0]) < 1 ? q.coords.slice(1) : q.coords));
