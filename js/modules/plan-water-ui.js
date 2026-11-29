@@ -87,6 +87,7 @@ import { connectionFor, snapEligibleFrom, snapFirst } from '../data/lure-knowled
 import { readInputs, rampCoords, preparePlanInputs, keepToThePool } from './smart-plan-v2-wiring.js';
 import { esc } from '../utils/escape.js';
 import { stepTimer, timingNote } from '../utils/step-timer.js';
+import { tiedOnNow } from '../utils/tied-on.js';
 
 const $ = (id) => document.getElementById(id);
 const mi = (m) => m / 1609.34;
@@ -2120,6 +2121,9 @@ export async function buildFromPicked() {
         // the model. Ryan found it the first time he pressed the button after I added the line.
         // `T.dateStr` is what findWater() stored for exactly this, and line 618 builds the same
         // Date from it the same way.
+        // WHAT IS TIED ON NOW (11/28): his newest saved plan for this water and this day. A toss-up keeps it; a rod
+        // changes only for a bait clearly more likely to catch fish. Null picks fresh. See tied-on.js.
+        tiedOn: await tiedOnNow({ slug: T.r2Key, water: T.lake, date: T.dateStr }),
         conditions: { ...(T.conditions || {}),
                       depthBand: describeDepthBand(T.depth, T.species,
                                                    getSeason(new Date(`${T.dateStr}T12:00:00`),

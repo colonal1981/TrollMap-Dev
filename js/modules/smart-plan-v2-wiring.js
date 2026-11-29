@@ -51,6 +51,7 @@ import { planIssuesHtml } from './plan-issues.js';
 import { renderAll } from '../core/map-init.js';
 import { marksForPlan } from './garmin-marks.js';
 import { stepTimer, timingNote } from '../utils/step-timer.js';
+import { tiedOnNow } from '../utils/tied-on.js';
 
 export { depthBandFor, usableAhFrom };
 
@@ -323,6 +324,8 @@ export async function runSmartPlanV2(opts = {}) {
   try {
     r = await buildSmartPlanV2({
       r2Key, ramp, rampName: inp.rampName, water: inp.lakeName, date: inp.dateStr,
+      // WHAT IS TIED ON NOW (11/28): his newest saved plan for this water and this day; see tied-on.js.
+      tiedOn: await tiedOnNow({ slug: r2Key, water: inp.lakeName, date: inp.dateStr }),
       launchTime: inp.launchTime, returnTime: inp.returnTime,
       windowMin: minutesBetween(inp.launchTime, inp.returnTime),
       species, fishDepthFt: depth.band, holding: depth.holding, month: date.getMonth() + 1,

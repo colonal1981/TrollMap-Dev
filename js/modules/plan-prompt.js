@@ -68,6 +68,7 @@ import { RIGGED_TROLLING_WEIGHT_OZ, JIGHEADS_OWNED_OZ, TROLLING_WEIGHTS_OWNED_OZ
          SPREADERS_OWNED, SPREADER_NAME, spreaderCarries } from '../data/tackle-inventory.js';
 import { ozLabel } from '../utils/oz.js';
 import { promptSafeTackleName } from '../utils/tackle-name.js';
+import { sameBait, baitSaid } from '../utils/tied-on.js';
 import { FISHING_STYLE } from '../data/fishing-style-profile.js';
 // The radius `relief`, `deepestNearbyFt` and `reliefDropFt` are all measured over. Imported rather
 // than typed here so the prompt cannot come to say a distance the selector does not mean; see
@@ -2490,6 +2491,12 @@ ${(o.species || []).join(' and ') || 'this species'} on ${o.water}, at this time
 place. Choose all six on that basis and say why each one earns its rod — depth band it covers,
 what it imitates, what the water clarity and temperature argue for. Do not fill slots for the
 sake of it and do not reach for a default. Six considered choices.
+${tiedOnBlock(o.tiedOn)}
+EVERY ROD ALSO SAYS WHAT TO TRY IF IT IS NOT PRODUCING: \`tryInstead\`, one or two baits from the list
+below that you rate about as likely to catch fish as the one on the rod, each with a colour he has.
+They are re-ties on that same rod, so on ${SNAP_RODS.join(' and ')} only baits that may hang off a snap, and on a
+troll rod nothing cast-only. Not the bait already on the rod, and not a bait already on another rod
+(picking that rod up is the leg's \`ifNotProducing\`). Where nothing in the box is close, leave it empty.
 
 It is fine if the day only ever fishes two of them; the rest wait behind the seat. But every rod
 you name has to be a real recommendation, and you may only deploy, cast with, or change a rod
@@ -2852,9 +2859,12 @@ RETURN EXACTLY THIS SHAPE
     "rods": [
       { "id": "R1", "lure": "exact name from the list", "color": "one of that bait's colours, as listed",
         "role": ${o.isRiver ? '"troll"' : '"troll" or "cast"'}, "leadFt": 95, "runsDepthFt": [22, 28],
-        "why": "one sentence" }
+        "why": "one sentence",${o.tiedOn && Array.isArray(o.tiedOn.rods) && o.tiedOn.rods.length ? `
+        "changed": "ONLY where this is not what is tied on this rod now: what about today makes it clearly more likely to catch fish",` : ''}
+        "tryInstead": [ { "lure": "exact name from the list", "color": "one of its colours", "why": "a few words" } ] }
       // On a soft-plastic rod add "backupColor": "another of its colours"; on an A-rig rod add
-      // "trailers": { "outside": { "lure": "a swimbait from its list", "color": "..." }, "middle": { ... } }${SPREADERS_OWNED > 0 ? `
+      // "trailers": { "outside": { "lure": "a swimbait from its list", "color": "..." }, "middle": { ... } }.
+      // An A-rig in \`tryInstead\` names its "trailers" the same way; the same rig with other trailers is a fair answer.${SPREADERS_OWNED > 0 ? `
       // On a spoon, bucktail or paddle-tail troll rod you may add "spreader": true (HIS SPREADERS, above).` : ''}
       // Only the rods this plan uses — two is a complete answer. Put tie-only lures on
       // ${FLUORO_RODS.join('/')} and snap-friendly ones on ${SNAP_RODS.join('/')} where you can.${o.isRiver ? `
@@ -3311,6 +3321,47 @@ export function spoonRig(rod) {
  * long with whatever lure we want behind it"; behind it, "spoons, bucktails, paddle tails... haven't tried cranks yet".
  * Empty when he has none, so the prompt is what it was.
  */
+/**
+ * WHAT IS TIED ON NOW, AND HIS RULE FOR CHANGING IT (2026-11-28).
+ *
+ * Three runs of his Nov 30 Wateree plan kept three rods and changed three, on a forecast that moved a mile an hour:
+ * every pick had a sound reason, so the three that moved were close calls, and a fresh pick lands on a different one
+ * each run. His rule, after being told so: "this should be helping me catch fish not helping me keep the same lures
+ * tied on unless they were already the right ones", and "if it is a toss up then what keeping to what is on is the right
+ * answer but offering possible alternatives if those don't produce wouldn't hurt". `tiedOn` is tiedOnFrom()'s (his
+ * newest saved plan for this water and day); with none, the pick is fresh and this says nothing.
+ */
+export function tiedOnBlock(tiedOn) {
+  const rods = tiedOn && Array.isArray(tiedOn.rods) ? tiedOn.rods.filter((r) => r && r.id && r.lure) : [];
+  if (!rods.length) return '';
+  const nm = (s) => promptSafeTackleName(String(s || ''));
+  const line = (r) => {
+    const rig = (r.rig || ROD_RIG[r.id]) === 'snap' ? 'snap' : 'leader';
+    const t = r.trailers || null;
+    const tr = t ? [['outside', t.outside], ['middle', t.middle]].filter(([, x]) => x && x.lure)
+      .map(([k, x]) => `${k} ${nm(x.lure)}${x.color ? ` ${x.color}` : ''}`) : [];
+    return `${r.id} (${rig}${r.role === 'cast' ? ', cast' : ''}): ${nm(r.lure)}${r.color ? ` · ${r.color}` : ''}`
+      + `${tr.length ? ` · trailers ${tr.join(', ')}` : ''}`;
+  };
+  return `
+WHAT IS TIED ON NOW. He rigs the night before from the plan he saves, and his last saved plan for this
+water and this day${tiedOn.name ? ` ("${tiedOn.name}")` : ''} put these on:
+${rods.map(line).join('\n')}
+${ROD_IDS.filter((id) => !rods.some((r) => r.id === id)).length
+    ? `(${ROD_IDS.filter((id) => !rods.some((r) => r.id === id)).join(', ')}: nothing that plan named.)\n` : ''}
+HIS RULE FOR THEM, 2026-11-28: "this should be helping me catch fish not helping me keep the same lures
+tied on unless they were already the right ones", and "if it is a toss up then what keeping to what is on
+is the right answer". So, rod by rod:
+- Where a different bait or colour is CLEARLY more likely to catch fish today than what is on the rod,
+  put it on, and write in that rod's \`changed\` what about today makes it the better bait.
+- Where it is a toss-up, KEEP what is on it: the same lure, the same colour and, on an A-rig, the same
+  trailers, on the same rod. Do not trade a bait for one you rate about the same; that one belongs in
+  \`tryInstead\`.
+- Keeping is not a default either. Judge every rod on today's water, as if nothing were tied on, and
+  keep it only because nothing is clearly better. A rod you keep leaves \`changed\` empty.
+`;
+}
+
 export function spreaderBlock() {
   if (!(SPREADERS_OWNED > 0)) return '';
   const w = (TROLLING_WEIGHTS_OWNED_OZ || []).map((x) => ozLabel(x)).join(', ') || '1, 2 and 3 oz';
@@ -3349,14 +3400,15 @@ export function spreaderRig(rod) {
   return { weightOz, said: said.replace('the  weight', 'a weight') };
 }
 
-export function seatRods(rods, connOf, firstOf = null, weightOf = null) {
+export function seatRods(rods, connOf, firstOf = null, weightOf = null, stayOf = null) {
   const problems = [];
   // Only rods the plan actually rigs get seated. The rest keep whatever is already on them and
   // are not the plan's business.
   const need = (rods || []).filter((r) => r && r.lure).map((r) => {
     const c = connOf ? connOf(r.lure) : null;
     return { rod: r, tie: c === 'tie', first: c !== 'tie' && !!(firstOf && firstOf(r.lure)),
-             weight: c !== 'tie' && !!(weightOf && weightOf(r.lure)) };
+             weight: c !== 'tie' && !!(weightOf && weightOf(r.lure)),
+             stay: stayOf ? stayOf(r) : null };
   });
 
   const ties = need.filter((n) => n.tie).length;
@@ -3383,7 +3435,18 @@ export function seatRods(rods, connOf, firstOf = null, weightOf = null) {
   // had Claude's spoon on R6 and the app moved it to a leader rod to put a cast bucktail on the snap. Then the trolled
   // snap baits, then the cast ones: a cast rod is picked up at a stop, and a jig ties on fine.
   const rank = (n) => (n.tie ? 0 : n.first ? 1 : n.weight ? 2 : n.rod.role === 'cast' ? 4 : 3);
-  const order = need.slice().sort((a, b) => rank(a) - rank(b));
+  // A BAIT ALREADY TIED ON A ROD STAYS ON THAT ROD (2026-11-28, `stayOf`), before anything else is seated: it is
+  // already rigged there, and moving it is a knot taken off and a knot tied. A tie-only bait never stays on a snap.
+  for (const n of need) {
+    if (!n.stay) continue;
+    const pool = ROD_RIG[n.stay] === 'snap' ? freeSnap : freeFluoro;
+    if (n.tie && ROD_RIG[n.stay] === 'snap') continue;
+    const i = pool.indexOf(n.stay);
+    if (i === -1) continue;
+    pool.splice(i, 1);
+    n.seat = n.stay;
+  }
+  const order = need.filter((n) => !n.seat).sort((a, b) => rank(a) - rank(b));
   for (const n of order) {
     const pool = n.tie ? [freeFluoro] : [freeSnap, freeFluoro];
     n.seat = (pool.find((p) => p.length) || []).shift() || null;
@@ -3445,6 +3508,126 @@ export function seatRods(rods, connOf, firstOf = null, weightOf = null) {
  */
 export const MODEL_LEG_FIELDS = ['why', 'speedMph', 'trollPasses', 'ifNotProducing'];
 
+/**
+ * AN A-RIG'S TRAILERS, checked against its heads and his bags (trailerFits()). Null for a bait that is not an A-rig, or
+ * when neither side survives. `label` names what is being checked in the problems ("R5", "R5's try-instead").
+ */
+function arigTrailersFor(label, lure, given, tackleNames, problems) {
+  const heads = arigHeadsOz(lure);
+  if (!heads) return null;
+  const t = given && typeof given === 'object' ? given : null;
+  const side = (which, g, headOz, need) => {
+    if (!g) { problems.push(`${label}: the A-rig's ${which} trailer is not named`); return null; }
+    const askedT = str(g.lure);
+    const hitT = askedT && tackleNames ? resolveTackleName(askedT, tackleNames) : null;
+    const nameT = (hitT && hitT.name) || (askedT && !tackleNames ? askedT : null);
+    if (!nameT) { problems.push(`${label}: the A-rig's ${which} trailer "${askedT}" is not in the tackle box`); return null; }
+    const fit = trailerFits(nameT, headOz);
+    if (!fit.ok) { problems.push(`${label}: ${nameT} is not a trailer for the ${ozLabel(headOz)} ${which} head${need > 1 ? 's' : ''} — ${fit.why}`); return null; }
+    const c = colorInBox(nameT, str(g.color));
+    if (!c) {
+      problems.push(`${label}: he has no ${nameT} in "${str(g.color)}" for the ${which} — trailer named without a colour`);
+      return { lure: nameT, color: '', bag: null, n: null, headOz };
+    }
+    if (!colorFitsHead(c, headOz)) {
+      const own = ownHeadOz(c);
+      problems.push(`${label}: ${nameT} ${c.name} came on ${Number.isFinite(own) ? `its own ${ozLabel(own)} head` : 'a head of its own'}`
+        + `, not the rig's ${ozLabel(headOz)} — ${which} trailer left off`);
+      return null;
+    }
+    if (need > 1 && c.n != null && c.n < need) {
+      problems.push(`${label}: he has ${c.n} ${nameT} in ${c.name}; the ${need} outside arms need ${need}`);
+    }
+    return { lure: nameT, color: c.name, bag: c.bag || null, n: c.n, headOz };
+  };
+  const out = { outside: side('outside', t && t.outside, heads.outside, TRAILER_COUNT),
+                middle: side('middle', t && t.middle, heads.middle, 1) };
+  return out.outside || out.middle ? out : null;
+}
+
+/** At most this many baits to try on a rod that is not producing. */
+export const TRY_INSTEAD_MAX = 2;
+
+/**
+ * WHAT TO RE-TIE ON A ROD THAT IS NOT PRODUCING (2026-11-28), as the model named it, held to his box: each bait in the
+ * bag, in a colour he has (or none, said), trollable on a troll rod, an A-rig with trailers that fit. What can only be
+ * checked once the rod is seated (a tie-only bait on a snap rod, a bait already on another rod) and the limit of two are
+ * settleTryInstead()'s.
+ */
+function tryInsteadFor(id, r, tackleNames, problems) {
+  const given = Array.isArray(r.tryInstead) ? r.tryInstead : [];
+  const out = [];
+  for (const g of given) {
+    if (!g || typeof g !== 'object') continue;
+    const asked = str(g.lure);
+    if (!asked) continue;
+    const hit = tackleNames ? resolveTackleName(asked, tackleNames) : null;
+    if (tackleNames && !hit) { problems.push(`${id}: try-instead "${asked}" is not in the tackle inventory — left off`); continue; }
+    const lure = (hit && hit.name) || asked;
+    const bait = TACKLE_INVENTORY.find((l) => l.name === lure) || null;
+    if (r.role !== 'cast' && bait && bait.trollable === false) {
+      problems.push(`${id}: try-instead ${lure} is cast-only and ${id} trolls — left off`);
+      continue;
+    }
+    const wrote = str(g.color);
+    const owned = colorsOf(lure);
+    const inBox = owned.length && wrote ? colorInBox(lure, wrote) : null;
+    if (owned.length && wrote && !inBox) {
+      problems.push(`${id}: try-instead — he has no ${lure} in "${wrote}"; colour left blank`);
+    }
+    const trailers = arigTrailersFor(`${id}'s try-instead`, lure, g.trailers, tackleNames, problems);
+    const alt = { lure, color: inBox ? inBox.name : '', why: str(g.why),
+                  ...(inBox && inBox.bag ? { bag: inBox.bag } : {}), ...(trailers ? { trailers } : {}) };
+    if (out.some((x) => sameBait(x, alt))) continue;
+    out.push(alt);
+  }
+  return out;
+}
+
+/**
+ * ONCE THE RODS ARE SEATED: what is tied on stays on its rod's record (kept, or what it was and why it changed), and the
+ * try-instead list loses what cannot go on that rod or is already on the boat.
+ *
+ * `tiedOn` is tiedOnFrom()'s. A rod the last plan left empty and this one rigs is `{was: null}`; a rod this plan stages
+ * keeps whatever is on it and is not touched.
+ */
+function settleTryInstead(rods, tiedOn, connOf, problems) {
+  const before = new Map(((tiedOn && tiedOn.rods) || []).filter((t) => t && t.id).map((t) => [t.id, t]));
+  const onBoat = rods.filter((r) => !r.staged);
+  return rods.map((r) => {
+    if (r.staged) return r;
+    const out = { ...r };
+    // TRY-INSTEAD, ON THIS ROD: a tie-only bait cannot hang off a snap, and a bait already rigged on the boat is
+    // picked up, not re-tied (the leg's ifNotProducing).
+    const alts = (r.tryInstead || []).filter((a) => {
+      if (sameBait(a, r)) return false;
+      if (onBoat.some((o) => o.id !== r.id && sameBait(a, o))) return false;
+      if (r.rig === 'snap' && connOf && connOf(a.lure) === 'tie') {
+        problems.push(`${r.id}: try-instead ${a.lure} has to be tied direct and ${r.id} is a snap rod — left off`);
+        return false;
+      }
+      return true;
+    });
+    if (alts.length > TRY_INSTEAD_MAX) {
+      problems.push(`${r.id}: ${alts.length} baits to try instead — kept the first ${TRY_INSTEAD_MAX}`);
+      alts.length = TRY_INSTEAD_MAX;
+    }
+    if (alts.length) out.tryInstead = alts; else delete out.tryInstead;
+    // AND WHAT WAS ON IT.
+    if (before.size) {
+      const was = before.get(r.id) || null;
+      if (was && sameBait(r, was)) out.fromLast = { kept: true };
+      else {
+        const why = str(r.changedWhy);
+        out.fromLast = { kept: false, was: was ? baitSaid(was) : null, why };
+        if (was && !why) problems.push(`${r.id}: changed from ${baitSaid(was)} to ${baitSaid(r)} with no reason given`);
+      }
+    }
+    delete out.changedWhy;
+    return out;
+  });
+}
+
 export function planArgsFrom(res, candidates, ctx = {}) {
   const problems = [];
   // Whatever parsePlanResponse() had to repair to make the answer parse at all. Reported here so
@@ -3501,38 +3684,7 @@ export function planArgsFrom(res, candidates, ctx = {}) {
       else if (!inBox || b.name !== inBox.name) backup = { color: b.name, bag: b.bag || null, n: b.n };
     }
     // AN A-RIG'S TRAILERS, checked against its heads and his bags (trailerFits()).
-    let trailers = null;
-    const heads = arigHeadsOz(lure);
-    if (heads) {
-      const t = r.trailers && typeof r.trailers === 'object' ? r.trailers : null;
-      const side = (which, given, headOz, need) => {
-        if (!given) { problems.push(`${id}: the A-rig's ${which} trailer is not named`); return null; }
-        const askedT = str(given.lure);
-        const hitT = askedT && tackleNames ? resolveTackleName(askedT, tackleNames) : null;
-        const nameT = (hitT && hitT.name) || (askedT && !tackleNames ? askedT : null);
-        if (!nameT) { problems.push(`${id}: the A-rig's ${which} trailer "${askedT}" is not in the tackle box`); return null; }
-        const fit = trailerFits(nameT, headOz);
-        if (!fit.ok) { problems.push(`${id}: ${nameT} is not a trailer for the ${ozLabel(headOz)} ${which} head${need > 1 ? 's' : ''} — ${fit.why}`); return null; }
-        const c = colorInBox(nameT, str(given.color));
-        if (!c) {
-          problems.push(`${id}: he has no ${nameT} in "${str(given.color)}" for the ${which} — trailer named without a colour`);
-          return { lure: nameT, color: '', bag: null, n: null, headOz };
-        }
-        if (!colorFitsHead(c, headOz)) {
-          const own = ownHeadOz(c);
-          problems.push(`${id}: ${nameT} ${c.name} came on ${Number.isFinite(own) ? `its own ${ozLabel(own)} head` : 'a head of its own'}`
-            + `, not the rig's ${ozLabel(headOz)} — ${which} trailer left off`);
-          return null;
-        }
-        if (need > 1 && c.n != null && c.n < need) {
-          problems.push(`${id}: he has ${c.n} ${nameT} in ${c.name}; the ${need} outside arms need ${need}`);
-        }
-        return { lure: nameT, color: c.name, bag: c.bag || null, n: c.n, headOz };
-      };
-      trailers = { outside: side('outside', t && t.outside, heads.outside, TRAILER_COUNT),
-                   middle: side('middle', t && t.middle, heads.middle, 1) };
-      if (!trailers.outside && !trailers.middle) trailers = null;
-    }
+    const trailers = arigTrailersFor(id, lure, r.trailers, tackleNames, problems);
     // A SPREADER (11/22): only on a troll rod, only behind a spoon, a bucktail or a paddle tail, and no more of them than
     // he has. One asked for anywhere else is said and left off; the bait still fishes, on its own.
     let spreader = false;
@@ -3550,12 +3702,24 @@ export function planArgsFrom(res, candidates, ctx = {}) {
       lure, color: inBox ? inBox.name : '', why: str(r.why),
       ...(bag ? { bag } : {}), ...(backup ? { backup } : {}), ...(trailers ? { trailers } : {}),
       ...(spreader ? { spreader: true } : {}),
+      // WHAT TO RE-TIE IF IT IS NOT PRODUCING, and, on a re-run, why it is not what is tied on (2026-11-28).
+      tryInstead: tryInsteadFor(id, { ...r, role: r.role === 'cast' ? 'cast' : 'troll' }, tackleNames, problems),
+      ...(str(r.changed) ? { changedWhy: str(r.changed) } : {}),
       leadFt: num(r.leadFt),
       runsDepthFt: Array.isArray(r.runsDepthFt) && r.runsDepthFt.length === 2
         ? r.runsDepthFt.map(Number) : null,
     };
   });
-  const seat = seatRods(claimed, ctx.connectionOf, ctx.snapFirstOf, ctx.weightOf || needsInlineWeightByName);
+  // A BAIT THAT IS ALREADY TIED ON STAYS ON THE ROD IT IS TIED TO (2026-11-28): the seating below would otherwise move a
+  // kept bucktail to a free snap rod and turn "keep it" into two knots.
+  const tiedRods = ((ctx.tiedOn && ctx.tiedOn.rods) || []).filter((t) => t && t.id && t.lure);
+  const stayOf = tiedRods.length
+    ? (rod) => {
+      const same = tiedRods.filter((t) => str(t.lure).toLowerCase() === str(rod.lure).toLowerCase());
+      return (same.find((t) => sameBait(t, rod)) || same[0] || {}).id || null;
+    }
+    : null;
+  const seat = seatRods(claimed, ctx.connectionOf, ctx.snapFirstOf, ctx.weightOf || needsInlineWeightByName, stayOf);
   problems.push(...seat.problems);
   // A SPOON SAYS HOW IT IS RIGGED, WHETHER OR NOT IT EVER GOES IN THE WATER. Ryan, 11/6: "nothing in the html i am looking
   // at says that the spoon is supposed to be tied to a weight and if so what weight... if it is required to be on a
@@ -3599,6 +3763,10 @@ export function planArgsFrom(res, candidates, ctx = {}) {
   const reseatText = (s) => (typeof s === 'string' && moved.length
     ? s.replace(/\bR[1-6]\b/g, (m) => seat.map[m] || m) : s);
   seat.rods = seat.rods.map((r) => (r.why ? { ...r, why: reseatText(r.why) } : r));
+  // WHAT WAS TIED ON, AND WHAT TO TRY INSTEAD, settled on the seated rods (2026-11-28).
+  seat.rods = settleTryInstead(
+    seat.rods.map((r) => (r.changedWhy ? { ...r, changedWhy: reseatText(r.changedWhy) } : r)),
+    ctx.tiedOn, ctx.connectionOf, problems);
   // Only rods this plan actually rigged may be deployed, cast with, or changed. A staged rod is
   // carrying whatever it was carrying last trip, and the plan has no idea what that is — telling
   // him to "swap R3" when it never said what is on R3 is worse than saying nothing.
@@ -3935,7 +4103,9 @@ export function planArgsFrom(res, candidates, ctx = {}) {
   const safety = res.safety || {};
   return {
     candidates: ordered,
-    loadout: { why: reseatText(str(res.loadout && res.loadout.why)), rods: seat.rods },
+    loadout: { why: reseatText(str(res.loadout && res.loadout.why)), rods: seat.rods,
+               // WHICH SAVED PLAN "WHAT IS TIED ON" WAS READ FROM, so Rods At Launch can say it (2026-11-28).
+               ...(tiedRods.length ? { tiedOnFrom: { name: str(ctx.tiedOn.name), savedAt: str(ctx.tiedOn.savedAt) } } : {}) },
     deploy, deployBack, stops, changes,
     safety: {
       isGo: safety.isGo !== false,

@@ -715,7 +715,9 @@ export async function planFromWater(o) {
   // AND WHICH BAITS GO ON A SNAP ROD FIRST (the A-rig, 11/6). Handed in by plan-water-ui.js and, until 11/6 evening,
   // dropped here: the one-troll Build the day, the path his 11/8 Moultrie plan was built on, seated the A-rig by the
   // model's order on a leader rod all the same.
-  const args = planArgsFrom(res, legs, { tackle: o.tackle, connectionOf: o.connectionOf, snapFirstOf: o.snapFirstOf });
+  const args = planArgsFrom(res, legs, { tackle: o.tackle, connectionOf: o.connectionOf, snapFirstOf: o.snapFirstOf,
+                                        // what is tied on now (11/28), handed in with the prompt's fields
+                                        tiedOn: o.tiedOn || pa.tiedOn || null });
 
   // A SPOT HE TICKED IS A STOP, WHETHER OR NOT THE MODEL WROTE ONE FOR IT. The prompt calls them
   // "not yours to drop", and a prompt is a request. One the model left out goes in at the default

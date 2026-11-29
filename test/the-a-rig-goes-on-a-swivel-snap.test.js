@@ -58,17 +58,18 @@ test('more A-rigs than snap rods: the extra one goes on a leader rod and the pla
   assert.match(seat.problems[0], /^A-Rig C is on a leader rod \(R1\): there are more A-rigs than snap rods/);
 });
 
+// (11/28: each call also hands on what is tied on now -- tied-on.js -- so the match stops at the rule's own argument.)
 test('both planners hand the rule to the seating', () => {
   const sp = readFileSync(new URL('../js/modules/smart-plan-v2.js', import.meta.url), 'utf8');
-  assert.match(sp, /planArgsFrom\(res, candidates, \{ tackle: o\.tackle, connectionOf, snapFirstOf \}\)/);
+  assert.match(sp, /planArgsFrom\(res, candidates, \{ tackle: o\.tackle, connectionOf, snapFirstOf[,\s}]/);
   const pw = readFileSync(new URL('../js/modules/plan-water-ui.js', import.meta.url), 'utf8');
   assert.match(pw, /snapFirstOf: \(name\) => \{/);
   // and the one-troll Build the day passes it on: planFromWater() called planArgsFrom() without it (found 11/6 evening)
   const pf = readFileSync(new URL('../js/modules/plan-from-water.js', import.meta.url), 'utf8');
-  assert.match(pf, /planArgsFrom\(res, legs, \{ tackle: o\.tackle, connectionOf: o\.connectionOf, snapFirstOf: o\.snapFirstOf \}\)/);
+  assert.match(pf, /planArgsFrom\(res, legs, \{ tackle: o\.tackle, connectionOf: o\.connectionOf, snapFirstOf: o\.snapFirstOf[,\s}]/);
   const pp = readFileSync(new URL('../js/modules/plan-prompt.js', import.meta.url), 'utf8');
   // and the spoon's weight rides a snap too (11/6), named in planArgsFrom itself
-  assert.match(pp, /seatRods\(claimed, ctx\.connectionOf, ctx\.snapFirstOf, ctx\.weightOf \|\| needsInlineWeightByName\)/);
+  assert.match(pp, /seatRods\(claimed, ctx\.connectionOf, ctx\.snapFirstOf, ctx\.weightOf \|\| needsInlineWeightByName[,)]/);
 });
 
 // AND THE TRIP REPORT'S A-RIG SECTION IS THE RIG ON THE CARD. Ryan, 2026-11-06: "this doesn't match the loadout": it

@@ -20,6 +20,7 @@
  * computed that the plan does not already say; it is the same facts, arranged as a rigging list.
  */
 import { ROD_IDS, ROD_RIG } from './plan-prompt.js';
+import { baitSaid } from '../utils/tied-on.js';
 
 const str = (v) => (v == null ? '' : String(v).trim());
 
@@ -239,10 +240,67 @@ export function rodsAtLaunch(p) {
       backup,
       presentation: str(castRow && castRow.presentation),
       status,
+      // WHAT TO RE-TIE IF IT IS NOT PRODUCING, and whether it is what his last saved plan tied on (2026-11-28).
+      tryInstead: lo && Array.isArray(lo.tryInstead) ? lo.tryInstead.filter((a) => a && str(a.lure)) : [],
+      fromLast: lo && lo.fromLast && typeof lo.fromLast === 'object' ? lo.fromLast : null,
     };
   });
 
-  return { rods, changes, swaps, pack: packList(rods, loadout) };
+  const from = plan.loadout && plan.loadout.tiedOnFrom && typeof plan.loadout.tiedOnFrom === 'object'
+    ? plan.loadout.tiedOnFrom : null;
+  return { rods, changes, swaps, pack: packList(rods, loadout), tiedOn: tiedOnSummary(rods, from) };
+}
+
+/** "Sat 10:00 PM", in the phone's own time, for a saved plan's `savedAt`. Empty when it does not read as a time. */
+export function savedWhen(iso) {
+  const t = Date.parse(str(iso));
+  if (!Number.isFinite(t)) return '';
+  return new Date(t).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+}
+
+/**
+ * WHICH RODS STAY AS TIED AND WHICH TO RE-TIE, against his last saved plan for this water and day (2026-11-28), for the
+ * rods that go out today. Null when the plan was picked fresh.
+ */
+export function tiedOnSummary(rods, from) {
+  if (!from) return null;
+  const out = (rods || []).filter((r) => (r.status === 'fishes' || r.status === 'backup') && r.fromLast);
+  return {
+    name: str(from.name), when: savedWhen(from.savedAt),
+    keep: out.filter((r) => r.fromLast.kept).map((r) => r.id),
+    retie: out.filter((r) => !r.fromLast.kept).map((r) => r.id),
+  };
+}
+
+/** One bait to try instead: "3\" Lipless Crankbait · sexy shad", an A-rig with its trailers. */
+export function tryLine(a) {
+  return baitSaid(a);
+}
+
+/** "Not producing? Try X or Y" for a rod, or '' with nothing to try. `withWhy` adds each one's reason in brackets. */
+export function tryInsteadSaid(r, withWhy = false) {
+  const alts = (r && r.tryInstead) || [];
+  if (!alts.length) return '';
+  const one = (a) => `${tryLine(a)}${withWhy && str(a.why) ? ` (${str(a.why)})` : ''}`;
+  return `Not producing? Try ${alts.map(one).join(' or ')}`;
+}
+
+/** "Re-tie: was X — why", or "Tie on: new on this rod — why", for a rod that is not what his last plan tied on. */
+export function retieSaid(r) {
+  const f = r && r.fromLast;
+  if (!f || f.kept) return '';
+  const why = str(f.why);
+  return f.was ? `Re-tie: was ${f.was}${why ? ` — ${why}` : ''}` : `Tie on: nothing on it in your last plan${why ? ` — ${why}` : ''}`;
+}
+
+/** "From your plan saved Sat 10:00 PM: keep R1, R2 as tied · re-tie R4, R6." */
+export function tiedOnLine(t) {
+  if (!t) return '';
+  const head = `From what your plan saved${t.when ? ` ${t.when}` : ''} tied on`;
+  const parts = [];
+  if (t.keep.length) parts.push(`keep ${t.keep.join(', ')} as tied`);
+  if (t.retie.length) parts.push(`re-tie ${t.retie.join(', ')}`);
+  return parts.length ? `${head}: ${parts.join(' · ')}.` : '';
 }
 
 /**
@@ -270,6 +328,14 @@ export function packList(rods, loadout) {
     const t = lo.trailers;
     if (t && t.outside) add(t.outside.bag, t.outside.color, t.outside.lure, `${r.id} A-rig, 4 outside`);
     if (t && t.middle) add(t.middle.bag, t.middle.color, t.middle.lure, `${r.id} A-rig middle`);
+    // AND WHAT TO TRY IF IT IS NOT PRODUCING (2026-11-28): a re-tie needs the bag in the boat.
+    for (const a of (Array.isArray(lo.tryInstead) ? lo.tryInstead : [])) {
+      if (!a) continue;
+      add(a.bag, a.color, a.lure, `${r.id} if not producing`);
+      const at = a.trailers;
+      if (at && at.outside) add(at.outside.bag, at.outside.color, at.outside.lure, `${r.id} if not producing, A-rig outside`);
+      if (at && at.middle) add(at.middle.bag, at.middle.color, at.middle.lure, `${r.id} if not producing, A-rig middle`);
+    }
   }
   return [...by.values()].sort((a, b) => a.bag.localeCompare(b.bag) || a.color.localeCompare(b.color));
 }
@@ -278,7 +344,7 @@ export function packList(rods, loadout) {
  * The report section. `esc` is the report's own escaper, passed in so this module has no DOM.
  */
 export function rodsAtLaunchHtml(p, esc) {
-  const { rods, changes, swaps, pack } = rodsAtLaunch(p);
+  const { rods, changes, swaps, pack, tiedOn } = rodsAtLaunch(p);
   if (!rods.length) return '';
   const byRig = (rig) => rods.filter((r) => r.rig === rig).map((r) => r.id);
   const fluoro = byRig('fluoro');
@@ -298,10 +364,10 @@ export function rodsAtLaunchHtml(p, esc) {
   const rodRows = rods.map((r) => `<tr${lit(r) ? '' : ' style="color:#6b7785"'}>
       <td><b>${esc(r.id)}</b></td>
       <td>${esc(r.terminal || '—')}</td>
-      <td>${r.lure ? `<b>${esc(r.lure)}</b>${r.color ? ` · ${esc(r.color)}` : ''}` : '—'}</td>
+      <td>${r.lure ? `<b>${esc(r.lure)}</b>${r.color ? ` · ${esc(r.color)}` : ''}` : '—'}${lit(r) && retieSaid(r) ? `<br><span class="rp-small"><b>${esc(retieSaid(r))}</b></span>` : ''}</td>
       <td>${esc(r.weight || '—')}</td>
       <td>${r.runs ? `${esc(r.runs)} ft` : '—'}</td>
-      <td class="rp-small">${where(r)}${r.presentation ? `<br>${esc(r.presentation)}` : ''}</td>
+      <td class="rp-small">${where(r)}${r.presentation ? `<br>${esc(r.presentation)}` : ''}${lit(r) && tryInsteadSaid(r) ? `<br><b>${esc(tryInsteadSaid(r, true))}</b>` : ''}</td>
     </tr>`).join('');
 
   const changeBlock = changes.length
@@ -331,9 +397,10 @@ export function rodsAtLaunchHtml(p, esc) {
   return `
     <h2>🎣 Rods At Launch — What Every Rod Is Rigged With</h2>
     <p class="rp-small">${rigLine}Two are in the water at a time, one port and one starboard. Tie these on before you leave the ramp.</p>
+    ${tiedOnLine(tiedOn) ? `<p><b>${esc(tiedOnLine(tiedOn))}</b></p>` : ''}
     <table><thead><tr style="background:#eef4fa"><th>Rod</th><th>Tied to</th><th>Lure</th><th>Weight</th><th>Runs</th><th>Where it fishes</th></tr></thead><tbody>${rodRows}</tbody></table>
     ${pack.length ? `<h3>Soft Plastics To Pack</h3>
-    <p class="rp-small">The bags this plan rigs, the backup colours it would switch to, and the A-rig trailers. Grab these from the garage.</p>
+    <p class="rp-small">The bags this plan rigs, the backup colours it would switch to, the A-rig trailers, and what to try if a rod is not producing. Grab these from the garage.</p>
     <table><thead><tr style="background:#eef4fa"><th>Bag</th><th>Colour</th><th>For</th></tr></thead><tbody>${
       pack.map((x) => `<tr><td><b>${esc(x.bag)}</b></td><td>${esc(x.color)}</td><td class="rp-small">${esc(x.uses.join(', '))}</td></tr>`).join('')}</tbody></table>` : ''}
     <h3>Lure Changes</h3>
@@ -351,7 +418,7 @@ export function rodsAtLaunchHtml(p, esc) {
  * exported `timeline`, `castRods`.
  */
 export function rodsAtLaunchPanelHtml(p, esc) {
-  const { rods, changes, pack } = rodsAtLaunch(p);
+  const { rods, changes, pack, tiedOn } = rodsAtLaunch(p);
   const lit = rods.filter((r) => r.status === 'fishes' || r.status === 'backup');
   if (!lit.length) return '';
   const tied = (r) => (r.rig === 'fluoro' ? 'fluoro leader' : r.rig === 'snap' ? 'swivel snap' : (r.terminal || ''));
@@ -362,7 +429,9 @@ export function rodsAtLaunchPanelHtml(p, esc) {
         <div style="min-width:28px;font-weight:700;color:var(--accent)">${esc(r.id)}</div>
         <div style="flex:1;min-width:0">
           <div style="font-size:12px;color:var(--text)"><b>${esc(r.lure || '—')}</b>${r.color ? ` · ${esc(r.color)}` : ''}${r.weight ? ` · ${esc(r.weight)}` : ''}</div>
-          <div style="font-size:11px;color:var(--muted)">${esc(tied(r))}${r.runs ? ` · runs ${esc(r.runs)} ft` : ''}${whereLine(r) ? ` · ${esc(whereLine(r))}` : ''}</div>
+          <div style="font-size:11px;color:var(--muted)">${esc(tied(r))}${r.runs ? ` · runs ${esc(r.runs)} ft` : ''}${whereLine(r) ? ` · ${esc(whereLine(r))}` : ''}</div>${retieSaid(r) ? `
+          <div style="font-size:11px;color:var(--accent2);font-weight:700">${esc(retieSaid(r))}</div>` : ''}${tryInsteadSaid(r) ? `
+          <div style="font-size:11px;color:var(--text)">${esc(tryInsteadSaid(r))}</div>` : ''}
         </div>
       </div>`;
   const rest = rods.filter((r) => !lit.includes(r) && r.lure);
@@ -371,7 +440,8 @@ export function rodsAtLaunchPanelHtml(p, esc) {
     : '<div style="font-size:11px;color:var(--muted)">None. Every rod keeps what it was rigged with at launch all day.</div>';
   return `
     <div style="background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:14px">
-      <div style="font-size:11px;font-weight:700;color:var(--accent2);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px">🎣 Rods At Launch — tie these on before you leave the ramp</div>
+      <div style="font-size:11px;font-weight:700;color:var(--accent2);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px">🎣 Rods At Launch — tie these on before you leave the ramp</div>${tiedOnLine(tiedOn) ? `
+      <div style="font-size:12px;color:var(--text);font-weight:700;padding-bottom:4px">${esc(tiedOnLine(tiedOn))}</div>` : ''}
       ${lit.map(rodBlock).join('')}
       ${rest.length ? `<div style="font-size:11px;color:var(--muted);padding-top:6px;border-top:1px dashed var(--line)">Not used today: ${esc(rest.map((r) => r.id).join(', '))}</div>` : ''}
       ${pack.length ? `<div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-top:8px">Soft plastics to pack</div>

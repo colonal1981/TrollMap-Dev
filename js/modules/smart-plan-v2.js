@@ -520,6 +520,8 @@ export async function buildSmartPlanV2(o) {
     launchTime: o.launchTime, returnTime: o.returnTime,
     species: o.species ? [].concat(o.species) : [],
     conditions: o.conditions, tackle: o.tackle, snapEligible, trollable,
+    // WHAT IS TIED ON NOW: his newest saved plan for this water and day (tied-on.js), so a toss-up keeps it (11/28).
+    tiedOn: o.tiedOn || null,
     // So the prompt can say HOW each bait reaches a depth rather than leaving the model to read
     // one off the lure's name -- see depthNote() in plan-prompt.js.
     lureByName: o.lureByName,
@@ -767,7 +769,7 @@ export async function buildSmartPlanV2(o) {
     }
   }
 
-  const args = planArgsFrom(res, candidates, { tackle: o.tackle, connectionOf, snapFirstOf });
+  const args = planArgsFrom(res, candidates, { tackle: o.tackle, connectionOf, snapFirstOf, tiedOn: o.tiedOn || null });
 
   // ── THE DAY ENDS ON A LANE NEAR THE RAMP ──────────────────────────────────────────────────────
   //
