@@ -451,7 +451,7 @@ function checkProximity(lat, lon) {
   // spots below they are his own plan talking, so they go before anything else can use up the
   // notification's moment.
   // NOT WHILE THE STEERING PANEL'S POPUPS HAVE THEM (plan-popups.js): the box's GPS puts the same stops and changes on
-  // the phone a minute ahead, and one place says each thing once. Ryan, 11/29: popups "instead of boundaries".
+  // the phone a minute ahead, and one place says each thing once. Ryan, 11/28: popups "instead of boundaries".
   for (const pin of (popupsLive() ? [] : _planPins)) {
     if (_firedPins.has(pin.id)) continue;
     const ft = distFt(lat, lon, pin.lat, pin.lon);

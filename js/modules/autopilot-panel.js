@@ -25,7 +25,7 @@
  *     starts, and at its end the ring goes in, so the turn where it closes is wide too (a loop day's last loop).
  *   - A RELOAD DOES NOT LOSE THE DAY (11/28): the plan and the piece the box is on are kept on the phone
  *     (kept-day.js) and taken back up, so a lap's end still carries on and the popups still come up. No signal needed.
- *   - POPUPS INSTEAD OF BOUNDARIES (11/29): "we can actually use popups instead of boundaries to tell me where the
+ *   - POPUPS INSTEAD OF BOUNDARIES (11/28): "we can actually use popups instead of boundaries to tell me where the
  *     casting stops are or speed changes or pretty much any change in the app". A card over the whole app with a
  *     buzz, until Done: the plan's stops, rod, lure and speed changes, lines in and up, shallows and wood, a minute
  *     ahead off the box's GPS (plan-popups.js); and the box's own news. The lap's question is a card too.
@@ -401,7 +401,7 @@ async function wakeLock() {
 
 // ── THE POPUPS ───────────────────────────────────────────────────────────────────────────────────
 //
-// Ryan, 11/29: "we can actually use popups instead of boundaries to tell me where the casting stops are or speed
+// Ryan, 11/28: "we can actually use popups instead of boundaries to tell me where the casting stops are or speed
 // changes or pretty much any change in the app... lure changes, rod changes all of that can be actual popups in the
 // app", and to the cards put to him, "lets build that". A card over the whole app, whichever tab is up, with a buzz;
 // it stays until Done. What the plan asks comes up about a minute ahead off the box's own GPS (plan-popups.js); what

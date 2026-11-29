@@ -17,7 +17,7 @@ import { depthWindow } from '../js/data/lure-knowledge.js';
 
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
 
-// THE LOOP STARTS' FLAGS ARE GONE (2026-11-29). Each loop's start carried a green flag with its Contour alarm band, for Go
+// THE LOOP STARTS' FLAGS ARE GONE (2026-11-28). Each loop's start carried a green flag with its Contour alarm band, for Go
 // To and for the setting; the steering box takes him round the loops and the phone says what changes at each start
 // (plan-popups.js). Ryan: "lets build that... make sure the boundary files and routes that could build them go away as
 // well".

@@ -665,7 +665,7 @@ export function collectPlan(){
       // count it belongs to, for exactly that reason.
       trackList: state.DATA.tracks.map(t=>({name:t.name, points:t.pts.length, pts:t.pts})),
       // No `routeList`: it carried the cue lines, the routes he made boundaries from, and those went
-      // on 2026-11-29 (plan-tracks.js; the phone's popups say it now).
+      // on 2026-11-28 (plan-tracks.js; the phone's popups say it now).
     },
     // ── WHAT THE MODEL WAS SENT AND WHAT IT SENT BACK ──────────────────────────────────────────
     //
@@ -863,8 +863,8 @@ function restorePlanView(p) {
     state.DATA.waypoints = [...(state.DATA.waypoints || []).filter((w) => !w.scoutWaypoint
                               && !w.castingStop && !w.chartMark), ...waypoints];
   }
-  // A FILE SAVED BEFORE 2026-11-29 CARRIES ITS CUE LINES (`routeList`), the routes he made boundaries from. They are
-  // not put back: Ryan, 11/29, "make sure the boundary files and routes that could build them go away as well". Any
+  // A FILE SAVED BEFORE 2026-11-28 CARRIES ITS CUE LINES (`routeList`), the routes he made boundaries from. They are
+  // not put back: Ryan, 11/28, "make sure the boundary files and routes that could build them go away as well". Any
   // left from the last plan go too.
   state.DATA.routes = (state.DATA.routes || []).filter((r) => !r.smartPlan);
 

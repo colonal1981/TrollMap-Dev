@@ -164,7 +164,7 @@ describe('one colour a loop', () => {
     expect(restore).toMatch(/const lc = loopColor\(leg\), lp = loopOf\(leg\);/);
     expect(restore.includes('cardDefs, unified: unifiedLoops')).toBe(true);
     expect(restore).toMatch(/loopHome: \(loopOf\(legOf\.get\(legId\)\) \|\| \{\}\)\.half === 'back'/);
-    // The cue lines it recoloured too are not put back since 2026-11-29 (plan-tracks.js): none to colour.
+    // The cue lines it recoloured too are not put back since 2026-11-28 (plan-tracks.js): none to colour.
     expect(restore.includes('state.DATA.routes = (state.DATA.routes || []).filter((r) => !r.smartPlan);')).toBe(true);
   });
 

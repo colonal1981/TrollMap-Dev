@@ -575,8 +575,8 @@ describe('a leg colour survives the trip to the chartplotter', () => {
 // and a trolling leg closed end-to-start crosses its own return chord — all five legs of his
 // 8/26 plan were clean as open lines and every one gained exactly one crossing when closed.
 // ---------------------------------------------------------------------------
-// THE CUES DO NOT SHIP AS ROUTES ANY MORE. Until 2026-11-29 a triangle per leg start, stop and lure change went to the
-// unit as a route for him to make a boundary from. Ryan, 11/29: popups "instead of boundaries", and "make sure the
+// THE CUES DO NOT SHIP AS ROUTES ANY MORE. Until 2026-11-28 a triangle per leg start, stop and lure change went to the
+// unit as a route for him to make a boundary from. Ryan, 11/28: popups "instead of boundaries", and "make sure the
 // boundary files and routes that could build them go away as well".
 describe('no route the plan makes reaches the unit', () => {
   const legs = [

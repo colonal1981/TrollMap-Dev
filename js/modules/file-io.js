@@ -7,7 +7,7 @@
  * Save: triggers a download of state.DATA serialized by buildGPX() in parsers.js --
  *       the only GPX writer in the app. It emits the Garmin gpxx extensions, so this
  *       one file is what ActiveCaptain and the Echomap read. It is the only file the app
- *       writes for the unit: no boundary file (the ADM writer went on 2026-11-29).
+ *       writes for the unit: no boundary file (the ADM writer went on 2026-11-28).
  */
 
 import { state } from '../core/state.js';
@@ -84,7 +84,7 @@ function wireButtons() {
   });
 
   // NO SAVE ADM. It wrote the plan's cue lines, and the snags on its legs, as boundaries for the
-  // ECHOMAP's card. Ryan, 2026-11-29: popups "instead of boundaries", and "make sure the boundary
+  // ECHOMAP's card. Ryan, 2026-11-28: popups "instead of boundaries", and "make sure the boundary
   // files and routes that could build them go away as well". The phone says those things now
   // (plan-popups.js).
 }

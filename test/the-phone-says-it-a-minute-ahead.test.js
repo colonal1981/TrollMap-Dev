@@ -2,7 +2,7 @@
 //
 // THE PHONE SAYS IT A MINUTE AHEAD, AND THE ECHOMAP GETS NOTHING THAT ALARMS.
 //
-// Ryan, 2026-11-29: "now that my phone will be open to the app and displayed somewhere where i can see it all day long,
+// Ryan, 2026-11-28: "now that my phone will be open to the app and displayed somewhere where i can see it all day long,
 // we can actually use popups instead of boundaries to tell me where the casting stops are or speed changes or pretty
 // much any change in the app... lure changes, rod changes all of that can be actual popups in the app". Put to him as
 // cards about a minute ahead off the box's GPS, with a buzz, each until Done, and the ECHOMAP's stop alarms, contour

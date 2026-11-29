@@ -80,7 +80,7 @@ describe('the water state carries it, and the offset is against it', () => {
   });
 });
 
-// The start flag that told the alarm band from the shading band went on 2026-11-29 with the other leg flags
+// The start flag that told the alarm band from the shading band went on 2026-11-28 with the other leg flags
 // (plan-tracks.js); the report's table still gives both, per leg.
 describe('no start flag carries an alarm band to the unit', () => {
   it('a leg off its chart\'s level writes no flag at its start', () => {

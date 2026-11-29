@@ -235,8 +235,8 @@ export function buildGPX(data) {
 
   // -- ROUTES: ONLY ONES HE LOADED HIMSELF ---------------------------------------------
   //
-  // The plan wrote its cues here as routes until 2026-11-29, because a route is what the unit
-  // turns into a boundary. Ryan, 11/29: "make sure the boundary files and routes that could
+  // The plan wrote its cues here as routes until 2026-11-28, because a route is what the unit
+  // turns into a boundary. Ryan, 11/28: "make sure the boundary files and routes that could
   // build them go away as well" -- the phone's popups say those things now (plan-popups.js).
   // So no route the plan made is written, even one left on a saved day; a GPX he loaded keeps
   // its own.

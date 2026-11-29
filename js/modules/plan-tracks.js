@@ -211,10 +211,10 @@ export function stopUnit(stop, drawdownFt = null) {
 
 // -- NOTHING HERE ALARMS, AND NOTHING HERE CAN BE MADE INTO A BOUNDARY ---------------------------
 //
-// Until 2026-11-29 this file wrote a small triangle per leg start, stop and lure change as a GPX
+// Until 2026-11-28 this file wrote a small triangle per leg start, stop and lure change as a GPX
 // route ("cue lines"), for him to turn into boundaries on the unit, and adm.js wrote the same as an
 // ADM boundary file for the card; every leg start had a green flag carrying the Contour alarm band
-// and a red flag at its end. Ryan, 11/29, with the phone where he can see it all day: "we can
+// and a red flag at its end. Ryan, 11/28, with the phone where he can see it all day: "we can
 // actually use popups instead of boundaries to tell me where the casting stops are or speed changes
 // or pretty much any change in the app", then "lets build that... make sure the boundary files and
 // routes that could build them go away as well". So the cue lines, the ADM writer and the leg flags
@@ -433,7 +433,7 @@ export function planWaypoints(plan, launch = null, runId = null, opts = {}) {
   }
   // NO FLAG AT A LEG'S START OR END. They were there to Go To and to carry the Contour alarm band to
   // set (9/27); the steering box takes him along the legs and the phone says what changes at each
-  // start (plan-popups.js). Ryan, 11/29: "lets build that".
+  // start (plan-popups.js). Ryan, 11/28: "lets build that".
   for (const leg of ((plan && plan.legs) || [])) {
     for (const s of (leg.stops || [])) {
       const at = Array.isArray(s.at) && s.at.length === 2 ? s.at : null;
@@ -480,7 +480,7 @@ export function planWaypoints(plan, launch = null, runId = null, opts = {}) {
   //
   // Unresolved on purpose. A mark at the place is worth having on its own.
   //
-  // RESOLVED 2026-11-29, ON THE PHONE. The phone now rides where he can see it all day with the app
+  // RESOLVED 2026-11-28, ON THE PHONE. The phone now rides where he can see it all day with the app
   // open, and the steering panel puts each change up a minute before its place off the box's GPS
   // (plan-popups.js). This mark stays: it is where the change is, on the chart.
   for (const c of ((plan && plan.changes) || [])) {
@@ -742,7 +742,7 @@ export function materialisePlan(plan, o = {}) {
   state.DATA.waypoints = [...state.DATA.waypoints.filter((w) => !w.scoutWaypoint && !w.castingStop
                                                                 && !w.chartMark),
                           ...waypoints];
-  // NO ROUTES OF OURS. The plan wrote cue lines here, routes he turned into boundaries on the unit, until 11/29; a
+  // NO ROUTES OF OURS. The plan wrote cue lines here, routes he turned into boundaries on the unit, until 11/28; a
   // plan built before then may have left some, and they go with the rest of the last run.
   state.DATA.routes = state.DATA.routes.filter((r) => !r.smartPlan);
 

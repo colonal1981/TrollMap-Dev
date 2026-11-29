@@ -13,7 +13,7 @@
 //   1. fitUnit() takes the first candidate that fits, and unitLabel() keeps the depth whole;
 //   2. every waypoint a plan writes fits 10, every comment 20, every track 20;
 //   3. the GPX carries the comment.
-// The cue lines (15 characters, a route each) and the ADM boundaries in their legs' colours went on 2026-11-29: Ryan,
+// The cue lines (15 characters, a route each) and the ADM boundaries in their legs' colours went on 2026-11-28: Ryan,
 // popups "instead of boundaries" (plan-popups.js).
 
 import { describe, it } from './expect-shim.mjs';

@@ -65,7 +65,7 @@ describe('the GPX carries the depth the sounder will read', () => {
     expect(w.chartDepth).toBe(42);
   });
 
-  // The Contour alarm band went to the unit on a cue line at each leg start until 2026-11-29; the cue lines are gone
+  // The Contour alarm band went to the unit on a cue line at each leg start until 2026-11-28; the cue lines are gone
   // (plan-popups.js says what changes at a leg's start, on the phone).
 });
 
