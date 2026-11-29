@@ -120,8 +120,9 @@ function lineM(coords) {
  * The plan's day as the pieces the box follows, in the order the boat meets them.
  *
  * @param {object} plan   window._planV2: `legs[]` each with `coordinates` [[lon, lat]...], `type`, `role`, `runId`
- * @returns {{kind:'loop'|'run', closed?:boolean, name:string, loopN:number|null, coords:number[][], lengthM:number, legIds:string[]}[]}
- *   `closed` on a loop: whether the box goes round it again (a lap in an area does not: it ends where the next starts)
+ * @returns {{kind:'loop'|'run', closed?:boolean, again?:number[][], name:string, loopN:number|null, coords:number[][], lengthM:number, legIds:string[]}[]}
+ *   `closed` on a loop: whether the box goes round it again. A lap with its turns wide does not (it ends where the
+ *   next starts) and carries `again`, the lap closed into itself with a wide turn, starting half way along its way home.
  */
 export function dayPieces(plan) {
   const out = [];
@@ -137,9 +138,11 @@ export function dayPieces(plan) {
       last.coords.push(...(metres(tail, co[0]) < 1 ? co.slice(1) : co));
       last.legIds.push(leg.id);
       if (leg.role === 'return') last.home = true;
+      if (loop && Array.isArray(leg.again) && leg.again.length > 2) last.again = leg.again;
     } else {
       out.push({ key, kind: loop ? 'loop' : 'run', loopN: loop ? lp.n : null, coords: co.slice(),
-                 legIds: [leg.id], home: leg.role === 'return' });
+                 legIds: [leg.id], home: leg.role === 'return',
+                 ...(loop && Array.isArray(leg.again) && leg.again.length > 2 ? { again: leg.again } : {}) });
     }
   }
   // A JOIN INSIDE ONE LOOP IS THE LOOP. When a loop's out and back do not touch, the plan joins them
@@ -161,12 +164,13 @@ export function dayPieces(plan) {
   // second "Loop 1".
   let seq = 0;
   for (const p of out) if (p.kind === 'loop') p.seq = ++seq;
-  // A LAP IN AN AREA IS FISHED ONE WAY. Its turns are wide (plan-turns.js; Ryan, 11/28: "big wide turns always"), and
-  // the turn onto the next lap is the end of this one, so a lap ends where the next one's straight starts, not where it
-  // began. Closed, the box would run from that end straight back to the start: the sharp turn the plan took out. So
-  // it goes in one way; at its end the box holds the heading and the phone asks for the next leg. A loop from the
-  // plain loop planner still closes on its start and goes round again until he says.
-  for (const p of out) if (p.kind === 'loop') p.closed = !/^area/.test(p.key);
+  // A LAP WITH ITS TURNS WIDE IS FISHED ONE WAY (plan-turns.js; Ryan, 11/28: "big wide turns always"). The turn onto
+  // the next lap is the end of this one, so the lap ends where the next one's straight starts, not where it began.
+  // Closed, the box would run from that end straight back to the start: the sharp turn the plan took out. So it goes
+  // in one way and the box carries on into the next lap (his choice, 11/28); `again` is the same lap closed into
+  // itself with a wide turn, for when he stays on it. A loop with no `again` (a plan laid before, or the loop
+  // planner's) still closes on its start and goes round until he says.
+  for (const p of out) if (p.kind === 'loop') p.closed = !p.again;
   out.forEach((p, i) => {
     p.lengthM = Math.round(lineM(p.coords));
     if (p.kind === 'loop') p.name = `Loop ${p.seq}`;
@@ -180,6 +184,29 @@ export function dayPieces(plan) {
     delete p.home;
   });
   return out;
+}
+
+/**
+ * THE WAY OFF A LAP GONE ROUND AGAIN AND ON INTO THE NEXT: the lap as laid from the point nearest where its ring
+ * starts (half way along its way home, where the box says LAP) to its end, which is where the next lap starts -- so
+ * the turn onto the next lap is the wide one the plan made, not the box's own. Then the next piece.
+ */
+export function leaveRing(lap, next) {
+  const c = (lap && lap.coords) || [], ring = lap && lap.again;
+  if (!c.length || !Array.isArray(ring) || !ring.length || !next) return next ? next.coords : [];
+  // the segment of the lap the ring's start lies on (or nearest), in a flat frame round it
+  const k0 = Math.cos((ring[0][1] * Math.PI) / 180);
+  const xy = (p) => [(p[0] - ring[0][0]) * M_PER_DEG * k0, (p[1] - ring[0][1]) * M_PER_DEG];
+  let k = 0, best = Infinity;
+  for (let i = 1; i < c.length; i++) {
+    const a = xy(c[i - 1]), b = xy(c[i]), dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
+    const t = L2 ? Math.max(0, Math.min(1, (-a[0] * dx - a[1] * dy) / L2)) : 0;
+    const d = Math.hypot(a[0] + t * dx, a[1] + t * dy);
+    if (d < best) { best = d; k = i - 1; }
+  }
+  const tail = [ring[0], ...c.slice(k + 1)];
+  const nc = next.coords || [];
+  return [...tail, ...(nc.length && metres(tail[tail.length - 1], nc[0]) < 1 ? nc.slice(1) : nc)];
 }
 
 /** "33.918290,-80.380160" -- 6 places, under a metre. The box reads up to 31 characters between W and ;. */

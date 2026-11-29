@@ -1700,6 +1700,8 @@ export function layAreaOption(i) {
     if (leg.run) p.run = leg.run;
     if (leg.area) p.area = leg.area;
     if (leg.upBefore) p.upBefore = true;
+    // the lap closed into itself with a wide turn, for the box when he stays on it (plan-areas.js, wideRing())
+    if (leg.again) p.again = leg.again;
   });
   const keys = pieces.map((p) => p.key);
   T.pieces = [...pieces, ...found];

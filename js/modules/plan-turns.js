@@ -356,6 +356,84 @@ export function roundTurns(coords, o = {}) {
   };
 }
 
+/**
+ * A LAP GONE ROUND AGAIN: a closed lap with every turn wide, the one where it closes on itself too, starting and
+ * ending `startAtM` along it (somewhere straight: the box joins it and leaves it there). `ring` is the lap's points,
+ * the last at or near the first. Ryan, 2026-11-28, choosing what the box does at a lap's end: carry on into the next
+ * lap, and to stay on a lap that is producing, a tap sends it closed into itself with a wide turn.
+ *
+ * @param {number[][]} ring   [[lon, lat], ...]
+ * @param {object} o          as roundTurns() takes (waterOk, acrossM ...), and `startAtM` (default: half way round)
+ * @returns {{coords:number[][], turns:object[], linesIn:object[]}}  closed: the first point is the last
+ */
+export function wideRing(ring, o = {}) {
+  let pts = (ring || []).filter((c, k, a) => k === 0 || Math.hypot(c[0] - a[k - 1][0], c[1] - a[k - 1][1]) > 1e-9);
+  if (pts.length > 2 && metres(pts[0], pts[pts.length - 1]) < 1) pts = pts.slice(0, -1);
+  if (pts.length < 3) return { coords: pts.slice(), turns: [], linesIn: [] };
+  const closed = [...pts, pts[0]];
+  const F = frame(closed[0]);
+  const W = walker(closed.map(F.xy));
+  const at = (((o.startAtM != null ? o.startAtM : W.total / 2) % W.total) + W.total) % W.total;
+  const start = F.ll(W.at(at).p);
+  // the ring opened at `at`: on round from there to its end, then from its start back to there
+  const poly = [start];
+  for (let i = 0; i < closed.length; i++) if (W.s[i] > at + 1e-6) poly.push(closed[i]);
+  for (let i = 1; i < closed.length; i++) if (W.s[i] < at - 1e-6) poly.push(closed[i]);
+  poly.push(start);
+  const r = roundTurns(poly, o);
+  return { coords: r.coords, turns: r.turns, linesIn: r.linesIn };
+}
+
+/**
+ * WHERE A LAP AS LAID AND ITS RING RUN TOGETHER: the point of the lap within `tolM` of the ring nearest `frac` of the
+ * way along the lap, looked for first between `fromFrac` and `toFrac` (the way home, clear of the turns at its ends)
+ * and then anywhere. Null where they never meet. The box joins the ring there and leaves it there.
+ */
+export function sharedPoint(lap, ring, { frac = 0.75, fromFrac = 0.55, toFrac = 0.9, tolM = 3, stepM = 10 } = {}) {
+  if (!(lap && lap.length > 1 && ring && ring.length > 1)) return null;
+  const F = frame(lap[0]);
+  const P = lap.map(F.xy), R = ring.map(F.xy);
+  const W = walker(P);
+  const near = (q) => {
+    let best = Infinity;
+    for (let j = 1; j < R.length; j++) {
+      const a = R[j - 1], b = R[j], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
+      const t = L2 ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L2)) : 0;
+      best = Math.min(best, Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy));
+    }
+    return best;
+  };
+  const pick = (lo, hi) => {
+    let got = null, gotOff = Infinity;
+    for (let d = lo * W.total; d <= hi * W.total; d += stepM) {
+      const q = W.at(d).p;
+      if (near(q) <= tolM && Math.abs(d - frac * W.total) < gotOff) { gotOff = Math.abs(d - frac * W.total); got = F.ll(q); }
+    }
+    return got;
+  };
+  return pick(fromFrac, toFrac) || pick(0, 1);
+}
+
+/** A closed ring started again at the point on it nearest `pt` (that point first and last). */
+export function ringStartingAt(ring, pt) {
+  if (!(ring && ring.length > 2 && pt)) return ring;
+  const F = frame(pt);
+  const R = ring.map(F.xy);
+  let bj = 1, bt = 0, bd = Infinity;
+  for (let j = 1; j < R.length; j++) {
+    const a = R[j - 1], b = R[j], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
+    const t = L2 ? Math.max(0, Math.min(1, (-a[0] * dx - a[1] * dy) / L2)) : 0;
+    const d = Math.hypot(a[0] + t * dx, a[1] + t * dy);
+    if (d < bd) { bd = d; bj = j; bt = t; }
+  }
+  const a = R[bj - 1], b = R[bj];
+  const q = F.ll([a[0] + bt * (b[0] - a[0]), a[1] + bt * (b[1] - a[1])]);
+  const body = ring.slice(0, -1);                     // the ring without its closing point
+  const after = body.slice(bj), before = body.slice(0, bj);
+  const out = [q, ...after, ...before, q];
+  return out.filter((c, k, arr) => k === 0 || Math.hypot(c[0] - arr[k - 1][0], c[1] - arr[k - 1][1]) > 1e-9);
+}
+
 /** A line cut at distances along it (metres, ascending): the pieces, each sharing its end with the next one's start. */
 export function cutAt(coords, at) {
   const F = frame(coords[0]);

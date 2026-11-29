@@ -215,6 +215,9 @@ function legFrom(piece, i, ramp, slug, wind, extra = {}) {
     runId: piece.runId || piece.key,
     // WHAT HE PICKED, TO THE METRE. Not a re-derived window.
     coordinates: coords,
+    // A LAP CLOSED INTO ITSELF WITH A WIDE TURN, for the steering box when he stays on it (plan-areas.js). Only the
+    // box reads it (autopilot-route.js); it is not fished, priced or drawn.
+    again: piece.again || undefined,
     // THE TWO ENDS, NAMED. `orientLegs()` is documented to take `{start, end}[]` and both
     // assemblePlan() and prefetchTransits() read the pair back off it. This function computed
     // `a` and `b` for the ramp transits and then never emitted them, so every leg built from

@@ -43,7 +43,7 @@ import { metresBetween, minutesFor } from './plan-candidates.js';
 import { TROLL_MPH, TRANSIT_MPH } from './plan-water.js';
 import { HAND_STEER_BAND_FT } from './plan-tracks.js';
 import { LURE_KNOWLEDGE, ratedDepthOf } from '../data/lure-knowledge.js';
-import { wideTurnsOnLegs, shallowestAlong } from './plan-turns.js';
+import { wideTurnsOnLegs, wideRing, sharedPoint, ringStartingAt, shallowestAlong } from './plan-turns.js';
 
 /**
  * An area is the water within this of the place a report names: 1.5 miles. It was 3/4 mile, and in front of Pinopolis
@@ -435,6 +435,24 @@ export function layAreas(o) {
   };
   const wideTurns = (legs) => wideTurnsOnLegs(legs, { depthAt: (pt) => G.at(pt), floorOf: turnFloorOf, joinM: MIN_MOVE_M,
                                                       joinOk: gapHolds });
+  // A LOOP GONE ROUND AGAIN, closed into itself with a wide turn (wideRing()), over water no shallower than its own legs
+  // cross. It starts and ends half way along its last leg, the way home, where it runs straight: the box joins it
+  // there from the loop as laid, and leaves it there for the turn onto the next one (autopilot-panel.js).
+  const ringMemo = new WeakMap();
+  const wideRingOf = (loop) => {
+    if (!ringMemo.has(loop)) {
+      const legs = (loop.legs || []).filter((l) => (l.coords || []).length > 1);
+      const floor = Math.min(...legs.map(turnFloorOf));
+      const pts = legs.flatMap((l, k) => (k ? l.coords.slice(1) : l.coords));
+      const lastM = legs.length ? lineM(legs[legs.length - 1].coords) : 0;
+      const r = legs.length ? wideRing(pts, {
+        startAtM: lineM(pts) - lastM / 2,
+        waterOk: (pt) => { const ft = G.at(pt); return Number.isFinite(ft) && ft > 0 && ft >= floor; },
+      }) : null;
+      ringMemo.set(loop, r);
+    }
+    return ringMemo.get(loop);
+  };
 
   const inCircle = (c, at) => metresBetween(G.lonLat(c), at) <= R;
   const mPerMin = (TROLL_MPH * 1609.344) / 60;
@@ -1004,6 +1022,7 @@ export function layAreas(o) {
   };
   // The day's turns made wide over this grid (optionLoop()): not enumerable, so the grid is not copied or saved with it.
   Object.defineProperty(day, 'wideTurns', { value: wideTurns, enumerable: false });
+  Object.defineProperty(day, 'wideRing', { value: wideRingOf, enumerable: false });
   return day;
 }
 
@@ -1017,6 +1036,7 @@ export function optionLoop(day, i) {
   if (!op) return null;
   const byKey = new Map(day.areas.map((a) => [a.key, a]));
   const legs = [];
+  const lapLoops = [];
   let lap = 0;
   let pendingUp = false;
   const runLeg = (r, name, reversed, to) => {
@@ -1057,6 +1077,7 @@ export function optionLoop(day, i) {
     laps.forEach((L, x) => {
       moveLeg(moves[x], false);
       lap++;
+      lapLoops.push({ name: `area${areaNo}-lap${lap}-`, L });
       L.legs.forEach((l, y) => {
         legs.push({ coords: l.coords, lengthM: l.lengthM, petal: lap - 1, half: l.half, lineFt: L.lineFt, edgeFt: l.edgeFt,
                     deepestNearbyFt: l.deepestNearbyFt, name: `area${areaNo}-lap${lap}-${l.half}`, area: p.area.key,
@@ -1073,6 +1094,23 @@ export function optionLoop(day, i) {
   if (typeof day.wideTurns === 'function') {
     const wide = day.wideTurns(legs);
     legs.splice(0, legs.length, ...wide.legs);
+  }
+  // AND EACH LAP CAN BE GONE ROUND AGAIN (Ryan, 11/28: carry on into the next lap; a tap stays on one that is
+  // producing). The ring rides on the lap's last leg, so it reaches the plan and the box with the lap.
+  // It starts and ends where the lap as laid and the ring run together, on the way home: the box joins it there from
+  // the lap and leaves it there along the lap, through the plan's own turn, into the next (leaveRing()).
+  if (typeof day.wideRing === 'function') {
+    for (const { name, L } of lapLoops) {
+      const ks = [];
+      legs.forEach((l, j) => { if (String(l.name).startsWith(name)) ks.push(j); });
+      const r = ks.length ? day.wideRing(L) : null;
+      if (!(r && r.coords.length > 2)) continue;
+      const lapLine = ks.flatMap((j, n) => (n ? legs[j].coords.slice(1) : legs[j].coords));
+      const at = sharedPoint(lapLine, r.coords);
+      if (!at) continue;
+      const k = ks[ks.length - 1];
+      legs[k] = { ...legs[k], again: ringStartingAt(r.coords, at) };
+    }
   }
   const linesIn = legs.flatMap((l) => (l.linesIn || []).map((t) => ({ leg: l.name, at: t.at, deg: t.deg, legAtM: t.legAtM })));
   const first = op.parts[0] && op.parts[0].run;

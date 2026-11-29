@@ -16,6 +16,11 @@
  *     closes the box says LAP and the phone asks; yes sends the run to the next loop, and when the run ends
  *     the loop goes in by itself.
  *   - WHILE IT ASKS, THE BOX KEEPS GOING ROUND: "keep going is fine i guess".
+ *   - A LAP WITH ITS TURNS WIDE IS ONE WAY AND CARRIES ON (11/28). Its turn onto the next lap is its own end, so it
+ *     cannot close on itself without the sharp turn the plan took out. Asked what the box should do at its end:
+ *     "Carry on into the next lap" -- the phone buzzes and says so. "Stay on <lap>" sends the lap closed into itself
+ *     with a wide turn (`again`); from there LAP asks as above, and yes goes on along the lap as laid, through the
+ *     plan's own turn, into the next (leaveRing()).
  *   - A DROPPED LINK KEEPS STEERING: "keep following". The pause button on the mount is the stop that
  *     always works; the panel just reconnects.
  *   - THE FIRST TEST ROUTE IS TAPPED ON THE MAP: "probably the easiest way to build a route for this test".
@@ -27,7 +32,7 @@
 import { state } from '../core/state.js';
 import { createLink } from './autopilot-ble.js';
 import { newStatus, applyLine, bowTrue, offLineText, distText, motorText } from '../utils/autopilot-status.js';
-import { dayPieces, thin, routeCommands } from '../utils/autopilot-route.js';
+import { dayPieces, thin, routeCommands, leaveRing } from '../utils/autopilot-route.js';
 import { keepLine, countLines, saveLogFile } from '../utils/autopilot-log.js';
 
 const S = {
@@ -37,7 +42,7 @@ const S = {
   tapping: false, tapPts: [], tapLoop: true, clickTimer: 0,
   sending: false,
   boxRoute: null,            // { coords, loop, label } -- what was last put in the box from here
-  day: null,                 // { pieces, i } -- the plan's day while it is being run
+  day: null,                 // { pieces, i, stay } -- the plan's day while it is being run; stay: the lap gone round again
   ask: null,                 // { text, sub, yes, no, yesLabel }
   waiters: [],
   msg: '', msgBad: false,
@@ -115,17 +120,21 @@ function onEvent(ev) {
   if (ev.type === 'lap') {
     if (cur && cur.kind === 'loop' && next && !S.ask) {
       buzz();
+      // Off a lap gone round again: on along the lap as laid, through the plan's own wide turn, into the next one.
+      const staying = day.stay === day.i;
       ask({ text: `${cur.name} is done. Ready for the next leg?`,
             sub: `${next.name}, ${distText(next.lengthM)}. Until you say, it keeps going round ${cur.name.toLowerCase()}.`,
-            yesLabel: 'Yes, go', yes: () => startPiece(day.i + 1) });
+            yesLabel: 'Yes, go', yes: () => startPiece(day.i + 1, staying ? { coords: leaveRing(cur, next) } : {}) });
     } else say('Lap done. Going round again.');
   } else if (ev.type === 'end') {
-    if (cur && cur.kind === 'loop' && next && !S.ask) {
-      // a lap fished one way (an area's: its end is where the next one starts) -- the box holds the heading until he says
+    if (cur && cur.kind === 'loop' && next) {
+      // A LAP FISHED ONE WAY CARRIES ON INTO THE NEXT. Ryan, 11/28, asked what the box should do at a lap's end now
+      // its turns are wide: "Carry on into the next lap". The next one starts where this one ended, going the same
+      // way, so there is no turn; holding the heading would run him off the end of the plan with a fish on.
       buzz();
-      ask({ text: `${cur.name} is done. Ready for the next leg?`,
-            sub: `${next.name}, ${distText(next.lengthM)}. Until you say, it holds the heading it ended on.`,
-            yesLabel: 'Yes, go', yes: () => startPiece(day.i + 1) });
+      S.ask = null;
+      say(`${cur.name} done. On into ${next.name}.`);
+      startPiece(day.i + 1);
     } else if (cur && cur.kind === 'run' && next) {
       if (next.kind === 'loop') { say(`${cur.name} done. Putting ${next.name} in.`); startPiece(day.i + 1); }
       else { buzz(); ask({ text: `${cur.name} is done.`, sub: `Next: ${next.name}, ${distText(next.lengthM)}.`, yesLabel: 'Go', yes: () => startPiece(day.i + 1) }); }
@@ -190,13 +199,32 @@ function startDay() {
   startPiece(0);
 }
 
-async function startPiece(i) {
+/** Put piece `i` of the day in the box: as laid, or `o.coords` (the way off a lap gone round again into this one). */
+async function startPiece(i, o = {}) {
   if (!S.day || !S.day.pieces[i]) return;
   S.day.i = i;
+  S.day.stay = null;
   S.ask = null;
   const p = S.day.pieces[i];
   render();
-  try { await sendRoute(p.coords, { loop: p.kind === 'loop' && p.closed !== false, label: p.name }); } catch (e) { say(`${p.name} not sent: ${e.message}`, true); }
+  try { await sendRoute(o.coords || p.coords, { loop: p.kind === 'loop' && p.closed !== false, label: p.name }); } catch (e) { say(`${p.name} not sent: ${e.message}`, true); }
+}
+
+/**
+ * STAY ON THIS LAP: the lap closed into itself with a wide turn (`again`, plan-areas.js), round until he says. The box
+ * joins it on the line nearest the boat, which is the lap he is on. Ryan, 11/28: "Carry on into the next lap" -- and
+ * to stay on a lap that is producing, a tap.
+ */
+async function stayOnPiece() {
+  const day = S.day;
+  const p = day && day.pieces[day.i];
+  if (!p || !p.again) return;
+  try {
+    await sendRoute(p.again, { loop: true, label: `${p.name}, round again` });
+    day.stay = day.i;
+    say(`Going round ${p.name.toLowerCase()} until you say. At each lap it asks.`);
+  } catch (e) { say(`${p.name} not sent again: ${e.message}`, true); }
+  render();
 }
 
 async function sendTapped() {
@@ -454,6 +482,7 @@ async function onPanelClick(e) {
   else if (what === 'clear') { S.tapPts = []; drawTap(); render(); }
   else if (what === 'send-tap') sendTapped();
   else if (what === 'plan') startDay();
+  else if (what === 'stay') stayOnPiece();
   else if (what === 'yes') { const f = S.ask && S.ask.yes; S.ask = null; render(); if (f) f(); }
   else if (what === 'no') { S.ask = null; render(); }
   else if (what === 'log') { const n = await saveLogFile(); say(n ? `Saved ${n} lines from the day.` : 'Nothing kept yet.'); }
@@ -515,7 +544,13 @@ function draw() {
   const plan = dayPieces(window._planV2);
   const day = S.day;
   const dayHtml = day ? `<div class="ap-day">${day.pieces.map((p, i) => `<button data-ap-piece="${i}" class="${i === day.i ? 'ap-cur' : ''}" ${on && !S.sending ? '' : 'disabled'}>`
-      + `${i === day.i ? '▶ ' : ''}${esc(p.name)} <span class="ap-muted">${distText(p.lengthM)}</span></button>`).join('')}</div>` : '';
+      + `${i === day.i ? '▶ ' : ''}${esc(p.name)} <span class="ap-muted">${distText(p.lengthM)}</span></button>`).join('')}</div>`
+      // STAY ON THIS LAP, while the box is on a lap fished one way: it goes round this one instead of on into the next.
+      + (day.pieces[day.i] && day.pieces[day.i].again
+        ? (day.stay === day.i
+          ? `<div class="ap-muted" style="margin-top:4px">Going round ${esc(day.pieces[day.i].name)}; it asks at each lap.</div>`
+          : `<div class="ap-row"><button data-ap="stay" ${on && !S.sending ? '' : 'disabled'}>Stay on ${esc(day.pieces[day.i].name)} (go round again)</button></div>`)
+        : '') : '';
   const opts = optionTracks();
   const optHtml = opts.length ? `<div class="ap-row">${opts.map((t) => `<button data-ap-option="${t.option}" ${on && !S.sending ? '' : 'disabled'}>Option ${t.option}</button>`).join('')}</div>` : '';
   const tapHtml = S.tapping ? `<div class="ap-muted" style="margin-top:5px">Tap the water for each point: ${S.tapPts.length} so far.</div>`

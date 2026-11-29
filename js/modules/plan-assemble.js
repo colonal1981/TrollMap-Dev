@@ -2138,6 +2138,9 @@ export function assemblePlan(o) {
       // Drawn the way it will be RUN -- see trollCoords, which is also what the leg was priced on.
       coordinates: trollCoords,
       trolledReversed: flipped || undefined,
+      // The lap closed into itself with a wide turn, for the steering box (plan-areas.js). Only as laid: a leg run
+      // the other way would go round it backwards.
+      again: !flipped && Array.isArray(c.again) ? c.again : undefined,
       // Reversed with the geometry, because station 0 is the start of the line AS DRAWN and a
       // flipped leg meets the stations the other way round. Absent on candidates that never
       // measured one, and every reader treats absent as "not known".

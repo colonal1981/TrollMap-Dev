@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { roundTurns, wideTurnsOnLegs, ACROSS_M, MIN_ACROSS_M } = await import('../js/modules/plan-turns.js');
+const { roundTurns, wideTurnsOnLegs, wideRing, sharedPoint, ringStartingAt, ACROSS_M, MIN_ACROSS_M } = await import('../js/modules/plan-turns.js');
 
 const at = (eastM, northM) => [-80.73 + eastM / (111320 * Math.cos(34.37 * Math.PI / 180)), 34.37 + northM / 110540];
 const xy = (p) => [(p[0] + 80.73) * 111320 * Math.cos(34.37 * Math.PI / 180), (p[1] - 34.37) * 110540];
@@ -179,8 +179,51 @@ test('an area day comes out with every turn wide, is timed as it is fished, and 
   const legsMin = inArea.reduce((a, l) => a + minutesFor(l.lengthM, l.run ? 3 : 2), 0) + (step.upMin || 0);
   assert.ok(Math.abs(legsMin - step.min) <= 6, `legs ${legsMin.toFixed(0)} min, the bar ${step.min}`);
   // the laps go to the box one way, each ending where the next one's straight starts
-  const plan = { legs: loop.legs.map((l, k) => ({ id: `L${k + 1}`, type: 'troll', runId: `x#${l.name}`, coordinates: l.coords })) };
+  const plan = { legs: loop.legs.map((l, k) => ({ id: `L${k + 1}`, type: 'troll', runId: `x#${l.name}`, coordinates: l.coords, again: l.again })) };
   const pieces = dayPieces(plan);
   const laps = pieces.filter((p) => p.kind === 'loop');
   assert.ok(laps.length >= 2 && laps.every((p) => p.closed === false), pieces.map((p) => `${p.name} ${p.closed}`).join(', '));
+  // and each lap can be gone round again: closed into itself, no turn tighter than his 60 m, starting on the lap
+  const offLine = (c, q) => {
+    const Q = xy(q);
+    return Math.min(...c.slice(1).map((b, i) => {
+      const A = xy(c[i]), B = xy(b), dx = B[0] - A[0], dy = B[1] - A[1], L2 = dx * dx + dy * dy;
+      const t = L2 ? Math.max(0, Math.min(1, ((Q[0] - A[0]) * dx + (Q[1] - A[1]) * dy) / L2)) : 0;
+      return Math.hypot(Q[0] - A[0] - t * dx, Q[1] - A[1] - t * dy);
+    }));
+  };
+  for (const p of laps) {
+    assert.ok(Array.isArray(p.again) && p.again.length > 2, `${p.name} has no ring`);
+    assert.deepEqual(p.again[0], p.again[p.again.length - 1]);
+    assert.ok(tightestOver30([...p.again, ...p.again.slice(1, 8)]) >= 0.9 * MIN_ACROSS_M / 2, `${p.name} ring`);
+    assert.ok(offLine(p.coords, p.again[0]) <= 3, `${p.name}: the ring starts ${offLine(p.coords, p.again[0]).toFixed(1)} m off the lap`);
+  }
+  // a plan laid before the turns were wide carries no ring: its laps still close, as they did
+  const old = dayPieces({ legs: plan.legs.map(({ again, ...l }) => l) });
+  assert.ok(old.filter((p) => p.kind === 'loop').every((p) => p.closed === true));
+});
+
+test('a lap gone round again is closed into itself on wide turns, and the way off it runs on along the lap into the next', async () => {
+  if (typeof globalThis.window === 'undefined') globalThis.window = globalThis;
+  const { leaveRing } = await import('../js/utils/autopilot-route.js');
+  // a lap: 1 km east and back 200 m south, its corners square
+  const lap = [...line([0, 0], [1000, 0], 11), ...line([1000, 0], [1000, -200], 3).slice(1), ...line([1000, -200], [0, -200], 11).slice(1)];
+  const r = wideRing([...lap, lap[0]], { startAtM: 1700 });
+  assert.deepEqual(r.coords[0], r.coords[r.coords.length - 1]);
+  assert.equal(r.linesIn.length, 0);
+  assert.ok(tightestOver30([...r.coords, ...r.coords.slice(1, 8)]) >= 0.9 * MIN_ACROSS_M / 2);
+  // it starts on the way home, 1700 m round: 500 m back along the south line
+  const s0 = xy(r.coords[0]);
+  assert.ok(Math.abs(s0[0] - 500) < 2 && Math.abs(s0[1] + 200) < 2, JSON.stringify(s0));
+  // started again where the lap as laid and the ring run together, on the way home
+  const at = sharedPoint(lap, r.coords);
+  assert.ok(at && Math.abs(xy(at)[1] + 200) < 3, JSON.stringify(at && xy(at)));
+  const again = ringStartingAt(r.coords, at);
+  assert.ok(lenOf([again[0], at]) < 1 && lenOf([again[0], again[again.length - 1]]) < 1e-6);
+  // off it: from where it starts, on along the lap to its end, then the next piece
+  const next = { coords: line([0, -200], [-800, -900], 9) };
+  const way = leaveRing({ coords: lap, again }, next);
+  assert.ok(lenOf([way[0], again[0]]) < 1e-6);
+  assert.ok(lenOf([way[way.length - 1], next.coords[next.coords.length - 1]]) < 1e-6);
+  assert.ok(way.every((p) => xy(p)[1] <= -199 || xy(p)[0] <= 1), 'it stays on the way home and the next piece');
 });
