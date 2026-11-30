@@ -44,6 +44,7 @@ import { dayPieces, thin, routeCommands, leaveRing } from '../utils/autopilot-ro
 import { keepLine, countLines, saveLogFile } from '../utils/autopilot-log.js';
 import { planPopups, popupsDue, nextAfter, setPopupsLive } from './plan-popups.js';
 import { keepDay, keptDay } from '../utils/kept-day.js';
+import { downloadGpx, gpxFileName } from '../utils/gpx-download.js';
 
 const S = {
   open: false, folded: false, built: false,
@@ -216,6 +217,18 @@ async function sendRoute(coords, { loop, label }) {
     S.sending = false;
     render();
   }
+}
+
+/**
+ * THE GPX FOR THE ECHOMAP, saved to the phone as the plan goes to the box (gpx-download.js). Ryan, 11/29: "the button
+ * that sends the plan to autopilot" should "also download the gpx", and "i use activecaptain to import it from my phone so
+ * it just needs to be saved to my device". Called in the tap itself, before anything waits, so the phone's browser
+ * treats it as his download.
+ */
+function saveGpxForUnit() {
+  if (!dayPieces(window._planV2).length) return;
+  const name = downloadGpx(state.DATA, gpxFileName(window._planV2));
+  if (name) say(`${name} saved to the phone for ActiveCaptain.`);
 }
 
 function startDay() {
@@ -652,7 +665,7 @@ async function onPanelClick(e) {
   else if (what === 'undo') { S.tapPts.pop(); drawTap(); render(); }
   else if (what === 'clear') { S.tapPts = []; drawTap(); render(); }
   else if (what === 'send-tap') sendTapped();
-  else if (what === 'plan') startDay();
+  else if (what === 'plan') { saveGpxForUnit(); startDay(); }
   else if (what === 'stay') stayOnPiece();
   else if (what === 'yes') { const f = S.ask && S.ask.yes; S.ask = null; render(); if (f) f(); }
   else if (what === 'no') { S.ask = null; render(); }

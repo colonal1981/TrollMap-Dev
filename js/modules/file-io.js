@@ -11,7 +11,8 @@
  */
 
 import { state } from '../core/state.js';
-import { parseGPX, parseKML, kmlToGeoJSON, buildGPX, geoJSONToLines } from '../utils/parsers.js';
+import { parseGPX, parseKML, kmlToGeoJSON, geoJSONToLines } from '../utils/parsers.js';
+import { downloadGpx } from '../utils/gpx-download.js';
 import { setFilename, getFilename, renderAll } from '../core/map-init.js';
 
 /**
@@ -73,14 +74,9 @@ function wireButtons() {
 
   // Save — download DATA as standard GPX
   document.getElementById('saveBtn')?.addEventListener('click', () => {
-    const gpx = buildGPX(state.DATA);
-    const blob = new Blob([gpx], { type: 'application/gpx+xml' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
     const fname = getFilename().endsWith('.gpx') ? getFilename() : getFilename() + '.gpx';
-    a.download = fname;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    // The same writer "Send the plan" uses for the ECHOMAP (gpx-download.js).
+    downloadGpx(state.DATA, fname);
   });
 
   // NO SAVE ADM. It wrote the plan's cue lines, and the snags on its legs, as boundaries for the
