@@ -24,6 +24,19 @@
  *     (tiedOnBlock() in plan-prompt.js: a toss-up keeps it), ahead of the last saved plan, which is only what the app
  *     suggested. A rod left empty says nothing.
  *
+ *   - A SINGLE COLOUR CAN LIVE APART FROM ITS BAIT (2026-11-30, the same evening). A tray holds box entries, and one entry
+ *     ("Swimbait 4\"") is many packs: his carry bag has the BioBaits, Sea Shads and Ripple Shads, while the Keitechs,
+ *     DieZels and the Mayor under the same entry stay home. Sent his bag's photo and asked whether trays should take
+ *     single colours, he said "sure". So `colours` holds the exceptions only: {lureId: {colourName: trayId or 'home'}}.
+ *     A colour with no exception goes where its bait goes. The plan's list carries only the colours aboard.
+ *
+ *   - THE NIGHT BEFORE, EVERY TRAY (2026-11-30, the same evening). He asked "do we want the plan to limit to only whats
+ *     on the boat... if i plan the night before things not on the boat could be put onto the boat?". Given three ways,
+ *     he picked going by the trip's date: "#1... i always plan the night before... very rarely same day and very rarely
+ *     from my phone... usually from the computer". So a plan for a later day picks from every tray and says which boxes
+ *     to load (traysToLoad() in rods-at-launch.js, off the snapshot the plan keeps); a plan for today picks from the
+ *     trays ticked. "At home" is never brought, so it stays off either way. `planFrom` on the card can fix it to one.
+ *
  * Nothing set up (never opened) is the whole box and the saved plan's rods, as before. Pure: no DOM, no database.
  */
 
@@ -56,7 +69,7 @@ export function starterTrays(inventory) {
 /** A new record: the starter trays, all of them aboard, nothing said about the rods, nothing left at home. */
 export function newBoat(inventory) {
   const trays = starterTrays(inventory);
-  return { key: BOAT_KEY, id: BOAT_KEY, trays, aboard: trays.map((t) => t.id), home: [], rods: {}, savedAt: '' };
+  return { key: BOAT_KEY, id: BOAT_KEY, trays, aboard: trays.map((t) => t.id), home: [], rods: {}, colours: {}, savedAt: '' };
 }
 
 /**
@@ -65,6 +78,7 @@ export function newBoat(inventory) {
  */
 export function reconcileBoat(boat, inventory) {
   if (!boat || !Array.isArray(boat.trays) || !boat.trays.length) return { boat, added: 0 };
+  boat = pruneColours(boat, inventory);
   const placed = new Set([...(boat.home || []), ...boat.trays.flatMap((t) => t.items || [])]);
   const missing = (inventory || []).filter((l) => l && l.id && !placed.has(l.id));
   if (!missing.length) return { boat, added: 0 };
@@ -77,20 +91,75 @@ export function reconcileBoat(boat, inventory) {
   return { boat: { ...boat, trays }, added: missing.length };
 }
 
-/** Move one bait to a tray, or home ('home'). A new record. */
+/** A colour exception for a bait or a colour no longer in the box, or for a tray he removed, is dropped. */
+function pruneColours(boat, inventory) {
+  const ex = boat.colours || {};
+  if (!Object.keys(ex).length) return boat;
+  const byId = new Map((inventory || []).filter((l) => l && l.id).map((l) => [l.id, l]));
+  const places = new Set(['home', ...boat.trays.map((t) => t.id)]);
+  const out = {};
+  let dropped = false;
+  for (const [id, m] of Object.entries(ex)) {
+    const l = byId.get(id);
+    const names = new Set(((l && l.colors) || []).map((c) => c.name));
+    for (const [name, to] of Object.entries(m || {})) {
+      if (l && names.has(name) && places.has(to)) (out[id] = out[id] || {})[name] = to;
+      else dropped = true;
+    }
+  }
+  return dropped ? { ...boat, colours: out } : boat;
+}
+
+/**
+ * Move one bait to a tray, or home ('home'). A new record. Its colours go with it, except one he put somewhere else
+ * on its own; an exception that now says the same place as the bait is dropped.
+ */
 export function moveBait(boat, lureId, to) {
   const trays = boat.trays.map((t) => ({ ...t, items: (t.items || []).filter((x) => x !== lureId) }));
   const home = (boat.home || []).filter((x) => x !== lureId);
   if (to === 'home') home.push(lureId);
   else { const t = trays.find((x) => x.id === to); if (t) t.items.push(lureId); else home.push(lureId); }
-  return { ...boat, trays, home };
+  const moved = { ...boat, trays, home };
+  const ex = { ...((boat.colours || {})[lureId] || {}) };
+  if (!Object.keys(ex).length) return moved;
+  const at = placeOf(moved, lureId);
+  for (const [name, place] of Object.entries(ex)) if (place === at) delete ex[name];
+  return withColours(moved, lureId, ex);
+}
+
+/** Where a bait lives: its tray's id, or 'home' (moved home, or in no tray). */
+export function placeOf(boat, lureId) {
+  const t = ((boat && boat.trays) || []).find((x) => (x.items || []).includes(lureId));
+  return t ? t.id : 'home';
+}
+
+/** Where one colour of a bait lives: its own exception, or with its bait. */
+export function colourPlace(boat, lureId, colourName) {
+  const ex = ((boat && boat.colours) || {})[lureId] || {};
+  return Object.prototype.hasOwnProperty.call(ex, colourName) ? ex[colourName] : placeOf(boat, lureId);
+}
+
+/** Move one colour of a bait to a tray, or home. Back to its bait's place clears the exception. A new record. */
+export function moveColour(boat, lureId, colourName, to) {
+  const ex = { ...((boat.colours || {})[lureId] || {}) };
+  const places = new Set(['home', ...(boat.trays || []).map((t) => t.id)]);
+  const where = places.has(to) ? to : 'home';
+  if (where === placeOf(boat, lureId)) delete ex[colourName]; else ex[colourName] = where;
+  return withColours(boat, lureId, ex);
+}
+
+function withColours(boat, lureId, ex) {
+  const colours = { ...(boat.colours || {}) };
+  if (Object.keys(ex).length) colours[lureId] = ex; else delete colours[lureId];
+  return { ...boat, colours };
 }
 
 /** Whether he has said anything the plan should go by: a tray left at home, or a rod. */
 export function boatSaid(boat) {
   if (!boat || !Array.isArray(boat.trays)) return false;
   const aboard = new Set(boat.aboard || []);
-  const leftHome = boat.trays.some((t) => !aboard.has(t.id));
+  const leftHome = boat.trays.some((t) => !aboard.has(t.id)) || (boat.home || []).length > 0
+    || Object.values(boat.colours || {}).some((m) => Object.values(m || {}).some((to) => !aboard.has(to)));
   return leftHome || rodsSaid(boat).length > 0;
 }
 
@@ -116,9 +185,31 @@ export function aboardIds(boat) {
 export function aboardInventory(inventory, boat) {
   const list = inventory || [];
   if (!boat || !Array.isArray(boat.trays) || !boat.trays.length) return list;
+  const aboard = new Set(boat.aboard || []);
   const ids = aboardIds(boat);
-  const tied = new Set(rodsSaid(boat).map((r) => r.lure.toLowerCase()));
-  return list.filter((l) => l && (ids.has(l.id) || tied.has(String(l.name || '').toLowerCase())));
+  const tiedColour = new Map();   // lure name (lower case) -> the colours he said are tied on it
+  for (const r of rodsSaid(boat)) {
+    const k = r.lure.toLowerCase();
+    if (!tiedColour.has(k)) tiedColour.set(k, new Set());
+    if (r.color) tiedColour.get(k).add(r.color.toLowerCase());
+  }
+  const out = [];
+  for (const l of list) {
+    if (!l) continue;
+    const tied = tiedColour.get(String(l.name || '').toLowerCase());
+    const colours = Array.isArray(l.colors) ? l.colors : [];
+    const ex = (boat.colours || {})[l.id];
+    if (!colours.length || !ex || !Object.keys(ex).length) {
+      if (ids.has(l.id) || tied) out.push(l);
+      continue;
+    }
+    // A BAIT WITH COLOURS LIVING APART: on the list with the colours aboard (and any tied on), or not at all.
+    const keep = colours.filter((c) => aboard.has(colourPlace(boat, l.id, c.name))
+      || (tied && tied.has(String(c.name).toLowerCase())));
+    if (keep.length === colours.length) out.push(l);
+    else if (keep.length || tied) out.push({ ...l, colors: keep });
+  }
+  return out;
 }
 
 /**
@@ -141,4 +232,56 @@ export function boatSummary(boat) {
   const n = boat.trays.filter((t) => aboard.has(t.id)).length;
   const rods = rodsSaid(boat).map((r) => r.id);
   return `${n} of ${boat.trays.length} trays aboard${rods.length ? ` · ${rods.join(', ')} tied on` : ''}`;
+}
+
+/** How a plan reads the boat: by the trip's date (the default), or always one way. The card's choices. */
+export const PLAN_FROM = Object.freeze([
+  { id: 'date', label: 'By the date' },
+  { id: 'ticked', label: 'Only the trays ticked' },
+  { id: 'every', label: 'Every tray' },
+]);
+
+/** The device's own day, YYYY-MM-DD (not UTC: at 8 PM in South Carolina UTC is already tomorrow). */
+export function localDay(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** 'every' (every tray can go on the boat) or 'ticked' (only the trays ticked) for a plan dated `tripDate`. */
+export function planReads(boat, tripDate, today = localDay()) {
+  const how = (boat && boat.planFrom) || 'date';
+  if (how === 'every' || how === 'ticked') return how;
+  return String(tripDate || '') > String(today) ? 'every' : 'ticked';
+}
+
+/** The record with every tray aboard: what a night-before plan picks from. "At home" stays home. */
+export function everyTrayAboard(boat) {
+  if (!boat || !Array.isArray(boat.trays)) return boat;
+  return { ...boat, aboard: boat.trays.map((t) => t.id) };
+}
+
+/**
+ * What a night-before plan keeps, so its rigging list can say which boxes to load: the trays (name and baits), which
+ * were ticked when it was made, and the colours living apart. Null when every tray was already ticked.
+ */
+export function boatSnapshot(boat) {
+  if (!boat || !Array.isArray(boat.trays)) return null;
+  const aboard = new Set(boat.aboard || []);
+  if (boat.trays.every((t) => aboard.has(t.id))) return null;
+  return { reads: 'every',
+    trays: boat.trays.map((t) => ({ id: t.id, name: t.name, items: [...(t.items || [])] })),
+    aboard: boat.trays.map((t) => t.id).filter((id) => aboard.has(id)),
+    colours: JSON.parse(JSON.stringify(boat.colours || {})) };
+}
+
+/**
+ * The tray a bait (and colour) lives in, when that tray was not ticked: {id, name}; null when it is on the boat already,
+ * at home, or unknown. `snap` is boatSnapshot()'s.
+ */
+export function trayToLoad(snap, lureId, colour) {
+  if (!snap || !Array.isArray(snap.trays) || !lureId) return null;
+  const place = colour ? colourPlace(snap, lureId, colour) : placeOf(snap, lureId);
+  if (place === 'home' || (snap.aboard || []).includes(place)) return null;
+  const t = snap.trays.find((x) => x.id === place);
+  return t ? { id: t.id, name: t.name } : null;
 }

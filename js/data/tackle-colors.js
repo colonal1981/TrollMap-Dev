@@ -113,7 +113,11 @@ export const COLORS_BY_ID = {
     // WHITE BAITS FROM HIS SMALL CONTAINERS (photo PXL_20261122_163822100). Ryan, 11/22: "I have added a pic of what white
     // smaller paddle tails and flukes i actually have on hand", and of the bottom group, "all one color... some stained or
     // bad picture taking on my part". Lengths by his tape; the twelfth is the one the photo cuts off at the bottom.
-    ['pearl/bone', 12, 'loose (ribbed, small containers)']],
+    ['pearl/bone', 12, 'loose (ribbed, small containers)'],
+    // THE MAFIMOEA BOX IN THE BAG HE CARRIES (his photo of the bag, 11/30, evening): pink and teal-flake paddle tails that
+    // were no colour in the box. Asked whether to add them: "sure". Uncounted, and the size is by eye against the 4"
+    // BioBaits lying beside the box, about 3-3.5", so they are filed here with the 3.5" baits.
+    ['pink', null, 'Mafimoea box (loose)'], ['teal flake', null, 'Mafimoea box (loose)']],
   swimbait_4_0in: [['Live Sardine', 12, 'BioBait Shadow Swimmer 4" (2 packs)'], ['Live Gizzard Shad', 6, 'BioBait Shadow Swimmer 4"'],
     ['Live Threadfin Shad', 6, 'BioBait Shadow Swimmer 4"'], ['Chartreuse/Pearl', 6, 'BioBait Shadow Swimmer 4"'],
     ['Plum/Chart Tail', 10, 'Saltwater Assassin Sea Shad 4"'], ['Butt Naked', 10, 'Saltwater Assassin Sea Shad 4"'],

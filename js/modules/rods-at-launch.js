@@ -21,6 +21,8 @@
  */
 import { ROD_IDS, ROD_RIG } from './plan-prompt.js';
 import { baitSaid } from '../utils/tied-on.js';
+import { TACKLE_INVENTORY } from '../data/tackle-inventory.js';
+import { trayToLoad } from '../utils/on-the-boat.js';
 
 const str = (v) => (v == null ? '' : String(v).trim());
 
@@ -248,7 +250,55 @@ export function rodsAtLaunch(p) {
 
   const from = plan.loadout && plan.loadout.tiedOnFrom && typeof plan.loadout.tiedOnFrom === 'object'
     ? plan.loadout.tiedOnFrom : null;
-  return { rods, changes, swaps, pack: packList(rods, loadout), tiedOn: tiedOnSummary(rods, from) };
+  return { rods, changes, swaps, pack: packList(rods, loadout), tiedOn: tiedOnSummary(rods, from),
+           load: traysToLoad(rods, loadout, plan.onBoat) };
+}
+
+/**
+ * THE BOXES TO LOAD (2026-11-30). A plan made for a later day picks from every tray (on-the-boat.js, his "#1... i always
+ * plan the night before"), so what it rigs from a tray that was not ticked has to go on the boat. `snap` is the trays as
+ * they stood when the plan was made (plan.onBoat); without it, nothing to load. Same reach as packList(): what the rods
+ * fish, their backup colours, the A-rig trailers and what to try if a rod is not producing.
+ * Returns [{tray, items: [{lure, color, uses}]}], in the card's tray order.
+ */
+export function traysToLoad(rods, loadout, snap) {
+  if (!snap || !Array.isArray(snap.trays)) return [];
+  const idOf = (name) => (TACKLE_INVENTORY.find((l) => l.name === name) || {}).id || null;
+  const by = new Map();
+  const add = (lure, color, use) => {
+    const t = trayToLoad(snap, idOf(str(lure)), str(color) || null);
+    if (!t) return;
+    if (!by.has(t.id)) by.set(t.id, { tray: t.name, items: [] });
+    const items = by.get(t.id).items;
+    let e = items.find((x) => x.lure === str(lure) && x.color === str(color));
+    if (!e) { e = { lure: str(lure), color: str(color), uses: [] }; items.push(e); }
+    if (!e.uses.includes(use)) e.uses.push(use);
+  };
+  for (const r of rods || []) {
+    if (r.status !== 'fishes' && r.status !== 'backup') continue;
+    const lo = loadout && loadout.get(r.id);
+    if (!lo) continue;
+    add(lo.lure, lo.color, r.id);
+    if (lo.backup) add(lo.lure, lo.backup.color, `${r.id} backup colour`);
+    const t = lo.trailers;
+    if (t && t.outside) add(t.outside.lure, t.outside.color, `${r.id} A-rig, 4 outside`);
+    if (t && t.middle) add(t.middle.lure, t.middle.color, `${r.id} A-rig middle`);
+    for (const a of (Array.isArray(lo.tryInstead) ? lo.tryInstead : [])) {
+      if (!a) continue;
+      add(a.lure, a.color, `${r.id} if not producing`);
+      const at = a.trailers;
+      if (at && at.outside) add(at.outside.lure, at.outside.color, `${r.id} if not producing, A-rig outside`);
+      if (at && at.middle) add(at.middle.lure, at.middle.color, `${r.id} if not producing, A-rig middle`);
+    }
+  }
+  const order = snap.trays.map((t) => t.id);
+  return [...by.entries()].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([, v]) => v);
+}
+
+/** "Other boxes: 3/8oz Chatterbait · white (R4)" lines, for both drawings. */
+function loadLines(load) {
+  return (load || []).map((g) => ({ tray: g.tray,
+    what: g.items.map((x) => `${x.lure}${x.color ? ` · ${x.color}` : ''} (${x.uses.join(', ')})`) }));
 }
 
 /** "Sat 10:00 PM", in the phone's own time, for a saved plan's `savedAt`. Empty when it does not read as a time. */
@@ -344,7 +394,7 @@ export function packList(rods, loadout) {
  * The report section. `esc` is the report's own escaper, passed in so this module has no DOM.
  */
 export function rodsAtLaunchHtml(p, esc) {
-  const { rods, changes, swaps, pack, tiedOn } = rodsAtLaunch(p);
+  const { rods, changes, swaps, pack, tiedOn, load } = rodsAtLaunch(p);
   if (!rods.length) return '';
   const byRig = (rig) => rods.filter((r) => r.rig === rig).map((r) => r.id);
   const fluoro = byRig('fluoro');
@@ -403,6 +453,10 @@ export function rodsAtLaunchHtml(p, esc) {
     <p class="rp-small">The bags this plan rigs, the backup colours it would switch to, the A-rig trailers, and what to try if a rod is not producing. Grab these from the garage.</p>
     <table><thead><tr style="background:#eef4fa"><th>Bag</th><th>Colour</th><th>For</th></tr></thead><tbody>${
       pack.map((x) => `<tr><td><b>${esc(x.bag)}</b></td><td>${esc(x.color)}</td><td class="rp-small">${esc(x.uses.join(', '))}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${load.length ? `<h3>Boxes To Load</h3>
+    <p class="rp-small">Planned the night before, from every tray. These come from trays that were not ticked as on the boat.</p>
+    <table><thead><tr style="background:#eef4fa"><th>Box</th><th>What from it</th></tr></thead><tbody>${
+      loadLines(load).map((g) => `<tr><td><b>${esc(g.tray)}</b></td><td class="rp-small">${g.what.map(esc).join('<br>')}</td></tr>`).join('')}</tbody></table>` : ''}
     <h3>Lure Changes</h3>
     ${changeBlock}
     ${swapBlock}`;
@@ -418,7 +472,7 @@ export function rodsAtLaunchHtml(p, esc) {
  * exported `timeline`, `castRods`.
  */
 export function rodsAtLaunchPanelHtml(p, esc) {
-  const { rods, changes, pack, tiedOn } = rodsAtLaunch(p);
+  const { rods, changes, pack, tiedOn, load } = rodsAtLaunch(p);
   const lit = rods.filter((r) => r.status === 'fishes' || r.status === 'backup');
   if (!lit.length) return '';
   const tied = (r) => (r.rig === 'fluoro' ? 'fluoro leader' : r.rig === 'snap' ? 'swivel snap' : (r.terminal || ''));
@@ -446,6 +500,8 @@ export function rodsAtLaunchPanelHtml(p, esc) {
       ${rest.length ? `<div style="font-size:11px;color:var(--muted);padding-top:6px;border-top:1px dashed var(--line)">Not used today: ${esc(rest.map((r) => r.id).join(', '))}</div>` : ''}
       ${pack.length ? `<div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-top:8px">Soft plastics to pack</div>
       ${pack.map((x) => `<div style="font-size:11px;color:var(--text);padding:2px 0"><b>${esc(x.bag)}</b> · ${esc(x.color)} <span style="color:var(--muted)">— ${esc(x.uses.join(', '))}</span></div>`).join('')}` : ''}
+      ${load.length ? `<div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-top:8px">Boxes to load</div>
+      ${loadLines(load).map((g) => `<div style="font-size:11px;color:var(--text);padding:2px 0"><b>${esc(g.tray)}</b> <span style="color:var(--muted)">— ${esc(g.what.join('; '))}</span></div>`).join('')}` : ''}
       <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-top:8px">Lure changes</div>
       ${changeLines}
     </div>`;

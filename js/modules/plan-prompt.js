@@ -2355,11 +2355,17 @@ export function buildPlanRequest(o) {
   // A SOFT PLASTIC'S COLOUR CARRIES ITS BAG and how many he has (Ryan, 11/22: "it would be really nice if it called that
   // out... i need to know what to grab and throw into my small tackle bag").
   const colourSaid = (c) => (c.bag ? `${c.name} [${promptSafeTackleName(c.bag)}${c.n ? `, ${c.n}` : ''}]` : c.name);
+  // ONLY THE COLOURS ON THE BOAT (11/30): a bait in o.inventory carries the colours aboard (aboardInventory() in
+  // on-the-boat.js), so a colour he left home with the rest of its packs is not offered. Without it, the whole box.
+  const coloursOn = (n) => {
+    const l = Array.isArray(o.inventory) ? o.inventory.find((x) => x && x.name === n) : null;
+    return l && Array.isArray(l.colors) ? l.colors : colorsOf(n);
+  };
   const colourLines = (o.tackle || [])
-    .map((n) => ({ n, c: colorsOf(n) }))
+    .map((n) => ({ n, c: coloursOn(n) }))
     .filter((x) => x.c.length)
     .map((x) => `- ${promptSafeTackleName(x.n)}: ${x.c.map(colourSaid).join('; ')}`);
-  const hasBags = (o.tackle || []).some((n) => colorsOf(n).some((c) => c.bag));
+  const hasBags = (o.tackle || []).some((n) => coloursOn(n).some((c) => c.bag));
   // AN A-RIG'S TRAILERS: for each A-rig in the list, the swimbaits whose bodies fit its heads (trailerFits()). Ryan,
   // 11/22: "it tells me the weight of the jig head but not which of the million soft plastics i have to put on it", and
   // "i absolutely will run a different size or color on the middle".

@@ -314,8 +314,9 @@ export async function runSmartPlanV2(opts = {}) {
                   && Number.isFinite(waterState.pool.seasonalDrawdownFt))
     ? { seasonalDrawdownFt: waterState.pool.seasonalDrawdownFt } : null;
   const sol = solunarFor(inp.dateStr, ramp[1], ramp[0]);
-  // ON THE BOAT (11/30): only the trays he ticked and what he says is tied on; untouched until he sets it up.
-  const onBoat = await boatForPlan(TACKLE_INVENTORY.filter((l) => l.trollable || l.castable));
+  // ON THE BOAT (11/30): what he says is tied on, and the trays. A plan for a later day (he plans the night before) reads
+  // every tray and keeps which to load; a plan for today reads the trays ticked. Untouched until he sets it up.
+  const onBoat = await boatForPlan(TACKLE_INVENTORY.filter((l) => l.trollable || l.castable), { date: inp.dateStr });
   const castableOrTrollable = onBoat.inventory;
 
   say('Reading the guide reports…');
@@ -549,6 +550,8 @@ export async function runSmartPlanV2(opts = {}) {
   // What the plan read from the guides goes with the plan, so the trip report shows the same thing.
   // Of the years of reports, only the block it was given (savedGuide), not some hundreds of them.
   if (guide && r.plan) r.plan.guideReports = savedGuide(guide, species, inp.dateStr);
+  // THE BOXES TO LOAD: the trays as they stood, for the rigging list (traysToLoad() in rods-at-launch.js).
+  if (onBoat.snapshot && r.plan) r.plan.onBoat = onBoat.snapshot;
   // And the limits that were read and are not in the way go where the app's other settled things
   // go -- see plan-assemble.js. They are still on the plan and still rendered; they are not one
   // of the things it wants to tell him before he launches.

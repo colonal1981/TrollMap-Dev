@@ -1987,8 +1987,9 @@ export async function buildFromPicked() {
   const picked = T.pieces.filter((p) => T.picked.has(p.key));
   if (!picked.length) return say('Tick some water first — this builds the day around what you pick.', true);
 
-  // ON THE BOAT (11/30): only the trays he ticked and what he says is tied on; untouched until he sets it up.
-  const onBoat = await boatForPlan(TACKLE_INVENTORY.filter((l) => l.trollable || l.castable));
+  // ON THE BOAT (11/30): what he says is tied on, and the trays. A plan for a later day (he plans the night before) reads
+  // every tray and keeps which to load; a plan for today reads the trays ticked. Untouched until he sets it up.
+  const onBoat = await boatForPlan(TACKLE_INVENTORY.filter((l) => l.trollable || l.castable), { date: T.dateStr });
   const castable = onBoat.inventory;
 
   // SAME PROMPT AS THE SMART PLAN TAB, because there is no reason a plan should carry less just
@@ -2225,6 +2226,8 @@ export async function buildFromPicked() {
   // Of the years of reports, only the block it was given (savedGuide), not some hundreds of them.
   const guide = await guideAsk;
   if (guide && r.plan) r.plan.guideReports = savedGuide(guide, [T.species], T.dateStr);
+  // THE BOXES TO LOAD: the trays as they stood, for the rigging list (traysToLoad() in rods-at-launch.js).
+  if (onBoat.snapshot && r.plan) r.plan.onBoat = onBoat.snapshot;
   // THE WIND ACROSS THE WATER HE PICKED (change request 22). Each troll leg is stamped with its
   // roughest hour, and one that reaches his own 1 ft says so -- see wind-waves.js. He chose this
   // water himself, so it is said, never re-ordered. No boundary, no measurement, nothing said.
