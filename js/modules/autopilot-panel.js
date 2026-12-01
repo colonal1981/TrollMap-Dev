@@ -42,6 +42,8 @@ import { createLink } from './autopilot-ble.js';
 import { newStatus, applyLine, bowTrue, offLineText, distText, motorText } from '../utils/autopilot-status.js';
 import { dayPieces, thin, routeCommands, leaveRing } from '../utils/autopilot-route.js';
 import { keepLine, countLines, saveLogFile } from '../utils/autopilot-log.js';
+import { splitBoxClock, createBoxClock, LATE_MS } from '../utils/box-clock.js';
+import { GAINS, DAMPINGS, CAPS, nextP, nextD, nextCap, pressesTo, nudgeText } from '../utils/box-settings.js';
 import { planPopups, popupsDue, nextAfter, setPopupsLive } from './plan-popups.js';
 import { keepDay, keptDay } from '../utils/kept-day.js';
 import { downloadGpx, gpxFileName } from '../utils/gpx-download.js';
@@ -60,6 +62,8 @@ const S = {
   el: null, layer: null,
   wake: null,
   logCount: 0,
+  adjustOpen: false,         // the adjustments fold-out under the steering buttons (11/30)
+  clock: createBoxClock(),   // the box's own clock on its lines (box-clock.js, 11/30): when each line really happened
   renderQueued: false,
   // THE POPUPS (plan-popups.js): the plan's, a minute ahead off the box's GPS, and the box's own news. One card at a
   // time, each until Done; `queue` is the rest, `plan` the plan `list` was read from.
@@ -114,9 +118,15 @@ function waitFor(test, ms, what) {
   });
 }
 
-function onLine(line) {
-  keepLine(line, 'in');
-  const ev = applyLine(S.status, line);
+function onLine(raw) {
+  // THE BOX'S OWN CLOCK (11/30): a line that waited in the Bluetooth queue while TrollMap was off the screen is kept at
+  // the time it happened, not when it got here; and the plan's popups are not fired off a place already passed.
+  const { line, tenths } = splitBoxClock(raw);
+  const arrived = Date.now();
+  const { t, lateMs } = S.clock.at(tenths, arrived);
+  keepLine(line, 'in', t, tenths == null ? null : { bt: tenths, ta: arrived });
+  const late = lateMs > LATE_MS;
+  const ev = applyLine(S.status, line, t);
   for (const w of [...S.waiters]) {
     if (w.test(line)) {
       clearTimeout(w.timer);
@@ -125,8 +135,17 @@ function onLine(line) {
     }
   }
   if (ev) onEvent(ev);
-  if (/^HDG /.test(String(line || '')) && S.status.fix) checkPops();
+  if (/^HDG /.test(String(line || '')) && S.status.fix && !late) { checkPops(); boatToApp(t); }
   render();
+}
+
+/** The boat's place, once a minute, to the Android app's weather watch (11/30): alerts for where he is, not only the ramp. */
+let lastBoatToApp = 0;
+function boatToApp(t) {
+  const N = typeof window !== 'undefined' ? window.TrollMapNative : null;
+  if (!N || !N.setBoatPosition || t - lastBoatToApp < 60e3) return;
+  lastBoatToApp = t;
+  try { N.setBoatPosition(S.status.lat, S.status.lon); } catch { /* an older app */ }
 }
 
 function buzz() { try { navigator.vibrate && navigator.vibrate([250, 120, 250]); } catch { /* none */ } }
@@ -449,11 +468,24 @@ function checkPops() {
 
 /** A card now: behind the one showing, or in front of it (`first`) for news that cannot wait. */
 function popNow(card, { first = false } = {}) {
+  notifyOffScreen(card);
   const P = S.pops;
   if (first && P.showing) { P.queue.unshift(P.showing); P.showing = null; }
   if (first) P.queue.unshift(card); else P.queue.push(card);
   if (!P.showing) showNextPop();
   else drawPop();
+}
+
+/**
+ * IN THE ANDROID APP, WITH TROLLMAP OFF THE SCREEN (11/30), every card also goes out as a phone notification, which
+ * Garmin's app puts on the ECHOMAP. Ryan: "is there anyway... to get it to be able to do notifications if the app is not
+ * open". The card still waits on the screen for when he looks. In Chrome `__tmNative` does not exist and nothing changes.
+ */
+function notifyOffScreen(card) {
+  const n = typeof window !== 'undefined' ? window.__tmNative : null;
+  if (!n || n.foreground || !card) return;
+  const body = [card.sub, ...(Array.isArray(card.lines) ? card.lines : []), card.note].filter(Boolean).join(' · ');
+  n.notify(`pop-${card.kind || 'note'}`, card.title || 'TrollMap', body, card.kind === 'bad' || card.kind === 'ask' || !!card.yes);
 }
 
 const popAsking = () => [S.pops.showing, ...S.pops.queue].some((p) => p && p.yes);
@@ -640,8 +672,9 @@ function toggle() {
 }
 
 async function onPanelClick(e) {
-  const a = e.target.closest('[data-ap],[data-ap-cmd],[data-ap-piece],[data-ap-option]');
+  const a = e.target.closest('[data-ap],[data-ap-cmd],[data-ap-piece],[data-ap-option],[data-ap-set]');
   if (!a) return;
+  if (a.hasAttribute('data-ap-set')) { setOnBox(a.getAttribute('data-ap-set')); return; }
   if (a.hasAttribute('data-ap-cmd')) {
     const c = a.getAttribute('data-ap-cmd');
     if (c === 'R') {
@@ -657,6 +690,14 @@ async function onPanelClick(e) {
   if (a.hasAttribute('data-ap-option')) { sendOption(Number(a.getAttribute('data-ap-option'))); return; }
   const what = a.getAttribute('data-ap');
   if (what === 'fold') { S.folded = !S.folded; render(); }
+  else if (what === 'adjust') { S.adjustOpen = !S.adjustOpen; render(); }
+  else if (what === 'save-center') {
+    ask({ text: 'Save where the rod is now as center?', sub: 'Best on a straight run: Hold, let it settle a minute, Stop, then this.',
+          yesLabel: 'Save center', yes: () => send('Z').catch((er) => say(er.message, true)) });
+  } else if (what === 'clear-route') {
+    ask({ text: 'Clear the route out of the box?', sub: 'Follow has nothing to follow until a route or the plan is sent.',
+          yesLabel: 'Clear it', yes: () => send('Q').catch((er) => say(er.message, true)) });
+  }
   else if (what === 'close') toggle();
   else if (what === 'connect') {
     try { await link().connect(); } catch (er) { if (!/cancel/i.test(er.message)) say(`Not connected: ${er.message}`, true); }
@@ -678,6 +719,22 @@ async function onPanelClick(e) {
   }
 }
 
+/**
+ * THE ADJUSTMENTS (11/30): "p:1.5", "d:0", "cap:20" are sent as the presses of the box's own key that step it there
+ * (box-settings.js); "[" and "]" move the saved center half a degree to the boat's left or right.
+ */
+function setOnBox(what) {
+  if (S.linkState !== 'on') { say('Not connected.', true); return; }
+  if (what === '[' || what === ']') { send(what).catch((er) => say(er.message, true)); return; }
+  const [k, v] = what.split(':');
+  const set = S.status.set || {};
+  const keys = k === 'p' ? pressesTo('P', nextP, set.p, Number(v))
+    : k === 'd' ? pressesTo('D', nextD, set.d, Number(v))
+      : pressesTo('T', nextCap, set.cap, Number(v));
+  if (keys == null) { say("The box hasn't said its settings yet.", true); return; }
+  if (keys) send(keys).catch((er) => say(er.message, true));
+}
+
 function chip() {
   const s = S.status;
   if (S.linkState === 'off') return ['Not connected', ''];
@@ -695,7 +752,7 @@ function render() {
   requestAnimationFrame(() => { S.renderQueued = false; draw(); });
 }
 
-const PARTS = ['ask', 'conn', 'nums', 'btns', 'route', 'compass', 'bow', 'log', 'msg'];
+const PARTS = ['ask', 'conn', 'nums', 'btns', 'adjust', 'route', 'compass', 'bow', 'log', 'msg'];
 
 function put(name, html) {
   const el = S.parts && S.parts[name];
@@ -772,6 +829,24 @@ function draw() {
     + `<button data-ap-cmd="S" class="ap-stop" ${on ? '' : 'disabled'}>Stop</button>`
     + `<button data-ap-cmd="C" ${on ? '' : 'disabled'}>Center</button>`
     + `<button data-ap-cmd="R" ${on ? '' : 'disabled'} style="grid-column:1/3">Park (rod all the way in)</button>`
+    + `</div>`);
+  // THE ADJUSTMENTS (11/30), folded under the steering buttons: "so I don't have to switch apps out on the water".
+  const set = s.set || {};
+  const seg = (k, vals, cur, fmt) => vals.map((v) => `<button data-ap-set="${k}:${v}" class="${Number.isFinite(cur) && Math.abs(cur - v) < 0.01 ? 'ap-on' : ''}" `
+    + `${on && Number.isFinite(cur) ? '' : 'disabled'}>${fmt(v)}</button>`).join('');
+  const num = (v, f) => (Number.isFinite(v) ? f(v) : '--');
+  put('adjust', `<div class="ap-sec"><button class="ap-wide" data-ap="adjust">${S.adjustOpen ? '▾' : '▸'} Adjust`
+    + `<span class="ap-muted"> · gain ${num(set.p, (v) => v.toFixed(1))} · damping ${num(set.d, (v) => v.toFixed(1))} · limit ${num(set.cap, (v) => `${v}°`)}</span></button>`
+    + (S.adjustOpen
+      ? `<div class="ap-muted" style="margin-top:6px">Gain: how hard it steers back for each degree off</div><div class="ap-row">${seg('p', GAINS, set.p, (v) => v.toFixed(1))}</div>`
+        + `<div class="ap-muted" style="margin-top:6px">Damping: how much it eases off while the bow is already swinging back</div><div class="ap-row">${seg('d', DAMPINGS, set.d, (v) => v.toFixed(1))}</div>`
+        + `<div class="ap-muted" style="margin-top:6px">Turn limit: the most motor it uses</div><div class="ap-row">${seg('cap', CAPS, set.cap, (v) => `${v}°`)}</div>`
+        + `<div class="ap-muted" style="margin-top:6px">Center: ${set.nudge != null ? esc(nudgeText(set.nudge)) : '--'}</div>`
+        + `<div class="ap-row"><button data-ap-set="[" ${on ? '' : 'disabled'}>◀ ½° left</button><button data-ap-set="]" ${on ? '' : 'disabled'}>½° right ▶</button></div>`
+        + `<div class="ap-row"><button data-ap="save-center" ${on && !steering ? '' : 'disabled'}>Save the rod's spot as center</button></div>`
+        + `<div class="ap-row"><button data-ap="clear-route" ${on && s.route.n && !S.sending ? '' : 'disabled'}>Clear the route in the box</button></div>`
+        + (on && !s.set ? '<div class="ap-muted" style="margin-top:4px">Waiting for the box to say its settings (it does when it connects, from the 11/30 upload on).</div>' : '')
+      : '')
     + `</div>`);
   put('route', `<div class="ap-sec"><b>Route</b> <span class="ap-muted">in the box: ${held}</span>`
     + `<div class="ap-row"><button data-ap="tap" class="${S.tapping ? 'ap-on' : ''}">${S.tapping ? 'Done tapping' : 'Tap a route'}</button>`

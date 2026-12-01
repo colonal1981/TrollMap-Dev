@@ -2365,7 +2365,10 @@ export function buildPlanRequest(o) {
   // "i absolutely will run a different size or color on the middle".
   const arigLines = (o.tackle || []).filter((n) => arigHeadsOz(n)).map((n) => {
     const h = arigHeadsOz(n);
-    const fits = (oz) => trailersFor(oz).map((t) => promptSafeTackleName(t.name)).join(', ') || 'none in his box';
+    // Only bodies in the bait list: with the soft plastics left at home (On the boat, 11/30) there are none to name.
+    const inList = new Set(o.tackle || []);
+    const fits = (oz) => trailersFor(oz).filter((t) => !o.tackle || inList.has(t.name)).map((t) => promptSafeTackleName(t.name))
+      .join(', ') || 'none on the boat';
     return h.outside === h.middle
       ? `- ${promptSafeTackleName(n)}: all five heads ${ozLabel(h.outside)} — ${fits(h.outside)}`
       : `- ${promptSafeTackleName(n)}: the four outside heads ${ozLabel(h.outside)} — ${fits(h.outside)}; `
@@ -3343,12 +3346,19 @@ export function tiedOnBlock(tiedOn) {
     return `${r.id} (${rig}${r.role === 'cast' ? ', cast' : ''}): ${nm(r.lure)}${r.color ? ` · ${r.color}` : ''}`
       + `${tr.length ? ` · trailers ${tr.join(', ')}` : ''}`;
   };
+  // ON THE BOAT (11/30): his own word for what is on each rod, set on the planner tab, is what is tied on; a saved plan is
+  // only what the app suggested (on 11/30 he fished the Black Gold Hit Sticks his saved plan did not know about).
+  const fromBoat = tiedOn.from === 'boat';
+  const unsaid = ROD_IDS.filter((id) => !rods.some((r) => r.id === id));
   return `
-WHAT IS TIED ON NOW. He rigs the night before from the plan he saves, and his last saved plan for this
-water and this day${tiedOn.name ? ` ("${tiedOn.name}")` : ''} put these on:
+WHAT IS TIED ON NOW. ${fromBoat
+    ? 'He says what is on each rod himself, on the planner tab, and right now it is:'
+    : `He rigs the night before from the plan he saves, and his last saved plan for this
+water and this day${tiedOn.name ? ` ("${tiedOn.name}")` : ''} put these on:`}
 ${rods.map(line).join('\n')}
-${ROD_IDS.filter((id) => !rods.some((r) => r.id === id)).length
-    ? `(${ROD_IDS.filter((id) => !rods.some((r) => r.id === id)).join(', ')}: nothing that plan named.)\n` : ''}
+${unsaid.length
+    ? (fromBoat ? `(${unsaid.join(', ')}: he has not said; choose for ${unsaid.length > 1 ? 'them' : 'it'} as if nothing were on.)\n`
+      : `(${unsaid.join(', ')}: nothing that plan named.)\n`) : ''}
 HIS RULE FOR THEM, 2026-11-28: "this should be helping me catch fish not helping me keep the same lures
 tied on unless they were already the right ones", and "if it is a toss up then what keeping to what is on
 is the right answer". So, rod by rod:

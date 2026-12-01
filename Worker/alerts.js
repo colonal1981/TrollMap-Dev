@@ -559,6 +559,24 @@ export async function handleAlerts(request, env, url) {
     return json({ sent: results.length, results });
   }
 
+  // THE TRIP WATCHES, FOR THE ANDROID APP (2026-11-30). Ryan: "i would prefer to just have 1 thing that needs to be on my
+  // phone for this... so building those alerts into the app somehow would be preferable... weather is the biggest". A web
+  // view cannot take a Web Push, so the app asks for the watches the planner armed and reads `/hazards` at each itself,
+  // every few minutes. Behind the same token as the writes: a watch says where he will be and when.
+  if (p === '/alerts/watches' && request.method === 'GET') {
+    if (!await isAuthorized(request, env)) return json({ error: 'unauthorized' }, 401);
+    const now = Date.now();
+    const keys = (await env.KV.list({ prefix: 'watch:' })).keys;
+    const recs = await Promise.all(keys.map(async (k) => {
+      try { const raw = await env.KV.get(k.name); return raw ? JSON.parse(raw) : null; } catch { return null; }
+    }));
+    const watches = recs.filter((r) => r && Number.isFinite(r.lat) && Number.isFinite(r.lon)
+        && Date.parse(r.until) > now)
+      .map((r) => ({ lat: r.lat, lon: r.lon, from: r.from || null, until: r.until, date: r.date || null,
+                     water: r.water || null }));
+    return json({ watches, asked_at: nowIso() });
+  }
+
   if (p === '/alerts/status') {
     const [devices, watches] = await Promise.all([
       env.KV.list({ prefix: 'device:' }), env.KV.list({ prefix: 'watch:' }),

@@ -13,6 +13,11 @@
  *   2003mV IS0 -100                     every second: the rod's pot, the current sense, the move, the speed
  *   and events: HOLD on / HOLD to / HOLD off: why / FOLLOW on: / FOLLOW off: / LAP / END: / ROUTE ... /
  *   WP n / NO: why / POT FAULT ...
+ *   SET P1.0 D0.8 cap 15 center 2003 z2003 nudge +0.0    (firmware 11/30) the hold's settings and the center, on
+ *                                       connecting and after each change; the adjustments read them
+ *
+ * From the 11/30 firmware every line comes with the box's clock in front ("@1234 "); the panel takes it off
+ * (box-clock.js) before a line reaches here.
  *
  * THE BOX'S HEADING IS NOT THE BOW'S. HDG and HOLD read the board's Y arrow, magnetic, and the arrow
  * points 90 degrees right of the bow (ARROW_DEG); magnetic north is 8.2 degrees west of true at Sumter
@@ -43,6 +48,7 @@ export function newStatus() {
     flat: false,            // L: learning the compass on the boat (one flat circle)
     flatTurned: 0,          // degrees of that circle turned through so far
     trim: null,             // B: the box's saved heading trim, degrees
+    set: null,              // the hold's settings and the center: {p, d, cap, centerMv, zMv, nudge} as far as known
   };
 }
 
@@ -76,7 +82,21 @@ export function applyLine(s, line, now = Date.now()) {
     return null;
   }
   if ((m = /^(\d+)mV IS\d+ /.exec(t))) { s.potMv = Number(m[1]); return null; }
-  if ((m = /^HOLD on (\d+)/.exec(t))) { s.mode = 'holding'; s.targetBox = Number(m[1]); return { type: 'hold-on', text: t }; }
+  if ((m = /^HOLD on (\d+)/.exec(t))) {
+    s.mode = 'holding'; s.targetBox = Number(m[1]);
+    const k = /\(P([\d.]+) D([\d.]+) cap (\d+)\)/.exec(t);
+    if (k) s.set = { ...(s.set || {}), p: Number(k[1]), d: Number(k[2]), cap: Number(k[3]) };
+    return { type: 'hold-on', text: t };
+  }
+  // THE BOX'S SETTINGS (11/30), for the adjustments: the whole set, or one answer at a time.
+  if ((m = /^SET P([\d.]+) D([\d.]+) cap (\d+) center (-?\d+) z(-?\d+) nudge ([+-]?[\d.]+)/.exec(t))) {
+    s.set = { p: Number(m[1]), d: Number(m[2]), cap: Number(m[3]), centerMv: Number(m[4]), zMv: Number(m[5]), nudge: Number(m[6]) };
+    return null;
+  }
+  if ((m = /^P ([\d.]+)$/.exec(t))) { s.set = { ...(s.set || {}), p: Number(m[1]) }; return null; }
+  if ((m = /^D ([\d.]+)$/.exec(t))) { s.set = { ...(s.set || {}), d: Number(m[1]) }; return null; }
+  if ((m = /^CAP (\d+) deg/.exec(t))) { s.set = { ...(s.set || {}), cap: Number(m[1]) }; return null; }
+  if ((m = /^CENTER (\d+)mV/.exec(t))) { s.set = { ...(s.set || {}), centerMv: Number(m[1]) }; return { type: 'center', text: t }; }
   if ((m = /^HOLD to (\d+)/.exec(t))) { s.targetBox = Number(m[1]); return null; }
   if (/^HOLD off:/.test(t)) {
     s.mode = /rejoin/.test(t) ? 'paused' : 'off';

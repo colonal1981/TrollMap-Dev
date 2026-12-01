@@ -67,6 +67,8 @@ let _planPins = [];
 
 // ── Permission ────────────────────────────────────────────────────────────────
 export async function requestNotificationPermission() {
+  // In the Android app (11/30) the app itself holds the permission and posts them; see fire().
+  if (typeof window !== 'undefined' && window.TrollMapNative) return true;
   if (!('Notification' in window)) return false;
   if (Notification.permission === 'granted') return true;
   if (Notification.permission === 'denied') return false;
@@ -102,6 +104,16 @@ export function lastFire() { return { ..._lastFire }; }
 // same characters from the PUSH path at its own boundary; this half simply does not write them.
 async function fire(title, body, tag = null) {
   if (!_enabled) return false;
+  // IN THE ANDROID APP (2026-11-30) A WEB VIEW HAS NO NOTIFICATION API; the app posts it, and Garmin's app carries it to
+  // the ECHOMAP the same way. js/native-shim.js.
+  const app = typeof window !== 'undefined' ? window.TrollMapNative : null;
+  if (app && typeof app.notify === 'function') {
+    try {
+      app.notify(String(tag || 'page'), String(title || 'TrollMap'), String(body || ''), false);
+      _lastFire = { at: Date.now(), via: 'app', ok: true, error: null };
+      return true;
+    } catch (e) { _lastFire = { at: Date.now(), via: 'app', ok: false, error: e && e.message }; }
+  }
   if (!('Notification' in window) || Notification.permission !== 'granted') {
     _lastFire = { at: Date.now(), via: null, ok: false,
                   error: ('Notification' in window) ? `permission=${Notification.permission}` : 'no Notification API' };

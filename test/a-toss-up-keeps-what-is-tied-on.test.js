@@ -225,9 +225,10 @@ test('3b. the answer is held to it: kept, changed with a reason, and what to try
 
 test('5. both planners read what is tied on and hand it to the prompt and the answer', () => {
   const pw = read('../js/modules/plan-water-ui.js');
-  assert.match(pw, /tiedOn: await tiedOnNow\(\{ slug: T\.r2Key, water: T\.lake, date: T\.dateStr \}\)/);
+  // What he says is On the boat comes first since 11/30 (what-is-on-the-boat-is-his-word.test.js); the saved plan after it.
+  assert.match(pw, /tiedOn: onBoat\.tiedOn \|\| await tiedOnNow\(\{ slug: T\.r2Key, water: T\.lake, date: T\.dateStr \}\)/);
   const sw = read('../js/modules/smart-plan-v2-wiring.js');
-  assert.match(sw, /tiedOn: await tiedOnNow\(\{ slug: r2Key, water: inp\.lakeName, date: inp\.dateStr \}\)/);
+  assert.match(sw, /tiedOn: onBoat\.tiedOn \|\| await tiedOnNow\(\{ slug: r2Key, water: inp\.lakeName, date: inp\.dateStr \}\)/);
   const sp = read('../js/modules/smart-plan-v2.js');
   assert.match(sp, /tiedOn: o\.tiedOn \|\| null,/);
   assert.match(sp, /planArgsFrom\(res, candidates, \{[^}]*tiedOn: o\.tiedOn \|\| null \}\)/);

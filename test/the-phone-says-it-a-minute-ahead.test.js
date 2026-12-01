@@ -165,7 +165,8 @@ test('3. a minute ahead, ahead of the boat; a leg once, a stop again after the b
 test('4. the steering panel shows them off the box\'s GPS, over the whole app, and the phone\'s plan notices keep quiet', () => {
   const panel = read('../js/modules/autopilot-panel.js');
   assert.match(panel, /import \{ planPopups, popupsDue, nextAfter, setPopupsLive \} from '\.\/plan-popups\.js';/);
-  assert.match(panel, /if \(\/\^HDG \/\.test\(String\(line \|\| ''\)\) && S\.status\.fix\) checkPops\(\);/);
+  // Not off a line that waited in the Bluetooth queue while the page was off the screen (11/30, box-clock.js).
+  assert.match(panel, /if \(\/\^HDG \/\.test\(String\(line \|\| ''\)\) && S\.status\.fix && !late\) \{ checkPops\(\);/);
   assert.match(panel, /document\.body\.appendChild\(el\);/);
   assert.match(panel, /if \(P\.showing\) buzz\(\);/);
   assert.match(panel, /data-pop="done">Done<\/button>/);

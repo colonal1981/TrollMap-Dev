@@ -52,6 +52,7 @@ import { renderAll } from '../core/map-init.js';
 import { marksForPlan } from './garmin-marks.js';
 import { stepTimer, timingNote } from '../utils/step-timer.js';
 import { tiedOnNow } from '../utils/tied-on.js';
+import { boatForPlan } from './on-the-boat-ui.js';
 
 export { depthBandFor, usableAhFrom };
 
@@ -313,7 +314,9 @@ export async function runSmartPlanV2(opts = {}) {
                   && Number.isFinite(waterState.pool.seasonalDrawdownFt))
     ? { seasonalDrawdownFt: waterState.pool.seasonalDrawdownFt } : null;
   const sol = solunarFor(inp.dateStr, ramp[1], ramp[0]);
-  const castableOrTrollable = TACKLE_INVENTORY.filter((l) => l.trollable || l.castable);
+  // ON THE BOAT (11/30): only the trays he ticked and what he says is tied on; untouched until he sets it up.
+  const onBoat = await boatForPlan(TACKLE_INVENTORY.filter((l) => l.trollable || l.castable));
+  const castableOrTrollable = onBoat.inventory;
 
   say('Reading the guide reports…');
   const guide = guideAsk ? await guideAsk : null;
@@ -325,7 +328,8 @@ export async function runSmartPlanV2(opts = {}) {
     r = await buildSmartPlanV2({
       r2Key, ramp, rampName: inp.rampName, water: inp.lakeName, date: inp.dateStr,
       // WHAT IS TIED ON NOW (11/28): his newest saved plan for this water and this day; see tied-on.js.
-      tiedOn: await tiedOnNow({ slug: r2Key, water: inp.lakeName, date: inp.dateStr }),
+      // ON THE BOAT FIRST (11/30): what he said is on each rod; with nothing said, the last saved plan as before.
+      tiedOn: onBoat.tiedOn || await tiedOnNow({ slug: r2Key, water: inp.lakeName, date: inp.dateStr }),
       launchTime: inp.launchTime, returnTime: inp.returnTime,
       windowMin: minutesBetween(inp.launchTime, inp.returnTime),
       species, fishDepthFt: depth.band, holding: depth.holding, month: date.getMonth() + 1,

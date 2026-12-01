@@ -102,6 +102,11 @@ import { initWaterTab } from './modules/plan-water-ui.js';
 initWaterTab();
 import { pullUpdatesOnLoad, pushAllLocalToCloud } from './modules/cloud-sync.js';
 import { initTackleInventoryPanel } from './modules/tackle-inventory-ui.js'
+// On the boat (11/30): the trays aboard and what is tied on each rod, on the planner tab.
+import { initOnTheBoat } from './modules/on-the-boat-ui.js';
+// The Android app (11/30): the Worker's address and token for its background weather watch. Nothing in Chrome.
+import { tellNativeApp } from './utils/native-app.js';
+tellNativeApp();
 
 // ── Plan-tab dropdown helpers are exposed on `window` so the ──
 //    tab switcher in core/tabs.js can invoke them by name.        ──
@@ -205,6 +210,7 @@ async function boot() {
     // Pull cloud updates (non-blocking — fires after local restore is done)
     pullUpdatesOnLoad().catch((e) => console.warn('Cloud pull failed:', e));
     initTackleInventoryPanel();
+    initOnTheBoat().catch((e) => console.warn('On the boat:', e));
 
     // Seed default 6-rod spread on first run (when SPREAD is empty)
     if (!state.SPREAD || state.SPREAD.length === 0) {

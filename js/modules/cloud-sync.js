@@ -48,6 +48,9 @@ const STORE_BY_TYPE = {
   // His labelled Garmin marks (garmin-marks.js, item 40): one record each in `settings`, the same
   // way as a pasted report, so no new store and no version bump.
   mark: 'settings',
+  // What is on the boat (on-the-boat-ui.js, 11/30): the trays and the rods, one record in `settings`, so what he sets
+  // on the PC the night before is what the phone's plan reads.
+  boat: 'settings',
 };
 
 const statusEl = () => document.getElementById('syncStatus');

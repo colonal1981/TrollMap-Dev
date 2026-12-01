@@ -887,6 +887,17 @@
               </div>
             </div>
 
+            <!-- ON THE BOAT. Ryan, 2026-11-30: "maybe a spot on the planner tab for me to say what is on the boat... i
+                 could see this allowing me to choose which tackles trays are loaded and which soft plastics... this
+                 would also allow me to say what is rigged on the rods". Read by both planners -- on-the-boat-ui.js. -->
+            <details id="onTheBoatCard" class="card plan-section" style="margin-top:8px">
+              <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--accent2);text-transform:uppercase;letter-spacing:.05em">
+                🧰 On the boat <span id="onTheBoatSum" style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted)"></span>
+              </summary>
+              <div id="onTheBoatBody"></div>
+              <div id="onTheBoatStatus" style="font-size:11px;color:var(--muted);margin-top:6px"></div>
+            </details>
+
             <!-- A REPORT HE READ HIMSELF. Ryan, 2026-10-01: "we could use this for current facebook or
                  other posts". Read by every planner with the guides' reports -- pasted-reports.js. -->
             <details id="pastedReportsCard" class="card plan-section" style="margin-top:8px">
@@ -1224,6 +1235,10 @@
   </nav>
 </div>
 
+
+<!-- THE ANDROID APP (2026-11-30): Web Bluetooth, saving files and the screen wake lock over the app's native piece,
+     before any module asks for them. Does nothing in Chrome. js/native-shim.js. -->
+<script src="js/native-shim.js"></script>
 
 <!-- Leaflet (CDN) -->
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>

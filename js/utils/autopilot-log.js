@@ -52,9 +52,14 @@ async function flush() {
   });
 }
 
-/** Keep one line. `dir` is 'in' for the box's, 'out' for what the phone sent. */
-export function keepLine(line, dir = 'in', t = Date.now()) {
-  pending.push({ t, dir, line: String(line) });
+/**
+ * Keep one line. `dir` is 'in' for the box's, 'out' for what the phone sent. `t` is when it happened: for the box's
+ * lines, the box's own clock (box-clock.js, 11/30), so a line that waited in the Bluetooth queue while TrollMap was off
+ * the screen is kept, and saved to the file, at its own time. `extra` keeps {bt: the box's clock, tenths; ta: when
+ * it arrived} beside it.
+ */
+export function keepLine(line, dir = 'in', t = Date.now(), extra = null) {
+  pending.push(extra ? { t, dir, line: String(line), ...extra } : { t, dir, line: String(line) });
   if (!flushTimer) flushTimer = setTimeout(flush, 2000);
 }
 

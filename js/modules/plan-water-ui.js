@@ -88,6 +88,7 @@ import { readInputs, rampCoords, preparePlanInputs, keepToThePool } from './smar
 import { esc } from '../utils/escape.js';
 import { stepTimer, timingNote } from '../utils/step-timer.js';
 import { tiedOnNow } from '../utils/tied-on.js';
+import { boatForPlan } from './on-the-boat-ui.js';
 
 const $ = (id) => document.getElementById(id);
 const mi = (m) => m / 1609.34;
@@ -1986,7 +1987,9 @@ export async function buildFromPicked() {
   const picked = T.pieces.filter((p) => T.picked.has(p.key));
   if (!picked.length) return say('Tick some water first — this builds the day around what you pick.', true);
 
-  const castable = TACKLE_INVENTORY.filter((l) => l.trollable || l.castable);
+  // ON THE BOAT (11/30): only the trays he ticked and what he says is tied on; untouched until he sets it up.
+  const onBoat = await boatForPlan(TACKLE_INVENTORY.filter((l) => l.trollable || l.castable));
+  const castable = onBoat.inventory;
 
   // SAME PROMPT AS THE SMART PLAN TAB, because there is no reason a plan should carry less just
   // for having been chosen off the map. Without this, picking water inside a coastal zone got a
@@ -2123,7 +2126,8 @@ export async function buildFromPicked() {
         // Date from it the same way.
         // WHAT IS TIED ON NOW (11/28): his newest saved plan for this water and this day. A toss-up keeps it; a rod
         // changes only for a bait clearly more likely to catch fish. Null picks fresh. See tied-on.js.
-        tiedOn: await tiedOnNow({ slug: T.r2Key, water: T.lake, date: T.dateStr }),
+        // ON THE BOAT FIRST (11/30): what he said is on each rod; with nothing said, the last saved plan as before.
+        tiedOn: onBoat.tiedOn || await tiedOnNow({ slug: T.r2Key, water: T.lake, date: T.dateStr }),
         conditions: { ...(T.conditions || {}),
                       depthBand: describeDepthBand(T.depth, T.species,
                                                    getSeason(new Date(`${T.dateStr}T12:00:00`),
