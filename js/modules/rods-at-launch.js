@@ -138,10 +138,12 @@ export function rodsAtLaunch(p) {
       continue;
     }
     if (e.type === 'troll') {
+      // one troll is one stretch, named as one (12/1, one-troll.js): its other legs carry the same rods
+      if (e.trollCont) continue;
       const rods = Array.isArray(e.rods) ? e.rods : [];
       if (!rods.length) continue;               // a transit: nothing in the water
       n += 1;
-      const leg = str(e.key || e.legId);
+      const leg = Array.isArray(e.trollLegIds) && e.trollLegIds.length ? 'the troll' : str(e.key || e.legId);
       const at = str(e.estStartTime);
       for (const c of pending) { c.beforeLeg = leg; c.at = at; }
       pending = [];
@@ -242,6 +244,8 @@ export function rodsAtLaunch(p) {
       backup,
       presentation: str(castRow && castRow.presentation),
       status,
+      // a rod he is leaving empty (12/2, on-the-boat.js)
+      ...(lo && lo.keptEmpty ? { keptEmpty: true } : {}),
       // WHAT TO RE-TIE IF IT IS NOT PRODUCING, and whether it is what his last saved plan tied on (2026-11-28).
       tryInstead: lo && Array.isArray(lo.tryInstead) ? lo.tryInstead.filter((a) => a && str(a.lure)) : [],
       fromLast: lo && lo.fromLast && typeof lo.fromLast === 'object' ? lo.fromLast : null,
@@ -340,7 +344,8 @@ export function retieSaid(r) {
   const f = r && r.fromLast;
   if (!f || f.kept) return '';
   const why = str(f.why);
-  return f.was ? `Re-tie: was ${f.was}${why ? ` — ${why}` : ''}` : `Tie on: nothing on it in your last plan${why ? ` — ${why}` : ''}`;
+  return f.was ? `Re-tie: was ${f.was}${why ? ` — ${why}` : ''}`
+    : `Tie on: ${f.from === 'boat' ? 'it is empty now' : 'nothing on it in your last plan'}${why ? ` — ${why}` : ''}`;
 }
 
 /** "From your plan saved Sat 10:00 PM: keep R1, R2 as tied · re-tie R4, R6." */
@@ -407,7 +412,7 @@ export function rodsAtLaunchHtml(p, esc) {
       return lines.length ? lines.join('<br>') : '—';
     }
     if (r.status === 'backup') return `<b>${esc(r.backup)}</b> — tie it on before you leave`;
-    if (r.status === 'staged') return '<i>Not in this plan — keeps whatever is already on it</i>';
+    if (r.status === 'staged') return r.keptEmpty ? '<i>Left empty, as you said</i>' : '<i>Not in this plan — keeps whatever is already on it</i>';
     return '<i>Not used on any leg or stop — no need to tie it on today</i>';
   };
   const lit = (r) => r.status === 'fishes' || r.status === 'backup';

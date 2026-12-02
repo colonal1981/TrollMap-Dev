@@ -41,6 +41,7 @@ import { buildPlanRequest, parsePlanResponse, planArgsFrom, MODEL_LEG_FIELDS, mo
 import { prefetchTransits, assembleSettled } from './smart-plan-v2.js';
 import { trollShape, asTrolled } from './plan-troll-day.js';
 import { launchRouteFor } from '../data/launch-reach.js';
+import { trollGroups } from '../utils/one-troll.js';
 import { dayCost, dayOrder, priceSpots, TROLL_MPH, TRANSIT_MPH } from './plan-water.js';
 
 /** The point on a line nearest a given position, and how far along the line it is. */
@@ -218,6 +219,9 @@ function legFrom(piece, i, ramp, slug, wind, extra = {}) {
     // A LAP CLOSED INTO ITSELF WITH A WIDE TURN, for the steering box when he stays on it (plan-areas.js). Only the
     // box reads it (autopilot-route.js); it is not fished, priced or drawn.
     again: piece.again || undefined,
+    // A SWEEP'S FAR END (plan-areas.js, 2026-11-30): across or farther, his to pick on the water. Only the steering panel
+    // reads it; it is not fished, priced or drawn with the legs.
+    sweep: piece.sweep || undefined,
     // THE TWO ENDS, NAMED. `orientLegs()` is documented to take `{start, end}[]` and both
     // assemblePlan() and prefetchTransits() read the pair back off it. This function computed
     // `a` and `b` for the ramp transits and then never emitted them, so every leg built from
@@ -477,6 +481,17 @@ export async function planFromWater(o) {
   }));
   if (trolled) legs.forEach((l, i) => trollLeg(l, shape.get(ordered[i].key), o.ramp, wind));
   markRepeats(legs);
+  // ONE TROLL, ONE CEILING (12/1, one-troll.js): the lap legs of a day in the areas follow on with the lines in, and he
+  // rigs them once, so every bait on them clears the shallowest water of the whole troll, and each leg says which troll
+  // it is a piece of (the prompt rigs the first and the rest follow, below).
+  trollGroups(legs).forEach((g, n) => {
+    const floors = g.map((i) => Number(legs[i].maxRunDepthFt ?? legs[i].depthFt)).filter(Number.isFinite);
+    const low = floors.length ? Math.min(...floors) : null;
+    g.forEach((i, k) => {
+      legs[i].oneTroll = { troll: n + 1, legs: g.length, first: k === 0, firstRunId: legs[g[0]].runId };
+      if (low != null) legs[i].maxRunDepthFt = low;
+    });
+  });
   // HIS FISH ON EACH LEG, AND THE WEATHER THEY CAME IN. `support` was null on every leg this planner
   // built, so neither the model nor the plan card heard what he had caught along the water -- only
   // the loop's own count did. catchSupport() is the lane list's own reader, so a leg here says it the
@@ -580,6 +595,8 @@ export async function planFromWater(o) {
       depthMinFt: l.depthMinFt ?? undefined,
       depthMaxFt: l.depthMaxFt ?? undefined,
       maxRunDepthFt: l.maxRunDepthFt,
+      // WHICH TROLL THIS LEG IS A PIECE OF (one-troll.js): rigged on the first, the rest follow. See the AREA DAY block.
+      oneTroll: l.oneTroll || undefined,
       lengthM: l.lengthM,
       estMin: l.estMin,
       batteryAh: l.batteryAh,
@@ -792,6 +809,37 @@ export async function planFromWater(o) {
     }
     return out;
   });
+
+  // ── ONE TROLL, RIGGED ONCE (12/1, one-troll.js) ───────────────────────────────────────────────
+  //
+  // The prompt asks for the troll's pair, speed, reason and "if they are not producing" on its first leg and nothing
+  // different on the rest. A prompt is a request, so here the first leg's go onto every leg of the troll whatever came
+  // back, and a lure change the model put inside a troll goes: a change is his, made on the water when the two out are
+  // not producing. Said in the plan's decisions when it moved anything.
+  const followOf = new Map(candidates.filter((c) => c.oneTroll && !c.oneTroll.first).map((c) => [c.runId, c.oneTroll.firstRunId]));
+  if (followOf.size) {
+    const byRun = new Map(candidates.map((c) => [c.runId, c]));
+    const moved = new Set();
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i], f = followOf.get(c.runId);
+      const first = f ? byRun.get(f) : null;
+      if (!first) continue;
+      const d0 = args.deploy && args.deploy[f], d = args.deploy && args.deploy[c.runId];
+      if (d0 && args.deploy) {
+        if (!d || d.port !== d0.port || d.starboard !== d0.starboard) moved.add(c.runId);
+        args.deploy[c.runId] = { port: d0.port, starboard: d0.starboard };
+      }
+      if (first.speedMph !== undefined && c.speedMph !== first.speedMph) moved.add(c.runId);
+      candidates[i] = { ...c, why: first.why, ifNotProducing: first.ifNotProducing, speedMph: first.speedMph };
+    }
+    const changes = Array.isArray(args.changes) ? args.changes : [];
+    const kept = changes.filter((ch) => !followOf.has(ch.beforeRunId));
+    args.changes = kept;
+    const said = [];
+    if (moved.size) said.push(`${moved.size} of its legs came back with other rods or another speed and now carry the first leg's`);
+    if (kept.length < changes.length) said.push(`${changes.length - kept.length} lure change${changes.length - kept.length === 1 ? '' : 's'} inside it dropped (a change is yours, when the two out are not producing)`);
+    if (said.length) args.decisions = [...(args.decisions || []), `One troll, rigged once: ${said.join('; ')}.`];
+  }
 
   // THE ROUTER IS ASKED AFTER THE MODEL HAS ANSWERED, NOT BEFORE.
   //

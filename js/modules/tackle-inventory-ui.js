@@ -5,7 +5,7 @@
  */
 
 import { getInventory, saveInventory, TACKLE_INVENTORY } from '../data/tackle-inventory.js';
-import { LURE_KNOWLEDGE, ratedDepthOf } from '../data/lure-knowledge.js';
+import { LURE_KNOWLEDGE, ratedDepthOf, hisRunningDepthFt } from '../data/lure-knowledge.js';
 
 /**
  * Short display names for the inventory table's narrow Type column.
@@ -91,7 +91,7 @@ export function depthLabel(lure) {
   if (k.depthMode === 'none') return 'Cast';
   if (k.depthMode === 'rated') {
     const r = ratedDepthOf({ ...lure, ratedDepthFt: lure.ratedDepthFt || (shipped(lure) || {}).ratedDepthFt });
-    return r ? `${r.min}–${r.max}ft` : 'Variable';
+    return r ? `${r.min}–${r.max}ft${hisRunningDepthFt(lure) ? ' (yours)' : ''}` : 'Variable';
   }
   return 'Lead & speed';
 }

@@ -62,7 +62,9 @@ test('a named crank runs to the depth on its own box, and its type band is for t
   const hs12 = byId('cb_hitstick_12'), bandit = byId('cb_bandit_wd'), noLabel = byId('cb_dd1');
   assert.equal(hs12.type, 'crankbait_dd4');
   assert.equal(bandit.type, 'crankbait_dd4');
-  assert.deepEqual(ratedDepthOf(hs12), { min: 26, max: 33 });
+  // the box says 26-33; his word (12/2) is 17-20 ft on his rods, and that is what is read
+  assert.deepEqual(hs12.ratedDepthFt, { min: 26, max: 33 });
+  assert.deepEqual(ratedDepthOf(hs12), { min: 17, max: 20 });
   assert.deepEqual(ratedDepthOf(bandit), { min: 23, max: 27 });
   assert.deepEqual(ratedDepthOf(noLabel), LURE_KNOWLEDGE.crankbait_dd1.ratedDepth);
   // the depth window says the box's numbers, and the lead stops at the box's bottom

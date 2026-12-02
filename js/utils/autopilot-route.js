@@ -139,10 +139,13 @@ export function dayPieces(plan) {
       last.legIds.push(leg.id);
       if (leg.role === 'return') last.home = true;
       if (loop && Array.isArray(leg.again) && leg.again.length > 2) last.again = leg.again;
+      if (loop && leg.sweep && !last.sweep) last.sweep = leg.sweep;
     } else {
       out.push({ key, kind: loop ? 'loop' : 'run', loopN: loop ? lp.n : null, coords: co.slice(),
                  legIds: [leg.id], home: leg.role === 'return',
-                 ...(loop && Array.isArray(leg.again) && leg.again.length > 2 ? { again: leg.again } : {}) });
+                 ...(loop && Array.isArray(leg.again) && leg.again.length > 2 ? { again: leg.again } : {}),
+                 // A SWEEP (plan-areas.js, 2026-11-30): what its far end offers, for the far-end question
+                 ...(loop && leg.sweep ? { sweep: leg.sweep } : {}) });
     }
   }
   // A JOIN INSIDE ONE LOOP IS THE LOOP. When a loop's out and back do not touch, the plan joins them
@@ -170,10 +173,12 @@ export function dayPieces(plan) {
   // in one way and the box carries on into the next lap (his choice, 11/28); `again` is the same lap closed into
   // itself with a wide turn, for when he stays on it. A loop with no `again` (a plan laid before, or the loop
   // planner's) still closes on its start and goes round until he says.
-  for (const p of out) if (p.kind === 'loop') p.closed = !p.again;
+  // A SWEEP IS ALWAYS ONE WAY (12/1): out, round its far end and back to where the lines went in; another pass is asked
+  // as it comes by there (sweep-day.js), so it carries no ring of its own.
+  for (const p of out) if (p.kind === 'loop') p.closed = !p.again && !p.sweep;
   out.forEach((p, i) => {
     p.lengthM = Math.round(lineM(p.coords));
-    if (p.kind === 'loop') p.name = `Loop ${p.seq}`;
+    if (p.kind === 'loop') p.name = p.sweep ? `Sweep ${p.seq}` : `Loop ${p.seq}`;
     else if (p.home || i === out.length - 1) p.name = 'The way home';
     else {
       const next = out.slice(i + 1).find((q) => q.kind === 'loop');

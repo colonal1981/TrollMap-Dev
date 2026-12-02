@@ -51,6 +51,8 @@ const STORE_BY_TYPE = {
   // What is on the boat (on-the-boat-ui.js, 11/30): the trays and the rods, one record in `settings`, so what he sets
   // on the PC the night before is what the phone's plan reads.
   boat: 'settings',
+  // Where he turns his sweeps on a water from a landing (turn-spots.js, 12/1): one record a spot in `settings`.
+  turn: 'settings',
 };
 
 const statusEl = () => document.getElementById('syncStatus');

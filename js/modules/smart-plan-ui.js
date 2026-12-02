@@ -520,11 +520,13 @@ export function renderSmartPlanUI({ routeRods, scoutReport, speedMph, routeSpeed
   if (!container) return;
 
   const cards = buildCards(speedMph || 1.8, routeSpeeds, cardDefs);
+  // A TROLL IS COUNTED ONCE: its first card carries the whole of it, the rest are its turns (one-troll.js).
+  const shownCards = cards.filter((c) => !c.trollCont);
   // `estTimeMin` is v2's; `timeMin` is what v1's getTrackStats() still returns. The `est`
   // prefix travels with the value -- an estimate that loses its name downstream is an
   // estimate nothing can argue with.
-  const totalTime = cards.reduce((s, c) => s + (c.stats.estTimeMin ?? c.stats.timeMin ?? 0), 0);
-  const totalDist = cards.reduce((s, c) => s + parseFloat(c.stats.distMi || 0), 0);
+  const totalTime = shownCards.reduce((s, c) => s + (c.stats.estTimeMin ?? c.stats.timeMin ?? 0), 0);
+  const totalDist = shownCards.reduce((s, c) => s + parseFloat(c.stats.distMi || 0), 0);
   const passSpeeds = [...new Set(cards.map((card) => card.speedMph))];
   const speedSummary = passSpeeds.join(' / ');
 
@@ -614,7 +616,7 @@ export function renderSmartPlanUI({ routeRods, scoutReport, speedMph, routeSpeed
   <!-- Trip summary -->
   <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px">
     ${[
-      ['Routes', cards.length, ''],
+      ['Routes', shownCards.length, ''],
       ['Distance', totalDist.toFixed(1), 'mi'],
       ['Trolling', `${Math.floor(totalTime/60)}h ${totalTime%60}m`, ''],
       ['Pass speeds', speedSummary, 'mph'],
@@ -645,6 +647,9 @@ export function renderSmartPlanUI({ routeRods, scoutReport, speedMph, routeSpeed
       <div style="display:flex;flex-direction:column;gap:12px;position:relative;padding-left:10px;border-left:2px solid var(--line)">`;
 
   unifiedTimeline.forEach((entry) => {
+    // ONE TROLL IS ONE CARD (12/1, one-troll.js): the troll's first entry carries the whole of it, the rest are the
+    // places it turns and are not drawn again.
+    if (entry.type === 'troll' && entry.trollCont) return;
     if (entry.type === 'troll') {
       const cardDef = cards.find(c => c.key === entry.key) || {};
       const rods = entry.rods || routeRods?.[entry.key] || [];
@@ -758,10 +763,12 @@ export function renderSmartPlanUI({ routeRods, scoutReport, speedMph, routeSpeed
               ${markBadge ? `<span style="font-size:10px;color:var(--muted)">📏 ${esc(markBadge)}</span>` : ''}
             </div>
           </div>
+          ${entry.sweepsSaid ? `<div style="font-size:11px;color:var(--text);margin-bottom:8px"><span style="color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.05em">${esc(entry.sweepsWord || 'Sweeps')}</span> ${esc(entry.sweepsSaid)}</div>` : ''}
           <!-- Body meta -->
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
             <div style="font-size:11px;background:rgba(255,255,255,0.03);border:1px solid var(--line);border-radius:6px;padding:6px 8px">
-              <div style="color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.05em">Water on this leg</div>
+              ${entry.trollLegIds ? '<div style="color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.05em">Water on this troll</div>'
+                : '<div style="color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.05em">Water on this leg</div>'}
               <div style="font-weight:700;color:var(--text);font-size:12px">${esc(depthLabel)}${medianLabel ? `<span style="font-weight:500;color:var(--muted);font-size:10px"> · ${esc(medianLabel)}</span>` : ''}</div>
               ${bandLabel ? `<div style="color:var(--accent);font-size:10px;margin-top:2px">${esc(bandLabel)}</div>` : ''}
             </div>
@@ -953,6 +960,8 @@ export function spreadRowsFrom(cards, routeRods, routeSpeeds = {}) {
   const allCards = cards || buildCards(1.8, routeSpeeds);
   const rows = [];
   for (const card of allCards) {
+    // one troll is one pair on the spread, not the same pair once a leg (12/1, one-troll.js)
+    if (card && card.trollCont) continue;
     for (const rod of (routeRods?.[card.key] || [])) {
       if (!rod) continue;
       rows.push({

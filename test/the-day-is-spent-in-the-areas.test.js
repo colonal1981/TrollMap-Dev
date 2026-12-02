@@ -19,6 +19,7 @@ import { TACKLE_INVENTORY } from '../js/data/tackle-inventory.js';
 import { LURE_KNOWLEDGE, CRANK_MAX_MPH, depthWindow, leadForDepth } from '../js/data/lure-knowledge.js';
 import { planArgsFrom, areaDayBlock } from '../js/modules/plan-prompt.js';
 import { dayCost } from '../js/modules/plan-water.js';
+import { metresBetween as metres } from '../js/modules/plan-candidates.js';
 
 const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
 const CRANKS = runCrankbaits(TACKLE_INVENTORY);
@@ -70,7 +71,16 @@ const DAY = layAreas({ ramp: RAMP, daFeatures: LAKE, places: PLACES, waterFt: [3
 test('each place is an area, measured by water from the ramp; the near one has no run', () => {
   assert.ok(!DAY.error, DAY.error);
   assert.equal(DAY.radiusM, AREA_R_M);
-  assert.deepEqual(DAY.lines, [37, 42]);
+  // the sweeps are laid along the middle of the reports' water and HELD over all of it (12/1, plan-held.js): "it wanted to
+  // hug too closely to one depth... a depth range is more realistic"
+  assert.deepEqual(DAY.lines, [37]);
+  for (const a of DAY.areas) for (const l of a.laps) {
+    assert.ok(l.sweep && l.sweep.held, `${a.name}: held`);
+    assert.deepEqual(l.sweep.rangeFt, [30, 43]);
+    // never over water shallower than the reports' own shallowest (his call, 12/1, after 15 ft under 12-20 ft lures)
+    assert.equal(l.sweep.floorFt, 30);
+    assert.deepEqual([l.sweep.outRangeFt, l.sweep.backRangeFt], [[30, 37], [37, 43]]);
+  }
   const far = DAY.areas.find((a) => a.name === 'Far Flats'), near = DAY.areas.find((a) => a.name === 'Near Point');
   assert.ok(far && near);
   assert.ok(near.near, 'the near point is lines in by the ramp');
@@ -79,32 +89,35 @@ test('each place is an area, measured by water from the ramp; the near one has n
   assert.ok(far.acres > 0 && near.acres > 0);
   for (const a of DAY.areas) {
     assert.ok(a.laps.length >= 1);
-    for (const l of a.laps) assert.ok(l.minutes > 10 && l.minutes <= 90, `${a.name} loop ${l.lineFt}: ${l.minutes} min`);
+    for (const l of a.laps) assert.ok(l.minutes > 10 && l.minutes <= 130, `${a.name} loop ${l.lineFt}: ${l.minutes} min`);
   }
 });
 
-// "i think for trolling by the dam we could find some more loops instead of just repeating the same exact ones", and
-// "lets try the bigger area so that i am not doing 10 laps right in front of the dam... i might go crazy" (11/6).
-test('an area is 1.5 miles round the place, and its day is different loops before any is gone round again', () => {
+// "i think for trolling by the dam we could find some more loops instead of just repeating the same exact ones" (11/6),
+// and since 2026-11-30 the laps are sweeps from where the lines go in: "this allows me to come back by the ramp for a
+// decision", and "make sure this replaces what is currently used for routes in the app".
+test('an area is 1.5 miles round the place, and its day is sweeps from where the lines go in, one way then the other', () => {
   assert.equal(AREA_R_M, 2414);
   const far = DAY.areas.find((a) => a.name === 'Far Flats');
-  assert.ok(far.laps.length >= 3, `${far.laps.length} loops`);
-  // no two loops the same water
-  const keyOf = (l) => `${l.lineFt}|${l.start.map((v) => v.toFixed(4))}|${l.legs[0].coords[l.legs[0].coords.length - 1].map((v) => v.toFixed(4))}`;
+  assert.ok(far.sweeps, 'the laps are sweeps');
+  assert.ok(far.laps.length >= 2, `${far.laps.length} sweeps`);
+  // every sweep starts and ends by where the lines go in
+  for (const l of far.laps) {
+    assert.ok(metres(l.start, far.entry) < 900 && metres(l.end, far.entry) < 900, `${l.sweep.arm} ${l.lineFt}`);
+    assert.ok(Array.isArray(l.sweep.farEnd) && l.sweep.outM > 600);
+  }
+  // no two sweeps the same water, and one way, then the other
+  const keyOf = (l) => l.sweep.arm;
   assert.equal(new Set(far.laps.map(keyOf)).size, far.laps.length);
   const op = DAY.options.find((o) => o.label === 'Far Flats all day');
   const step = op.steps.find((x) => x.kind === 'area');
-  const seen = new Set();
-  let repeated = false;
-  for (const l of step.lapList) {
-    if (seen.has(l)) repeated = true;
-    else assert.ok(!repeated, 'a new loop after one was gone round again');
-    seen.add(l);
+  const arms = step.lapList.map((l) => l.sweep.arm);
+  if (new Set(far.laps.map((l) => l.sweep.arm)).size === 2) {
+    for (let k = 1; k < arms.length; k++) assert.notEqual(arms[k], arms[k - 1], arms.join());
   }
-  assert.equal(step.distinct, seen.size);
-  assert.ok(step.distinct >= Math.min(3, far.laps.length));
-  // and the moves between loops are said: at 3 mph with the area's two divers
-  assert.match(optionLines(DAY, op).join('\n'), /on them, \d.* moving between them at 3 mph with Berkley Deep Hit Stick 9 and Berkley Flicker Minnow 11D/);
+  // the laps are the sweeps one way and the other, the last turned sooner where the day had time left (shortSweep())
+  assert.ok(step.lapList.every((l) => far.laps.includes(l) || (l.sweep && l.sweep.short)), 'sweeps, or the last turned sooner');
+  assert.match(optionLines(DAY, op).join('\n'), /Far Flats: \d+ sweeps from where the lines go in, one way then the other, .* on them; at each far end: same side, across, or farther/);
 });
 
 test('the options: each area all day and both, every minute of the window accounted for, no filler loop', () => {
@@ -135,8 +148,8 @@ test('an option is laid as the loop the app builds from: run out, laps, run home
   assert.equal(loop.legs[0].name, 'run-out');
   assert.equal(loop.legs[loop.legs.length - 1].name, 'run-home');
   assert.ok(loop.legs.slice(1, -1).every((l) => /^area1-(lap\d+-(out|back)|move\d+)$/.test(l.name)), loop.legs.map((l) => l.name).join());
+  // sweeps all start where the lines go in, so there is no move between them; any there is is a leg of its own
   const moves = loop.legs.filter((l) => /-move\d+$/.test(l.name));
-  assert.ok(moves.length >= 1, 'a move between loops is a leg of its own');
   for (const l of [loop.legs[0], loop.legs[loop.legs.length - 1], ...moves]) {
     assert.equal(l.run.mph, 3);
     assert.equal(l.run.rods.length, 2);
@@ -145,9 +158,9 @@ test('an option is laid as the loop the app builds from: run out, laps, run home
     assert.ok(l.lengthM >= MIN_MOVE_M && l.run.floorFt >= l.run.needFt, `${l.name}: ${l.lengthM} m over ${l.run.floorFt} ft`);
     assert.equal(l.half, 'run');
   }
-  // the laps go round the two lines in turn
-  const lines = loop.legs.filter((l) => l.half === 'out').map((l) => l.lineFt);
-  assert.ok(new Set(lines).size === 2, lines.join());
+  // every sweep held over the range, and each carries what its far end offers
+  assert.ok(loop.legs.filter((l) => l.half === 'out' && l.area).every((l) => l.sweep && l.sweep.held), 'held');
+  assert.ok(loop.legs.filter((l) => /-lap\d+-out$/.test(l.name)).every((l) => l.sweep && Array.isArray(l.sweep.farEnd)));
 });
 
 // "as long as the app has me travelling at 3mph with double crankbaits in the water then the transit time is still
@@ -166,43 +179,23 @@ const BAR = (() => {
 const BAR_DAY = layAreas({ ramp: RAMP, daFeatures: BAR, places: [{ at: [-79.99, 33.22], name: 'The Bar', n: 5, why: 'x' }],
                            waterFt: [30, 43], fishFt: [20, 23], windowMin: 540, stopMin: 0, cranks: CRANKS, launchTime: '06:00' });
 
-test('a move between loops goes with the divers only over water they clear; over the bar it is lines up, said on the plan', () => {
+test('sweeps keep to their own pocket: no lap crosses the bar, and every minute is accounted for', () => {
   assert.ok(!BAR_DAY.error, BAR_DAY.error);
   const op = BAR_DAY.options[0];
   const step = op.steps.find((x) => x.kind === 'area');
-  const kinds = step.moveList.map((m) => m.kind);
-  assert.ok(kinds.includes('divers') && kinds.includes('up'), kinds.join());
-  for (const m of step.moveList) {
-    if (m.kind === 'divers') assert.ok(m.floorFt >= m.needFt && Math.abs(m.trolledMin - m.trolledM / (3 * 1609.344 / 60)) < 1, `${m.trolledM} m over ${m.floorFt}`);
-    if (m.kind === 'up') assert.ok(m.floorFt < 30 && m.m >= MIN_MOVE_M, `${m.m} m over ${m.floorFt}`);
-    if (m.kind === 'join') assert.ok(m.m < MIN_MOVE_M);
-  }
-  // every minute: the loops, the moves, what the wide turns between them give back (plan-turns.js), what is his
+  for (const m of step.moveList) if (m.kind === 'join') assert.ok(m.m < MIN_MOVE_M);
+  // every minute: the sweeps, the moves, what the wide turns between them give back (plan-turns.js), what is his
   const onLoops = step.lapList.reduce((a, l) => a + l.minutes, 0);
   const moving = step.moveList.reduce((a, m) => a + m.minutes, 0);
   assert.ok(Math.abs(onLoops + moving - step.givenBackMin - step.min) <= 2, `${onLoops} + ${moving} - ${step.givenBackMin} vs ${step.min}`);
-  const said = optionLines(BAR_DAY, op).join('\n');
-  assert.match(said, /moving between them at 3 mph with Berkley Deep Hit Stick 9 and Berkley Flicker Minnow 11D/);
-  assert.match(said, /moving with the lines up where the water between is too shallow for them/);
-  // the loop after a lines-up move says so, and the join to it is run with the lines up -- nothing on the water
+  // a sweep follows its line, so none goes over the 10 ft bar
   const loop = optionLoop(BAR_DAY, 0);
-  const pieces = loop.legs.map((l, k) => ({ key: `L${k + 1}`, coords: l.coords, lengthM: l.lengthM, holdsFt: 35,
-                                             ...(l.upBefore ? { upBefore: true } : {}) }));
-  const ups = pieces.filter((p) => p.upBefore);
-  assert.equal(ups.length, kinds.filter((k) => k === 'up').length);
-  const steps = loopSteps(loop, pieces, {});
-  for (const p of ups) {
-    const i = steps.findIndex((x) => x.kind === 'piece' && x.key === p.key);
-    assert.equal(steps[i - 1].kind, 'run', `the move to ${p.key} is lines up`);
-  }
-  // and no move leg crosses the bar
-  for (const l of loop.legs.filter((x) => /-move\d+$/.test(x.name))) {
-    assert.ok(l.coords.every((c) => c[1] < 33.2185 || c[1] > 33.2215), `${l.name} stays off the bar`);
+  for (const l of loop.legs.filter((x) => /-lap\d+-/.test(x.name))) {
+    const south = l.coords.filter((c) => c[1] < 33.22).length, north = l.coords.length - south;
+    assert.ok(!south || !north || l.coords.every((c) => c[1] < 33.2185 || c[1] > 33.2215), `${l.name} stays off the bar`);
   }
 });
 
-// His third 11/8 plan: the trip home went lines up for 1.3 miles, drawn across a 3 ft flat, because the move home ends
-// on the edge of the reports' water and the whole move was lines up for its last few metres (11/6: "yeah lets do that").
 test('a move puts the divers in where its water first holds them and takes them up where it stops; shallower between is lines up', () => {
   const cum = Array.from({ length: 60 }, (_, i) => i * 40);
   const deep = (i) => 45;

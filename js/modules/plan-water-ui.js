@@ -65,6 +65,7 @@ import { joinedPiece } from './plan-pieces.js';
 import { planFromWater } from './plan-from-water.js';
 import { trollShape, asTrolled } from './plan-troll-day.js';
 import { marksForPlan } from './garmin-marks.js';
+import { loadTurnSpots, turnSpotsFor, linesInFor } from './turn-spots.js';
 import { trollLoopAsync, loopPieces, loopSteps, loopLine, linesSaid, marksAlong, SAME_WATER_M } from './plan-troll-loop.js';
 import { ACROSS_M, MIN_ACROSS_M } from './plan-turns.js';
 import { hasPosition, oneFishEach } from '../utils/catch-pins.js';
@@ -1442,8 +1443,13 @@ export async function trollForMe(opts = {}) {
   // Turns he clicks on the map are not asked for here: the loop through them is laid as before.
   T.areaDay = null; T.areaSaid = null;
   const clicked = Array.isArray(opts.via) && opts.via.length > 0;
-  if (!clicked && !opts.noAreas && T.reportAreas && T.reportAreas.turns.length) {
-    const waterFt = T.reportAreas.waterFt || (rep && rep.waterFt) || null;
+  // AND WHERE THE REPORTS NAME NO PLACE BUT DO GIVE THE WATER, THE DAY IS SWEEPS FROM THE RAMP (2026-11-30). Ryan: "make
+  // sure this replaces what is currently used for routes in the app". The ramp is the one area: the sweeps go out from
+  // where its lines go in, one way then the other, and he decides at each far end and each pass (plan-areas.js).
+  const RA = T.reportAreas && T.reportAreas.turns.length ? T.reportAreas : null;
+  const rampWater = !RA && rep && Array.isArray(rep.waterFt) && Array.isArray(T.ramp) ? rep.waterFt : null;
+  if (!clicked && !opts.noAreas && (RA || rampWater)) {
+    const waterFt = (RA && RA.waterFt) || (rep && rep.waterFt) || null;
     say(`Measuring the areas the reports name from ${T.rampName || 'the ramp'}…`);
     await new Promise((res) => setTimeout(res, 0));
     let day = null;
@@ -1457,23 +1463,33 @@ export async function trollForMe(opts = {}) {
     // AND WHERE HIS OWN FISH CAME FROM IN THESE WEEKS, as one more area, listed after the reports' (plan-areas.js,
     // areasFromCatches(); Ryan, 11/22: "how bout if there are catches in an area by me within 3 weeks?", and of the
     // reports staying first, "that last one seems to be the best"). The day still starts on a reports' area.
-    let places = T.reportAreas.turns;
+    const rampPlace = [{ at: T.ramp, name: `From ${T.rampName || 'the ramp'}`, n: 0, why: 'where you launch' }];
+    let places = RA ? RA.turns : rampPlace;
     try {
       const yours = areasFromCatches(catchesOnThisWater(), { date: T.dateStr, ramp: T.ramp, reachM: T.runReachM ?? Infinity,
                                                              radiusM: AREA_R_M, landings });
-      places = withYourFish(T.reportAreas.turns, yours, AREA_R_M);
+      places = withYourFish(RA ? RA.turns : rampPlace, yours, AREA_R_M);
     } catch (e) { console.warn('[pick-water] his fish as an area:', e && e.message); }
+    // WHERE HE TURNS HIS SWEEPS from this landing (turn-spots.js, 12/1): set on the map, kept with his data.
+    // and where his lines go in from it (the same, 12/1)
+    let turnSpots = [], linesIn = null;
+    try {
+      const recs = await loadTurnSpots();
+      turnSpots = turnSpotsFor(recs, T.r2Key, T.rampName);
+      linesIn = linesInFor(recs, T.r2Key, T.rampName);
+    } catch (_) { turnSpots = []; linesIn = null; }
     try {
       day = layAreas({
         ramp: T.ramp, daFeatures: T.daFeatures, koFeatures: T.koFeatures, shoreFeatures: T.shoreFeatures,
-        offsetFt: T.offsetFt || 0, places, waterFt, fishFt: T.reportAreas.fishFt,
+        offsetFt: T.offsetFt || 0, places, waterFt, fishFt: RA ? RA.fishFt : (rep && rep.fishFt) || null,
         windowMin: T.windowMin, stopMin: stopsWanted() * DEFAULT_STOP_MIN, cranks: runCrankbaits(TACKLE_INVENTORY),
-        marks: T.spots, launchTime: T.launchTime, landings,
+        marks: T.spots, launchTime: T.launchTime, landings, turnSpots, linesIn,
       });
-    } catch (e) { day = { error: e.message }; }
+    } catch (e) { console.warn('[pick-water] the day in the areas could not be laid:', e); day = { error: e.message }; }
     if (day && !day.error && day.options.length) {
       T.areaDay = day;
-      T.areaDay.reports = { anyFish: !!T.reportAreas.anyFish, waterN: T.reportAreas.waterN, fishN: T.reportAreas.fishN };
+      T.areaDay.reports = RA ? { anyFish: !!RA.anyFish, waterN: RA.waterN, fishN: RA.fishN }
+        : { anyFish: false, waterN: (rep && rep.waterN) || 0, fishN: (rep && rep.fishN) || 0, fromRamp: true };
       const key = `${T.r2Key}|${T.rampName}|${T.dateStr}`;
       const keep = T.areaPickKey === key && Number.isInteger(T.areaPick) && T.areaPick < day.options.length ? T.areaPick : startOption(day);
       T.areaPickKey = key;
@@ -1709,6 +1725,8 @@ export function layAreaOption(i) {
     if (leg.upBefore) p.upBefore = true;
     // the lap closed into itself with a wide turn, for the box when he stays on it (plan-areas.js, wideRing())
     if (leg.again) p.again = leg.again;
+    // what a sweep's far end offers instead (plan-areas.js, sweepsFrom()), for the steering panel
+    if (leg.sweep) p.sweep = leg.sweep;
   });
   const keys = pieces.map((p) => p.key);
   T.pieces = [...pieces, ...found];

@@ -55,6 +55,9 @@
       } else if (ev.type === 'disconnected') {
         var d = devices[ev.device];
         if (d) { d.gatt.connected = false; d._fire('gattserverdisconnected'); }
+      } else if (ev.type === 'note-action') {
+        // A button on a boat notification (NoteAction.java): the card it belongs to is answered (autopilot-panel.js).
+        try { document.dispatchEvent(new CustomEvent('trollmap-note-action', { detail: { action: String(ev.action || '') } })); } catch (e) { /* none */ }
       } else if (ev.type === 'foreground') {
         hub.foreground = !!ev.on;
         try { document.dispatchEvent(new Event('trollmap-foreground')); } catch (e) { /* none */ }
@@ -66,9 +69,14 @@
       for (var i = 0; i < list.length; i++) hub.event(list[i]);
     },
     /** A notification on the phone (and the ECHOMAP, through Garmin's app) while TrollMap is off the screen. */
-    notify: function (tag, title, body, urgent) {
-      try { N.notify(String(tag || 'trollmap'), String(title || 'TrollMap'), String(body || ''), !!urgent); return true; }
-      catch (e) { return false; }
+    notify: function (tag, title, body, urgent, choices) {
+      try {
+        // With choices, buttons on the notification (an app before 1.2 has no notifyChoices: the plain one, as before).
+        if (choices && choices.length && typeof N.notifyChoices === 'function') {
+          N.notifyChoices(String(tag || 'trollmap'), String(title || 'TrollMap'), String(body || ''), JSON.stringify(choices));
+        } else N.notify(String(tag || 'trollmap'), String(title || 'TrollMap'), String(body || ''), !!urgent);
+        return true;
+      } catch (e) { return false; }
     },
   };
 

@@ -27,6 +27,25 @@
 
 export const ACROSS_M = 153;
 export const MIN_ACROSS_M = 60;
+/**
+ * HIS USUAL TURNAROUND: a far end's turn, and Turn here on the water, are tried at this first and wider only where the
+ * water will not hold it, up to ACROSS_M (turnaroundsTried()). The middle of the 36 turnarounds he made in one go
+ * (heading reversed within 300 m of travel, at trolling speed, no stop) on Wateree, 5/16-11/30, counted 12/2; 44 more
+ * were slow swings along the bank over 300-500 m of travel, a median 183 m across, which is where 153 m came from.
+ * Ryan, shown his turns against the 153 m the app was laying at a far end: "153m is really wide", and of 60 m: "that
+ * sounds fairly gentle... i guess we will have to try it and find out... if it ends up being too tight we can adjust
+ * it after the next trip". The bends inside a line and the joins between legs (roundTurns()) still try ACROSS_M first.
+ */
+export const TURNAROUND_M = 61;
+/** A turnaround's widths, his usual first and wider only where it will not hold: 61, 79, 101, 122 and 153 m. */
+export function turnaroundsTried() {
+  const out = [];
+  for (const w of [TURNAROUND_M, 1.3 * TURNAROUND_M, 1.65 * TURNAROUND_M, 2 * TURNAROUND_M, ACROSS_M]) {
+    const r = Math.round(w * 10) / 10;
+    if (r >= MIN_ACROSS_M && r <= ACROSS_M && !out.includes(r)) out.push(r);
+  }
+  return out;
+}
 export const FROM_DEG = 30;
 /** How far back along the line a turn may start, either side of the bend. */
 export const MAX_CUT_M = 900;
@@ -215,14 +234,16 @@ function bendsOf(P, W, fromDeg) {
  */
 function roundOnce(pts, o, prev = []) {
   const { across, minAcross, fromDeg, maxCut, waterOk } = o;
+  const keep = o.keep || [];
   const F = frame(pts[0]);
   const P = pts.map(F.xy);
   const W = walker(P);
   const cuts = [];        // {a, b, curve: [xy...]} along this line, not overlapping
   const turns = [], linesIn = [];
-  const free = (a, b) => a >= 0 && b <= W.total && cuts.every((c) => b <= c.a || a >= c.b);
+  const free = (a, b) => a >= 0 && b <= W.total && cuts.every((c) => b <= c.a || a >= c.b) && keep.every((c) => b <= c.a || a >= c.b);
   for (const bend of bendsOf(P, W, fromDeg)) {
     if (cuts.some((c) => bend.d >= c.a && bend.d <= c.b)) continue;           // already inside a turn made
+    if (keep.some((c) => bend.d >= c.a && bend.d <= c.b)) continue;           // a turn laid as his already (`o.keep`)
     if (prev.some((c) => bend.d > c.a + 1 && bend.d < c.b - 1)) continue;     // a turn an earlier pass made
     const bendAt = F.ll(P[bend.i]);
     // For each width, the turn that starts nearest the bend; then the widest whose start is within KEEP_LINE_M of it,
@@ -313,6 +334,7 @@ function roundOnce(pts, o, prev = []) {
  * @param {number} [o.minAcrossM]  the narrowest turn allowed (MIN_ACROSS_M)
  * @param {number} [o.fromDeg]     a bend sharper than this is turned (FROM_DEG)
  * @param {number} [o.maxCutM]     how far back either side of the bend a turn may start (MAX_CUT_M)
+ * @param {object[]} [o.keep]      [{a, b}] metres along the line already turned his way, left as they are
  * @returns {{coords:number[][], turns:object[], linesIn:object[], map:(d:number)=>number}}
  *   `turns`: each turn made, {at, deg, acrossM, fromM, toM} (fromM/toM along the NEW line);
  *   `linesIn`: each bend no turn fitted, {at, deg}; `map(d)`: where a distance along the original line lands on the
@@ -328,6 +350,8 @@ export function roundTurns(coords, o = {}) {
     across: o.acrossM || ACROSS_M, minAcross: o.minAcrossM || MIN_ACROSS_M,
     fromDeg: o.fromDeg != null ? o.fromDeg : FROM_DEG, maxCut: o.maxCutM || MAX_CUT_M,
     waterOk: o.waterOk || (() => true),
+    // stretches already turned his way (a far end's half circle, plan-held.js farTurns()): left as they are
+    keep: (o.keep || []).filter((c) => c && c.b > c.a).map((c) => ({ a: c.a, b: c.b })),
   };
   let cur = pts;
   const maps = [];
@@ -350,6 +374,7 @@ export function roundTurns(coords, o = {}) {
       } else turns.push({ ...t });
     }
     maps.push(r.map);
+    opt.keep = opt.keep.map((c) => ({ a: r.map(c.a), b: r.map(c.b) }));
     linesIn = r.linesIn;
     cur = r.coords;
     if (!r.turns.length) break;
@@ -550,8 +575,21 @@ export function wideTurnsOnLegs(legs, o = {}) {
         return Math.min(...use.map((x) => o.floorOf(out[x])));
       };
       const floors = new Map();
+      // A FAR END'S HALF CIRCLE IS HIS TURN ALREADY (12/2, his usual 61 m): its own points are not turned again
+      // (measured the way roundTurns() measures the line, so the stretch lands on the half circle over a long day)
+      const cum = walker(chain.map(frame(chain[0]).xy)).s;
+      const keep = [];
+      for (const x of members) {
+        const arcM = Number(out[x].turnArcM) || 0;
+        if (!(arcM > 0)) continue;
+        const at = x === members[0] ? 0 : ((bounds.find((b) => b.x === x) || {}).i);
+        if (!Number.isInteger(at)) continue;
+        // and 30 m either side, where the half circle meets the two straights (mine: past the box's 20 m look-ahead)
+        keep.push({ a: Math.max(0, cum[at] - 30), b: cum[at] + arcM + 30 });
+      }
       const r = roundTurns(chain, {
         ...o,
+        keep,
         waterOk: (pt, bendAt) => {
           const key = `${bendAt[0]},${bendAt[1]}`;
           if (!floors.has(key)) floors.set(key, floorAt(bendAt));

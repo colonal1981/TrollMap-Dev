@@ -78,7 +78,9 @@ describe('what is on the boat is his word', () => {
     const block = tiedOnBlock(t);
     assert.match(block, /He says what is on each rod himself, on the planner tab/);
     assert.match(block, /R1 \(leader\): Berkley Deep Hit Stick 12 · Black Gold/);
-    assert.match(block, /R3, R4, R5, R6: he has not said/);
+    // 12/2, an empty rod is empty: "empty needs to mean empty and available for rig" (an-empty-rod-is-empty.test.js)
+    assert.match(block, /R3 \(leader\): empty, only its leader on it\. Free to rig/);
+    assert.match(block, /R6 \(snap\): empty, only its snap on it\. Free to rig/);
     assert.match(block, /a toss-up/i);
   });
 

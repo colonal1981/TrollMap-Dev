@@ -42,6 +42,7 @@ import { state } from '../core/state.js';
 import { LEG_COLORS, LOOP_COLORS, TRANSIT_COLOR, RETURN_COLOR, loopColor, loopOf } from './plan-to-timeline.js';
 import { markLabel } from './plan-candidates.js';
 import { todayDepthFt } from '../utils/water-conditions.js';
+import { trollGroups } from '../utils/one-troll.js';
 
 // ── EVERY DEPTH THAT GOES ON THE UNIT IS TODAY'S ─────────────────────────────────────────────
 //
@@ -239,8 +240,45 @@ export const HAND_STEER_BAND_FT = 5;
  * screen as one, not silently absent from the export.
  */
 export function planTracks(plan, runId = null) {
-  let trollN = 0;
-  return ((plan && plan.legs) || []).map((leg, i) => {
+  // ONE TROLL IS ONE TRACK (12/1, one-troll.js): its lap legs in one line, one colour, named for the troll and the
+  // water it holds -- "Troll · 20-43 ft" -- on the map and on the unit. Every other leg is its own track as before.
+  const legsAll = (plan && plan.legs) || [];
+  // the colour the leg's card has: counted over the troll legs before it, as plan-to-timeline.js counts them
+  const trollBefore = (i) => legsAll.slice(0, i).filter((l) => l && l.type === 'troll').length;
+  const groups = trollGroups(legsAll);
+  const groupAt = new Map(groups.map((g, k) => [g[0], { g, k }]));
+  const inGroup = new Set(groups.flatMap((g) => g.slice(1)));
+  const out = [];
+  legsAll.forEach((leg, i) => {
+    if (inGroup.has(i)) return;
+    const grp = groupAt.get(i);
+    if (grp) {
+      const gl = grp.g.map((j) => legsAll[j]);
+      const pts = [];
+      for (const l of gl) {
+        const ll = toLatLon(l.coordinates);
+        const tail = pts[pts.length - 1];
+        pts.push(...(tail && ll.length && tail[0] === ll[0][0] && tail[1] === ll[0][1] ? ll.slice(1) : ll));
+      }
+      const lows = gl.map((l) => Number(l.depthMinFt ?? l.depthFt)).filter(Number.isFinite);
+      const highs = gl.map((l) => Number(l.depthMaxFt ?? l.depthFt)).filter(Number.isFinite);
+      const lo = lows.length ? Math.round(Number(todayOnLeg(leg, Math.min(...lows)))) : null;
+      const hi = highs.length ? Math.round(Number(todayOnLeg(leg, Math.max(...highs)))) : null;
+      const name = `Troll${groups.length > 1 ? ` ${grp.k + 1}` : ''}${lo != null && hi != null ? ` · ${lo === hi ? lo : `${lo}-${hi}`} ft` : ''}`;
+      out.push({
+        name, pts, scoutRoute: true, smartPlan: true, planRunId: runId,
+        planStep: 'troll', legRole: null, legId: leg.id, legIndex: i, trollLegIds: gl.map((l) => l.id),
+        color: legColor(leg, trollBefore(i)), dashed: false, loopHome: false,
+        startM: leg.startM, lengthM: gl.reduce((a, l) => a + (Number(l.lengthM) || 0), 0),
+        ...(leg.depthFt != null ? { depthFt: leg.depthFt } : {}),
+      });
+      return;
+    }
+    out.push(oneTrack(leg, i));
+  });
+  return out;
+
+  function oneTrack(leg, i) {
     const t = {
       name: trackName(leg),
       pts: toLatLon(leg.coordinates),
@@ -249,16 +287,15 @@ export function planTracks(plan, runId = null) {
       // THE COLOUR TRAVELS WITH THE TRACK. renderMap() used to derive one by matching the track
       // NAME against v1's phase names, which no v2 track has, so every leg of every v2 plan drew
       // in the same fallback magenta -- troll, deadhead and the run home indistinguishable.
-      color: legColor(leg, leg.type === 'troll' ? trollN : 0),
+      color: legColor(leg, leg.type === 'troll' ? trollBefore(i) : 0),
       dashed: leg.type === 'transit',
       // A loop's way home: dashed on the map, drawn as fishing (it is), in its loop's darker shade.
       loopHome: (loopOf(leg) || {}).half === 'back',
       startM: leg.startM, lengthM: leg.lengthM,
     };
-    if (leg.type === 'troll') trollN += 1;
     if (leg.depthFt != null) t.depthFt = leg.depthFt;
     return t;
-  });
+  }
 }
 
 /** The launch, then one waypoint per stop at its own `at`, in the order the boat meets them. */

@@ -84,7 +84,8 @@ test('the day lists his area after the reports\' and starts on the reports\' are
 test('the area step is fed his fish and starts on the reports\' area; the map shows his in blue', () => {
   const ui = read('../js/modules/plan-water-ui.js');
   assert.match(ui, /areasFromCatches\(catchesOnThisWater\(\), \{ date: T\.dateStr, ramp: T\.ramp, reachM: T\.runReachM \?\? Infinity,/);
-  assert.match(ui, /places = withYourFish\(T\.reportAreas\.turns, yours, AREA_R_M\);/);
+  // the reports' areas, or since the sweeps (11/30) the ramp where the reports name no place
+  assert.match(ui, /places = withYourFish\(RA \? RA\.turns : rampPlace, yours, AREA_R_M\);/);
   assert.match(ui, /T\.areaPick < day\.options\.length \? T\.areaPick : startOption\(day\);/);
   const map = read('../js/modules/loop-on-map.js');
   assert.match(map, /color:\$\{a\.mine \? '#80d8ff' : '#ffe082'\}/);

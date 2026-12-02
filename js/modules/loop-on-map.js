@@ -35,6 +35,7 @@ import { turnsReached } from './plan-troll-loop.js';
 import { findWater, trollForMe, buildFromPicked, loopForMap, riverHere, optionShapeSaid, bandFromSaid, layAreaOption } from './plan-water-ui.js';
 import { optionLines, RUN_MPH, hm, landingSaid, areaCountSaid } from './plan-areas.js';
 import { optionColor, optionBadge } from './plan-tracks.js';
+import { turnSpotRecord, turnSpotsFor, linesInRecordFor, loadTurnSpots, saveTurnSpot, deleteTurnSpot, TURN_KIND, LINES_IN_KIND } from './turn-spots.js';
 
 const MAX_TURNS = 4;           // a day is at most four loops (trollLoop's maxPetals)
 const S = {
@@ -49,6 +50,10 @@ const S = {
   options: false,              // the day on the map is laid as options: a click is not a turn
   areas: false,                // ... in the areas the reports name (plan-areas.js)
   reportsCleared: false,       // he took every report turn off: they are not laid again on this water and ramp
+  turnSpots: [],               // his turn spots for this water and landing (turn-spots.js): [{id, at}]
+  linesIn: null,               // where his lines go in from this landing (turn-spots.js): {id, at} or null
+  pendingSpot: null,           // a click on the water waiting for "Turn here going this way"
+  spotMarks: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -115,6 +120,7 @@ async function relay({ fit = false } = {}) {
       S.again = false;
       setBar({ busy: S.turns.length ? 'Laying the loop through your turns…' : 'Laying the loop…' });
       drawTurns();
+      await loadSpots();
       const loop = await trollForMe({ via: S.turns.map((t) => t.at), noReportTurns: S.reportsCleared });
       const snap = loopForMap();
       // THE REPORTS' TURNS ARE HIS TURNS ON THE MAP (11/6): numbered, each saying which reports put it there, to take
@@ -145,6 +151,7 @@ async function relay({ fit = false } = {}) {
       drawLoop(loop, fit);
       fit = false;
       drawTurns();
+      drawSpots();
       setBar({ loop, snap });
     } while (S.again);
   } finally {
@@ -201,6 +208,14 @@ function wire() {
 function addTurn(at) {
   if (!S.on || S.building) return;
   if (S.areas) {
+    // A DAY OF SWEEPS: a click on the water is where he turns them going that way (turn-spots.js).
+    const snap = loopForMap();
+    const sw = ((snap.areaDay && snap.areaDay.areas) || []).find((a) => a.sweeps);
+    if (sw && snap.slug && snap.rampName) {
+      S.pendingSpot = { at, water: snap.slug, landing: snap.rampName, from: sw.entry || snap.ramp };
+      askSpot();
+      return;
+    }
     setBar({ note: 'The day is laid in the areas the fishing reports name, so a click on the water is not a turn. '
       + 'Pick a way to spend the day in the box.' });
     return;
@@ -227,6 +242,84 @@ function removeTurn(i) {
   relay();
 }
 
+// ── HIS TURN SPOTS (turn-spots.js, 12/1) ─────────────────────────────────────────────────────────────────────────────
+/** This water's and landing's spots, from his data. */
+async function loadSpots() {
+  const snap = loopForMap();
+  const recs = snap.slug && snap.rampName ? await loadTurnSpots() : [];
+  S.turnSpots = snap.slug && snap.rampName ? turnSpotsFor(recs, snap.slug, snap.rampName) : [];
+  S.linesIn = snap.slug && snap.rampName ? linesInRecordFor(recs, snap.slug, snap.rampName) : null;
+}
+
+/** Each spot a small flag on the water, and where his lines go in another; a click on one asks to take it off. */
+function drawSpots() {
+  if (S.spotMarks) { S.spotMarks.remove(); S.spotMarks = null; }
+  if (!S.areas || (!S.turnSpots.length && !S.linesIn)) return;
+  const g = L.layerGroup();
+  const flag = (sp, text, tip) => {
+    const html = '<div style="transform:translate(-50%,-100%);white-space:nowrap;background:#ffffff;color:#0b1622;'
+      + 'border:2px solid #0b1622;border-radius:6px;padding:0 5px;font:700 11px system-ui,sans-serif;cursor:pointer">'
+      + `${text}</div>`;
+    const m = L.marker([sp.at[1], sp.at[0]], { icon: L.divIcon({ className: '', html, iconSize: [0, 0], iconAnchor: [0, 0] }), keyboard: false });
+    m.bindTooltip(tip, { direction: 'top' });
+    m.on('click', (e) => { if (e && e.originalEvent) L.DomEvent.stopPropagation(e.originalEvent); clearTimeout(S.clickTimer); askSpotOff(sp.id); });
+    m.addTo(g);
+  };
+  for (const sp of S.turnSpots) flag(sp, '&#x27F2; turn', 'Your turn spot: the sweeps that go this way from here turn at it. Click to take it off.');
+  if (S.linesIn) flag(S.linesIn, '&#x2193; lines in', 'Where your lines go in from this landing: the sweeps go out from here and pass by it. Click to take it off.');
+  g.addTo(state.MAP);
+  S.spotMarks = g;
+}
+
+/** The question in the bar, on top of what is there (as a note is). */
+function askInBar(html) {
+  if (!S.barEl) showBar();
+  if (!S.barEl) return;
+  let n = S.barEl.querySelector('[data-lom-ask]');
+  if (!n) {
+    n = document.createElement('div');
+    n.setAttribute('data-lom-ask', '');
+    n.style.cssText = 'margin-top:6px;padding:6px 8px;border:1px solid #ffd54f;border-radius:8px;color:#ffe082';
+    S.barEl.insertBefore(n, S.barEl.children[1] || null);
+  }
+  n.innerHTML = html;
+}
+
+function askSpot() {
+  const p = S.pendingSpot;
+  if (!p) return;
+  askInBar(`From ${esc(p.landing)}: turn your sweeps here going this way, or put your lines in here? Either is kept for `
+    + 'this landing, and replaces the one you set before (a turn spot the same way).'
+    + '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button data-lom="spot-yes" class="primary small">Turn here going this way</button>'
+    + '<button data-lom="spot-in" class="small">Lines go in here</button>'
+    + '<button data-lom="spot-no" class="small">Cancel</button></div>');
+}
+
+function askSpotOff(id) {
+  const lin = S.linesIn && S.linesIn.id === id;
+  askInBar((lin ? 'Take where your lines go in off? The sweeps go out from the nearest water on the day\'s line again.'
+    : 'Take this turn spot off? The sweeps that way turn where the plan lays them again.')
+    + `<div style="margin-top:6px;display:flex;gap:6px"><button data-lom="spot-off" data-id="${esc(id)}" class="small">Take it off</button>`
+    + '<button data-lom="spot-no" class="small">Keep it</button></div>');
+}
+
+async function spotYes(kind = TURN_KIND) {
+  const p = S.pendingSpot;
+  S.pendingSpot = null;
+  if (!p) return;
+  const rec = turnSpotRecord({ water: p.water, landing: p.landing, at: p.at, kind });
+  if (!(await saveTurnSpot(rec, p.from))) {
+    setBar({ note: kind === LINES_IN_KIND ? 'Where your lines go in did not save on this device.' : 'The turn spot did not save on this device.' });
+    return;
+  }
+  await relay();
+}
+
+async function spotOff(id) {
+  await deleteTurnSpot(id);
+  await relay();
+}
+
 function hideOldPlan() {
   S.on = false;
   if (state.LAYER && state.MAP.hasLayer(state.LAYER)) { state.MAP.removeLayer(state.LAYER); S.hidOld = true; }
@@ -239,6 +332,8 @@ function clearLines() {
 function endPreview({ keepBar = false } = {}) {
   clearLines();
   if (S.marks) { S.marks.remove(); S.marks = null; }
+  if (S.spotMarks) { S.spotMarks.remove(); S.spotMarks = null; }
+  S.pendingSpot = null;
   if (S.hidOld && state.LAYER) { state.LAYER.addTo(state.MAP); S.hidOld = false; }
   S.on = false;
   if (!keepBar) removeBar();
@@ -342,6 +437,23 @@ function drawAreas(loop, g, pts) {
     L.polyline(c, { color: home ? pair[1] : pair[0], weight: 3, opacity: 1, interactive: false, ...(home ? { dashArray: '12,6' } : {}) }).addTo(g);
     pts.push(...c);
   }
+  // WHAT EACH SWEEP'S FAR END OFFERS (plan-areas.js, 2026-11-30): across and back down the other bank in magenta dots,
+  // farther along the same line in cyan dots, the far end itself a ring. His to pick on the water; drawn so he sees them.
+  const offered = new Set();
+  for (const leg of loop.legs || []) {
+    const sw = leg.sweep;
+    if (!sw || !Array.isArray(sw.farEnd)) continue;
+    const k = `${sw.arm}|${sw.lineFt}`;
+    if (offered.has(k)) continue;
+    offered.add(k);
+    L.circleMarker(ll(sw.farEnd), { radius: 6, color: '#000', weight: 2, fillColor: '#ffffff', fillOpacity: 1, interactive: false }).addTo(g);
+    for (const [o, color] of [[sw.cross, '#ff4081'], [sw.farther, '#18ffff']]) {
+      const c = o && Array.isArray(o.coords) ? o.coords.map(ll) : [];
+      if (c.length < 2) continue;
+      L.polyline(c, { color: '#000', weight: 4, opacity: 0.35, interactive: false }).addTo(g);
+      L.polyline(c, { color, weight: 2.5, opacity: 0.95, dashArray: '2,7', interactive: false }).addTo(g);
+    }
+  }
 }
 
 /** Another way to spend the day in the areas: laid at once, nothing measured again. */
@@ -412,6 +524,13 @@ function showBar() {
           setTimeout(() => pickArea(i), 0);
         }
         else if (what === 'plan') document.querySelector('#bottomNav button[data-tab="plan"]')?.click();
+        else if (what === 'spot-yes' || what === 'spot-in' || what === 'spot-off' || what === 'spot-no') {
+          // not a click on the water: the bar is redrawn by what follows (see area-opt)
+          e.stopPropagation();
+          const id = a.dataset.id;
+          if (what === 'spot-no') { S.pendingSpot = null; a.closest('[data-lom-ask]')?.remove(); return; }
+          setTimeout(() => (what === 'spot-yes' ? spotYes(TURN_KIND) : what === 'spot-in' ? spotYes(LINES_IN_KIND) : spotOff(id)), 0);
+        }
         else if (what === 'close') { removeBar(); if (!S.building && !S.busy) endPreview(); }
       });
       return d;
@@ -561,11 +680,27 @@ function areasBar(loop, snap) {
   const clock = optionLines(day, op).map((l) => `<div style="margin-top:2px">${esc(l)}</div>`).join('');
   const run = (op.steps.find((s) => s.kind === 'run') || {});
   const yours = day.areas.some((a) => a.mine);
-  return `<div style="margin-top:6px;color:#ffb300"><b>Laid by the fishing reports</b>: the areas they name for your ${sp} `
-      + `within 3 weeks of this date, in any year from 2008${yours ? `, and in blue, where your own ${sp} came from in the same weeks` : ''}. `
-      + `The day is spent in an area, in different loops on the `
+  // A DAY OF SWEEPS (plan-areas.js, plan-held.js): held over the range, turned where he turns (turn-spots.js).
+  const sw = day.areas.find((a) => a.sweeps);
+  const held = sw && (sw.laps || []).map((l) => l.sweep).find((x) => x && x.held);
+  const spots = S.turnSpots.length;
+  const both = sw && new Set((sw.laps || []).map((l) => l.sweep && l.sweep.arm).filter(Boolean)).size > 1;
+  const how = sw
+    ? `The day is sweeps from where ${S.linesIn ? 'you put the lines in' : 'the lines go in'}, ${both ? 'one way then the other' : 'the same way each time (none could be laid the other way from there)'}`
+      + `${held ? `, in straight legs, out over ${held.outRangeFt[0]}–${held.outRangeFt[1]} ft and back beside it over `
+      + `${held.backRangeFt[0]}–${held.backRangeFt[1]} ft, never over water under ${held.floorFt} ft` : ''}. `
+      + `<b style="color:#e8eff4">Click the water where you turn</b> going one way, and the sweeps that way turn there from this landing, `
+      + `or where you put your lines in`
+      + `${spots || S.linesIn ? ` (${[spots ? plural(spots, 'turn spot') : '', S.linesIn ? 'where your lines go in' : ''].filter(Boolean).join(' and ')} set: click a flag to take it off)` : ''}.`
+    : `The day is spent in an area, in different loops on the `
       + `${day.lines.map((l) => `${l} ft`).join(', ')} line${day.lines.length > 1 ? 's' : ''} before any is gone round again, `
-      + 'not turned at it.</div>'
+      + 'not turned at it.';
+  const lead = day.reports && day.reports.fromRamp
+    ? `<div style="margin-top:6px;color:#ffb300"><b>Laid on the fishing reports' depth</b>: they give the water your ${sp} is over `
+      + 'within 3 weeks of this date but name no place for it, so the day is from the ramp. '
+    : `<div style="margin-top:6px;color:#ffb300"><b>Laid by the fishing reports</b>: the areas they name for your ${sp} `
+      + `within 3 weeks of this date, in any year from 2008${yours ? `, and in blue, where your own ${sp} came from in the same weeks` : ''}. `;
+  return lead + how + '</div>'
     + areas
     + `<div style="margin-top:8px;color:#9fb3c3">Pick a way to spend the day:</div>${opts}`
     + `<div style="margin-top:6px;color:#c9d6df">${clock}</div>`

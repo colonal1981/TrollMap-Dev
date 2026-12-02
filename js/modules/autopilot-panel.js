@@ -32,6 +32,12 @@
  *   - A DROPPED LINK KEEPS STEERING: "keep following". The pause button on the mount is the stop that
  *     always works; the panel just reconnects.
  *   - THE FIRST TEST ROUTE IS TAPPED ON THE MAP: "probably the easiest way to build a route for this test".
+ *   - A DAY IN THE AREAS IS SWEEPS (2026-11-30, plan-areas.js): every lap from where the lines go in, one way then the
+ *     other. Near a sweep's far end it asks: same side, across, or farther ("just have it offer it up and let me
+ *     decide"), with the hour's wind and how much open water it has to build chop in; no answer is same side. Passing
+ *     where the lines went in it asks: the other way, another pass the same way, or head in ("this allows me to come
+ *     back by the ramp for a decision"); no answer is the other way. In the Android app each comes with buttons on the
+ *     phone's notification, so it is answered with TrollMap off the screen (checkSweep()).
  *
  * The box's commands are its own one-letter set (the terminal app still works beside this): H hold, < > ten
  * degrees, + - a step of the rod by hand, S stop, C center, G follow, R rod in, Q clear the route, W<lat>,<lon>; a point, J make it a loop,
@@ -41,6 +47,7 @@ import { state } from '../core/state.js';
 import { createLink } from './autopilot-ble.js';
 import { newStatus, applyLine, bowTrue, offLineText, distText, motorText } from '../utils/autopilot-status.js';
 import { dayPieces, thin, routeCommands, leaveRing } from '../utils/autopilot-route.js';
+import { sweepDue, sweepTurnRoute, windNow, chopSaid, turnHereRoute } from '../utils/sweep-day.js';
 import { keepLine, countLines, saveLogFile } from '../utils/autopilot-log.js';
 import { splitBoxClock, createBoxClock, LATE_MS } from '../utils/box-clock.js';
 import { GAINS, DAMPINGS, CAPS, nextP, nextD, nextCap, pressesTo, nudgeText } from '../utils/box-settings.js';
@@ -68,6 +75,10 @@ const S = {
   // THE POPUPS (plan-popups.js): the plan's, a minute ahead off the box's GPS, and the box's own news. One card at a
   // time, each until Done; `queue` is the rest, `plan` the plan `list` was read from.
   pops: { plan: undefined, list: [], st: { fired: new Set() }, queue: [], showing: null, el: null },
+  // THE SWEEP BEING FISHED (checkSweep()): which piece, whether its far end and the pass by the start were asked, and
+  // what he picked for the pass ('again' or 'home'; nothing is the other way).
+  sweep: null,
+  cards: new Map(),          // the cards with choices, by id, so a button on the phone's notification can answer one
 };
 
 const $q = (sel) => (S.el ? S.el.querySelector(sel) : null);
@@ -135,7 +146,7 @@ function onLine(raw) {
     }
   }
   if (ev) onEvent(ev);
-  if (/^HDG /.test(String(line || '')) && S.status.fix && !late) { checkPops(); boatToApp(t); }
+  if (/^HDG /.test(String(line || '')) && S.status.fix && !late) { checkPops(); checkSweep(); boatToApp(t); }
   render();
 }
 
@@ -164,7 +175,14 @@ function onEvent(ev) {
                yesLabel: 'Yes, go', yes: () => startPiece(day.i + 1, staying ? { coords: leaveRing(cur, next) } : {}) });
     } else say('Lap done. Going round again.');
   } else if (ev.type === 'end') {
-    if (cur && cur.kind === 'loop' && next) {
+    const picked = cur && cur.sweep && S.sweep && S.sweep.i === day.i ? S.sweep.choice : null;
+    if (picked === 'again') {
+      say(`${cur.name} done. Another pass the same way, as you said.`);
+      startPiece(day.i);
+      popNow({ kind: 'note', title: 'Another pass the same way', sub: cur.name });
+    } else if (picked === 'home') {
+      headIn();
+    } else if (cur && cur.kind === 'loop' && next) {
       // A LAP FISHED ONE WAY CARRIES ON INTO THE NEXT. Ryan, 11/28, asked what the box should do at a lap's end now
       // its turns are wide: "Carry on into the next lap". The next one starts where this one ended, going the same
       // way, so there is no turn; holding the heading would run him off the end of the plan with a fish on.
@@ -282,11 +300,66 @@ async function startPiece(i, o = {}) {
   S.day.i = i;
   S.day.stay = null;
   S.ask = null;
+  S.sweep = S.day.pieces[i] && S.day.pieces[i].sweep ? { i, far: false, ramp: false, choice: null } : null;
   dropPopAsks();
   keepDay(window._planV2, S.day);
   const p = S.day.pieces[i];
   render();
   try { await sendRoute(o.coords || p.coords, { loop: p.kind === 'loop' && p.closed !== false, label: p.name }); } catch (e) { say(`${p.name} not sent: ${e.message}`, true); }
+  if (p.sweep) offerTurnHere(i, p);
+}
+
+// ── TURN HERE (12/1) ─────────────────────────────────────────────────────────────────────────────────────────────────
+/**
+ * On the way out of a sweep, Turn here: on the panel, and on the phone's notification in the Android app, so it can be
+ * pressed with TrollMap in a pocket. A card kept by id (answerCard()), never popped on the screen: the panel has the
+ * button. Asked of nothing; offered.
+ */
+function offerTurnHere(i, p) {
+  const id = `turn-${i}-${Date.now().toString(36)}`;
+  S.cards.set(id, { kind: 'offer', id, piece: i, what: 'turn' });
+  if (S.cards.size > 20) S.cards.delete(S.cards.keys().next().value);
+  const n = typeof window !== 'undefined' ? window.__tmNative : null;
+  if (n && typeof n.notify === 'function') {
+    n.notify(`turn-${i}`, `${p.name}: on the way out`, 'Turn here: over his width and back beside it, from where the boat is',
+             false, [{ id: `${id}|turn`, label: 'Turn here' }]);
+  }
+}
+
+/**
+ * TURN HERE: from where the boat is, on a little, round his turn's width, and in onto the sweep's own way back (sweep-day.js
+ * turnHereRoute()), the turn's water checked on the chart when the map has the lake's (plan-held.js corridorOf()). It goes
+ * in in place of the rest of the sweep; the pass by where the lines went in is asked as usual. The box is not changed:
+ * after a pause it still picks the route up by distance (his call, 12/1).
+ */
+async function turnHere() {
+  const d = S.day, p = d && d.pieces[d.i], sw = p && p.sweep, s = S.status;
+  if (!sw) { say('Turn here: the box is not on a sweep.', true); return; }
+  if (!Number.isFinite(s.lat) || !Number.isFinite(s.lon)) { say('Turn here: no GPS fix from the box yet.', true); return; }
+  const st = S.sweep && S.sweep.i === d.i ? S.sweep : (S.sweep = { i: d.i, far: false, ramp: false, choice: null });
+  if (st.far) { say(`${p.name}: already past its far end, on the way back.`); return; }
+  const boat = [s.lon, s.lat];
+  let r = turnHereRoute(p, boat);
+  if (!r) { say('Turn here: this sweep has no way back to join.', true); return; }
+  // THE CHART UNDER THE TURN, when the map has the lake's (supplemental-layers.js)
+  const floor = Number.isFinite(sw.floorFt) ? sw.floorFt : null;
+  if (floor != null) {
+    try {
+      const gj = (await import('./supplemental-layers.js')).getDepthAreaGeoJSON();
+      if (gj && Array.isArray(gj.features) && gj.features.length) {
+        const { corridorOf } = await import('./plan-held.js');
+        const C = corridorOf(gj.features, [r.coords.slice(0, 80)], { padM: 250 });
+        r = turnHereRoute(p, boat, { okAt: (pt) => C.shallowAt(pt) >= floor }) || r;
+      }
+    } catch (_) { /* no chart: the turn as laid, unchecked */ }
+  }
+  try {
+    await sendRoute(r.coords, { loop: false, label: `${p.name}, turned here` });
+    st.far = true;                 // the far end is behind it now: the pass by where the lines went in is asked next
+    say(`${p.name}: turned here, ${r.acrossM} m across, back beside it.`
+      + `${r.checked ? '' : ' No chart on the map here, so the turn\'s water was not checked: watch it.'}`);
+  } catch (e) { say(`Turn here not sent: ${e.message}`, true); }
+  render();
 }
 
 /**
@@ -485,15 +558,23 @@ function notifyOffScreen(card) {
   const n = typeof window !== 'undefined' ? window.__tmNative : null;
   if (!n || n.foreground || !card) return;
   const body = [card.sub, ...(Array.isArray(card.lines) ? card.lines : []), card.note].filter(Boolean).join(' · ');
-  n.notify(`pop-${card.kind || 'note'}`, card.title || 'TrollMap', body, card.kind === 'bad' || card.kind === 'ask' || !!card.yes);
+  // A CARD WITH CHOICES GOES OUT WITH THEM AS BUTTONS (2026-11-30): the far end and the pass, answered from the phone.
+  const choices = Array.isArray(card.choices) && card.id
+    ? card.choices.map((c) => ({ id: `${card.id}|${c.id}`, label: c.label })) : null;
+  n.notify(card.id ? `pop-${card.id}` : `pop-${card.kind || 'note'}`, card.title || 'TrollMap', body,
+           card.kind === 'bad' || card.kind === 'ask' || !!card.yes, choices);
 }
 
-const popAsking = () => [S.pops.showing, ...S.pops.queue].some((p) => p && p.yes);
-/** A question the boat has moved past (another piece went in) is no longer asked. */
+const popAsking = () => [S.pops.showing, ...S.pops.queue].some((p) => p && (p.yes || p.choices));
+/**
+ * A question the boat has moved past (another piece went in) is no longer asked. The pass by where the lines went in is
+ * kept (`keep`): it is still his to answer just after the next sweep goes in.
+ */
 function dropPopAsks() {
   const P = S.pops;
-  P.queue = P.queue.filter((p) => !p.yes);
-  if (P.showing && P.showing.yes) { P.showing = null; showNextPop(); }
+  const asks = (p) => p && (p.yes || (p.choices && !p.keep));
+  P.queue = P.queue.filter((p) => !asks(p));
+  if (asks(P.showing)) { P.showing = null; showNextPop(); }
 }
 
 function showNextPop() {
@@ -536,7 +617,9 @@ function popEl() {
     const b = e.target.closest('[data-pop]');
     if (!b) return;
     const p = S.pops.showing;
-    const f = b.getAttribute('data-pop') === 'yes' && p && p.yes;
+    const what = b.getAttribute('data-pop');
+    if (what.startsWith('c:') && p && p.id) { answerCard(p.id, what.slice(2)); return; }
+    const f = what === 'yes' && p && p.yes;
     S.pops.showing = null;
     showNextPop();
     if (f) f();
@@ -559,10 +642,131 @@ function drawPop() {
     + (p.note ? `<div class="ap-pop-n">${esc(p.note)}</div>` : '')
     + (p.next ? `<div class="ap-pop-x">${esc(p.next)}</div>` : '')
     + (more ? `<div class="ap-pop-x">${more} more after this</div>` : '')
-    + (p.yes
+    + (Array.isArray(p.choices) && p.choices.length
+      ? `<div class="ap-pop-b" style="flex-wrap:wrap">${p.choices.map((c, k) => `<button class="${k === 0 ? 'go' : ''}" data-pop="c:${esc(c.id)}">${esc(c.label)}</button>`).join('')}</div>`
+      : p.yes
       ? `<div class="ap-pop-b"><button class="go" data-pop="yes">${esc(p.yesLabel || 'Yes')}</button><button data-pop="done">Not yet</button></div>`
       : '<div class="ap-pop-b"><button class="go" data-pop="done">Done</button></div>');
   el.style.display = '';
+}
+
+// ── A SWEEP'S FAR END, AND THE PASS BY WHERE THE LINES WENT IN (2026-11-30) ──────────────────────────────────────
+
+function checkSweep() {
+  const d = S.day;
+  const p = d && d.pieces[d.i];
+  const sw = p && p.sweep;
+  const s = S.status;
+  if (!sw || !Array.isArray(sw.farEnd) || !Number.isFinite(s.lat) || !Number.isFinite(s.lon)) return;
+  if (!S.sweep || S.sweep.i !== d.i) S.sweep = { i: d.i, far: false, ramp: false, choice: null };
+  const st = S.sweep;
+  const due = sweepDue(st, sw, [s.lon, s.lat]);
+  if (due === 'far') { st.far = true; askFarEnd(d.i, p, sw); }
+  else if (due === 'pass') { st.ramp = true; askPass(d.i, p); }
+}
+
+/** A card with choices, kept by id so the phone's notification can answer it too. The first choice is the default. */
+function askChoices(card) {
+  S.cards.set(card.id, card);
+  if (S.cards.size > 20) S.cards.delete(S.cards.keys().next().value);
+  popNow(card);
+}
+
+function askFarEnd(i, p, sw) {
+  const back = Math.max(0, p.lengthM - (sw.outM || 0));
+  const lines = [`Same side: back beside it to where the lines went in, ${distText(back)}`];
+  const choices = [{ id: 'same', label: 'Same side' }];
+  if (sw.cross && Array.isArray(sw.cross.coords) && sw.cross.coords.length > 1) {
+    lines.push(`Across: ${distText(sw.cross.acrossM)} over, back down the other bank and over again, ${distText(sw.cross.lengthM)} in all`);
+    choices.push({ id: 'cross', label: 'Across' });
+  }
+  if (sw.farther && Array.isArray(sw.farther.coords) && sw.farther.coords.length > 1) {
+    lines.push(`Farther: ${distText(Math.max(0, (sw.farther.outM || 0) - (sw.outM || 0)))} more of this line before it turns`);
+    choices.push({ id: 'farther', label: 'Farther' });
+  }
+  askChoices({ kind: 'ask', id: `far-${i}-${Date.now().toString(36)}`, title: `Far end of ${p.name}`,
+               sub: choices.length > 1 ? 'Same side unless you say' : 'It turns back on this side', lines,
+               note: chopSaid(sw, windNow(window._planV2)), choices, piece: i, what: 'far' });
+}
+
+function askPass(i, p) {
+  const day = S.day;
+  const next = day.pieces[i + 1];
+  const home = homeIndex();
+  const lines = [next ? `The other way: ${next.name}, ${distText(next.lengthM)}` : 'Nothing after this one in the plan'];
+  const choices = [{ id: 'other', label: next ? 'The other way' : 'Carry on' }, { id: 'again', label: 'Another pass' }, { id: 'home', label: 'Head in' }];
+  lines.push(`Another pass: ${p.name} again, the same way`);
+  lines.push(home >= 0 ? `Head in: ${day.pieces[home].name}, ${distText(day.pieces[home].lengthM)}` : 'Head in: steering off, take it in yourself');
+  askChoices({ kind: 'ask', id: `pass-${i}-${Date.now().toString(36)}`, title: 'Passing where the lines went in',
+               sub: next ? `${next.name} unless you say` : 'Carries on unless you say', lines, choices, piece: i, what: 'pass', keep: true });
+}
+
+/** The day's way home, if it has one: its last run. */
+function homeIndex() {
+  const ps = (S.day && S.day.pieces) || [];
+  for (let k = ps.length - 1; k >= 0; k--) if (ps[k].kind === 'run' && ps[k].name === 'The way home') return k;
+  return -1;
+}
+
+async function headIn() {
+  const k = homeIndex();
+  dropPopAsks();
+  if (k >= 0) {
+    say('Heading in, as you said.');
+    popNow({ kind: 'note', title: 'Heading in', sub: S.day.pieces[k].name });
+    await startPiece(k);
+    return;
+  }
+  try { await send('S'); } catch { /* the box says if not */ }
+  say('Steering off: take it in.');
+  popNow({ kind: 'note', title: 'Heading in', sub: 'Steering off: take it in yourself' });
+}
+
+/** His answer to a card with choices, from the card on the screen or a button on the phone's notification. */
+async function answerCard(id, choice) {
+  const card = S.cards.get(id);
+  S.cards.delete(id);
+  const P = S.pops;
+  if (P.showing && P.showing.id === id) { P.showing = null; showNextPop(); }
+  P.queue = P.queue.filter((x) => x.id !== id);
+  drawPop();
+  if (!card || !S.day) return;
+  const i = card.piece;
+  const p = S.day.pieces[i];
+  if (!p) return;
+  if (card.what === 'turn') {
+    if (S.day.i === i) await turnHere();
+    return;
+  }
+  if (card.what === 'far') {
+    if (S.day.i !== i || choice === 'same') { if (choice === 'same') say(`${p.name}: same side.`); return; }
+    const o = choice === 'cross' ? p.sweep.cross : choice === 'farther' ? p.sweep.farther : null;
+    if (!o) return;
+    const coords = sweepTurnRoute(p, choice, [S.status.lon, S.status.lat]);
+    try {
+      await sendRoute(coords, { loop: false, label: `${p.name}, ${choice === 'cross' ? 'across and back' : 'farther'}` });
+      say(choice === 'cross' ? `${p.name}: across, back down the other bank, and over again.` : `${p.name}: farther along the line.`);
+    } catch (e) { say(`${p.name}, ${choice}: not sent: ${e.message}`, true); }
+  } else if (card.what === 'pass') {
+    const st = S.sweep;
+    if (choice === 'other') { say(`${p.name}: the other way next.`); return; }
+    if (S.day.i === i && st && st.i === i) {
+      // Before the pass: the end of this sweep does it (onEvent, 'end').
+      st.choice = choice;
+      say(choice === 'again' ? `${p.name}: another pass the same way when it gets back.` : 'Heading in when it gets back.');
+      return;
+    }
+    // After it: the next sweep is already in; do it now.
+    if (choice === 'again') { say(`${p.name} again, the same way.`); await startPiece(i); } else await headIn();
+  }
+}
+if (typeof document !== 'undefined' && document.addEventListener) {
+  // A button on the phone's notification (native-shim.js, the Android app): "far-3-xyz|cross".
+  document.addEventListener('trollmap-note-action', (e) => {
+    const a = String((e && e.detail && e.detail.action) || '');
+    const k = a.lastIndexOf('|');
+    if (k > 0) answerCard(a.slice(0, k), a.slice(k + 1));
+  });
 }
 
 // ── THE PANEL ────────────────────────────────────────────────────────────────────────────────────
@@ -708,6 +912,7 @@ async function onPanelClick(e) {
   else if (what === 'send-tap') sendTapped();
   else if (what === 'plan') { saveGpxForUnit(); startDay(); }
   else if (what === 'stay') stayOnPiece();
+  else if (what === 'turn-here') turnHere();
   else if (what === 'yes') { const f = S.ask && S.ask.yes; S.ask = null; render(); if (f) f(); }
   else if (what === 'no') { S.ask = null; render(); }
   else if (what === 'log') { const n = await saveLogFile(); say(n ? `Saved ${n} lines from the day.` : 'Nothing kept yet.'); }
@@ -786,6 +991,9 @@ function draw() {
   const day = S.day;
   const dayHtml = day ? `<div class="ap-day">${day.pieces.map((p, i) => `<button data-ap-piece="${i}" class="${i === day.i ? 'ap-cur' : ''}" ${on && !S.sending ? '' : 'disabled'}>`
       + `${i === day.i ? '▶ ' : ''}${esc(p.name)} <span class="ap-muted">${distText(p.lengthM)}</span></button>`).join('')}</div>`
+      // TURN HERE, on a sweep's way out (12/1): over his width and back beside it, from where the boat is.
+      + (day.pieces[day.i] && day.pieces[day.i].sweep && !(S.sweep && S.sweep.i === day.i && S.sweep.far)
+        ? `<div class="ap-row"><button data-ap="turn-here" ${on && !S.sending ? '' : 'disabled'}>Turn here, back beside it</button></div>` : '')
       // STAY ON THIS LAP, while the box is on a lap fished one way: it goes round this one instead of on into the next.
       + (day.pieces[day.i] && day.pieces[day.i].again
         ? (day.stay === day.i

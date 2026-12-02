@@ -44,6 +44,7 @@ import { TROLL_MPH, TRANSIT_MPH } from './plan-water.js';
 import { HAND_STEER_BAND_FT } from './plan-tracks.js';
 import { LURE_KNOWLEDGE, ratedDepthOf } from '../data/lure-knowledge.js';
 import { wideTurnsOnLegs, wideRing, sharedPoint, ringStartingAt, shallowestAlong } from './plan-turns.js';
+import { corridorOf, distanceFrom, heldLine, heldLineEased, heldEaseSteps, farTurns, turnSooner, rangeAlong, HELD_STEP_M } from './plan-held.js';
 
 /**
  * An area is the water within this of the place a report names: 1.5 miles. It was 3/4 mile, and in front of Pinopolis
@@ -76,6 +77,37 @@ export const RUN_RODS = 2;
 export const MIN_RUN_TROLLED_M = 800;
 /** The farthest a lap goes round its line before it turns: about an hour's lap at 2 mph, out one side and back. */
 export const LAP_OUT_M = 1700;
+/**
+ * THE DAY IS SWEEPS FROM WHERE THE LINES GO IN (2026-11-30). Ryan, shown Monday on Wateree laid as sweeps from
+ * Clearwater Cove: "if it wasn't windy today either i would have ran back down to the dam again or i would have just
+ * continued north further than i turned around this time... it is also why i kind of split at the ramp... this allows
+ * me to come back by the ramp for a decision... do i just do another pass south because it was productive or continue
+ * north... or is the weather and the fish crappy and i just want to head to the ramp". Asked what wind is too windy to
+ * cross: "its more the chop than the wind exactly... just have it offer it up and let me decide instead of trying to
+ * come up with an automatic arbitrary number". And: "make sure this replaces what is currently used for routes in the
+ * app". So a lap is a sweep, every one from where the lines go in: out along the line one way this far, round its far
+ * end and back beside it; the next one the other way. At each far end the plan carries what he may pick instead
+ * (sweepCandidates(), crossOf()): farther along the same line, by SWEEP_FARTHER_M, or across the channel and back down
+ * the other bank. Nothing here picks for him; the steering panel asks (autopilot-panel.js). Mine: 2.5 km out (Monday's
+ * first leg was 2.7), 1.5 km farther.
+ */
+export const SWEEP_OUT_M = 2500;
+/** "Go farther" at a far end: this much more of the same line before it turns. */
+export const SWEEP_FARTHER_M = 1500;
+/** The line is followed this far round from where the lines go in (further where one of his turn spots is). */
+const SWEEP_R_M = SWEEP_OUT_M + SWEEP_FARTHER_M + 500;
+/**
+ * HIS TURN SPOTS (turn-spots.js, 2026-12-01). Ryan: "Turn by default....really depends on the lake... But for wateree I
+ * stop at that southern spot and turn around because I have never really caught anything closer down to the dam and the
+ * water stays much deeper there", the mouth of the Lakeside Marina cove, and up the lake "i turn around by this big
+ * island most of the time". A sweep that goes his spot's way turns at the water on its line nearest the spot, if that
+ * water is within this of it; else it turns SWEEP_OUT_M out as before. Mine: the held line may lie this far either side
+ * of its line's path plus half as much again (plan-held.js, HELD_ACROSS_M 300).
+ */
+export const TURN_SPOT_REACH_M = 450;
+/** A crossing at a far end is at least this, and no more than this, straight over to the other bank's line. */
+export const CROSS_MIN_M = 300;
+export const CROSS_MAX_M = 2000;
 /** A landing this close to where he launches is his ramp (his own spot by Clearwater Cove is 220 m from it). */
 export const RAMP_SAME_M = 300;
 /** At most this many two-area options, nearest together first: the bar is a list he reads on a phone. Mine. */
@@ -362,9 +394,26 @@ export function layAreas(o) {
   const lineA = Math.round((lo + hi) / 2);
   // The lines a loop may ride: the middle of the reports' water, then a steering band deeper and shallower inside it.
   const lineSet = [lineA, lineA + steer, lineA - steer].filter((ln, i) => i === 0 || (ln >= lo - 1 && ln <= hi + 1 && ln > 0));
+  // A SWEEP HOLDS THE RANGE, NOT A LINE (plan-held.js; Ryan, 12/1: "it wanted to hug too closely to one depth... a depth
+  // range is more realistic"): its legs are kept over the reports' water, lo to hi, the way out over the shallower part
+  // (lo to the middle line) and the way back over the deeper part (the middle line to hi), side by side and never
+  // crossing (his call, 12/1, after his first plan from it ran both ways on one line: "they also cross each other and
+  // then going south they run basically the exact same depth north and south"). Never over water shallower than lo
+  // itself: his call the same evening, after the first floor (lo less his steering band, 15 ft on 20-33 ft water) put the
+  // island sweep over a 15 ft hump four times with his lures running 12-20 ft. The middle line is only the path the legs
+  // are laid along, so the sweeps no longer step from one line to the next.
+  const heldRange = [lo, hi], heldFloor = lo;
+  const outRange = [lo, lineA], backRange = [lineA, hi];
+  // WHERE HIS LINES GO IN from this landing (turn-spots.js, linesInFor()): set by him on the map, 12/1 ("it doesn't
+  // actually need to go into clear water cove... passing in front of this area 34.37579 -80.73744 would be fine and would
+  // avoid the shallow areas"). An area whose circle holds it has its sweeps go out from it and pass by it.
+  const linesIn = Array.isArray(o.linesIn) && o.linesIn.length === 2 && o.linesIn.every(fin) ? o.linesIn.map(Number) : null;
+  const turnSpots = (o.turnSpots || []).filter((t) => t && Array.isArray(t.at) && t.at.every(fin));
+  const spotReach = turnSpots.length ? Math.max(...turnSpots.map((t) => metresBetween(ramp, t.at))) + SWEEP_FARTHER_M + 1000 : 0;
+  const sweepR = Math.max(SWEEP_R_M, spotReach);
 
   // ── ONE GRID FOR THE RAMP AND EVERY AREA ─────────────────────────────────────────────────────
-  const pad = R + 1500;
+  const pad = Math.max(R, sweepR) + 1500;
   const xs = [ramp[0], ...places.map((p) => p.at[0])], ys = [ramp[1], ...places.map((p) => p.at[1])];
   const midLat = (Math.min(...ys) + Math.max(...ys)) / 2;
   const bbox = [Math.min(...xs) - pad / mPerDegLon(midLat), Math.min(...ys) - pad / M_PER_DEG_LAT,
@@ -566,6 +615,411 @@ export function layAreas(o) {
     }
     return out;
   };
+  // ── THE SWEEPS: EVERY LAP FROM WHERE THE LINES GO IN, ONE WAY THEN THE OTHER (SWEEP_OUT_M) ──────────────────────
+  /** A line's water round `centre`, as lineCostIn() but sweepR round where the lines go in, not the area's circle. */
+  const sweepCost = (lineFt, centre) => {
+    const c = new Float64Array(n()).fill(Infinity);
+    const ci = G.cellOf(centre);
+    if (ci < 0) return c;
+    const r = Math.ceil(sweepR / cellM), pi = ci % G.w, pj = (ci - pi) / G.w;
+    for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+      const i = pi + di, j = pj + dj;
+      if (i < 0 || j < 0 || i >= G.w || j >= G.h || Math.hypot(di, dj) * cellM > sweepR) continue;
+      const k = j * G.w + i, d = G.d[k];
+      if (Number.isFinite(d) && d >= lineFt - steer) c[k] = 1 + ((d - lineFt) / steer) ** 2;
+    }
+    return c;
+  };
+  const angDiff = (a, b) => { const d = Math.abs(a - b) % (2 * Math.PI); return d > Math.PI ? 2 * Math.PI - d : d; };
+  const ijOf = (k) => [k % G.w, Math.floor(k / G.w)];
+  /**
+   * The sweeps from `E`, in the order they are fished: on each line, one way (A) then the other (B), the middle line
+   * first. Each runs SWEEP_OUT_M along its line from the line's water nearest `E`; `farther` is the same way
+   * SWEEP_FARTHER_M on, where the line goes that far. A is the way the first one found goes; B any way more than a right
+   * angle from it.
+   */
+  const sweepCandidates = (E, exact = false) => {
+    const out = [];
+    const [ei, ej] = ijOf(E);
+    let ref = null;
+    // One line: the sweeps hold the range (heldRange), and the middle line is only the way their legs are laid along.
+    for (const L of [lineA]) {
+      const cost = sweepCost(L, G.lonLat(E));
+      // his own lines-in spot is where they start, where its water can be swept at all; else the nearest water on the line
+      let s0 = exact && cost[E] < Infinity ? E : -1, b0 = s0 >= 0 ? 0 : Infinity;
+      const r = Math.ceil(800 / cellM);
+      if (s0 < 0) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+        const i = ei + di, j = ej + dj;
+        if (i < 0 || j < 0 || i >= G.w || j >= G.h) continue;
+        const k = j * G.w + i;
+        if (cost[k] < Infinity && Math.abs(G.d[k] - L) <= steer && Math.hypot(di, dj) < b0) { b0 = Math.hypot(di, dj); s0 = k; }
+      }
+      if (s0 < 0) continue;
+      const t = shortestFrom(G, cost, s0);
+      const maxM = Math.max(SWEEP_OUT_M, ...turnSpots.map((sp) => metresBetween(G.lonLat(s0), sp.at) * 1.6)) + SWEEP_FARTHER_M;
+      const within = [];
+      for (let k = 0; k < n(); k++) if (t.len[k] <= maxM) within.push(k);
+      within.sort((a, b) => t.len[a] - t.len[b]);
+      // Which way a far cell lies from the start, as the crow flies: from a ramp in a cove both ways leave the cove
+      // together, so the way a path first leaves the start would call them one way.
+      const [si, sj] = ijOf(s0);
+      const bearing = (k) => { const [ai, aj] = ijOf(k); return Math.atan2(aj - sj, ai - si); };
+      const reach = within.filter((k) => Math.abs(G.d[k] - L) <= steer);
+      const farthest = (ok, cap) => {
+        let T = -1, bl = 0;
+        for (const k of reach) if (t.len[k] <= cap && t.len[k] > bl && ok(k)) { bl = t.len[k]; T = k; }
+        return T < 0 ? null : { T, alongM: bl };
+      };
+      // A way out that leaves its line for long is a run across deep water, not a sweep along the line. Not asked of the
+      // way to one of his turn spots: he goes there, and the held line is laid over the range whatever the line does
+      // (12/01: toward the Lakeside cove on 20-33 ft water the line was 74% on, and the sweep he set was dropped).
+      const onLine = (path) => path && path.filter((k) => Math.abs(G.d[k] - L) <= steer).length >= 0.75 * path.length;
+      // HIS TURN SPOTS FIRST: each one his sweeps reach sets where the sweep that goes its way turns (TURN_SPOT_REACH_M).
+      const arms = [];
+      for (const sp of turnSpots) {
+        let T = -1, bd = Infinity;
+        for (const k of reach) {
+          const d = metresBetween(G.lonLat(k), sp.at);
+          if (d < bd) { bd = d; T = k; }
+        }
+        if (T < 0 || bd > TURN_SPOT_REACH_M || t.len[T] < LAP_MIN_OUT_M) continue;
+        if (arms.some((x) => angDiff(bearing(x.T), bearing(T)) <= Math.PI / 2)) continue;
+        arms.push({ T, alongM: t.len[T], spot: sp });
+      }
+      const a = arms[0] || farthest(() => true, SWEEP_OUT_M);
+      if (!a || a.alongM < LAP_MIN_OUT_M) continue;
+      const ba = bearing(a.T);
+      const b = arms.find((x) => angDiff(bearing(x.T), ba) > Math.PI / 2)
+        || farthest((k) => angDiff(bearing(k), ba) > Math.PI / 2, SWEEP_OUT_M);
+      for (const arm of [a, b]) {
+        if (!arm || arm.alongM < LAP_MIN_OUT_M) continue;
+        const path = pathTo(t.prev, s0, arm.T);
+        if (!path || (!arm.spot && !onLine(path))) continue;
+        const brg = bearing(arm.T);
+        if (ref == null) ref = brg;
+        const side = angDiff(brg, ref) <= Math.PI / 2 ? 'A' : 'B';
+        if (out.some((x) => x.lineFt === L && x.arm === side)) continue;
+        const far = farthest((k) => angDiff(bearing(k), brg) < Math.PI / 4, arm.alongM + SWEEP_FARTHER_M);
+        const fpath = far && far.alongM >= arm.alongM + 500 ? pathTo(t.prev, s0, far.T) : null;
+        const farther = fpath && onLine(fpath) ? { ...far, path: fpath } : null;
+        out.push({ lineFt: L, S: s0, T: arm.T, alongM: arm.alongM, path, arm: side, cost, farther, spot: arm.spot || null });
+      }
+    }
+    const order = [];
+    for (const L of lineSet) for (const side of ['A', 'B']) {
+      const c = out.find((x) => x.lineFt === L && x.arm === side);
+      if (c) order.push(c);
+    }
+    return order;
+  };
+  /**
+   * ACROSS AT A FAR END: straight over the channel to the other bank's water on the same line, the nearest there is no
+   * nearer by its own line than three times the straight way (so it is the other bank, not round the corner), back down
+   * that bank on its line, clear of this one's sweep, to opposite where the lines went in, and straight back over. The
+   * crossings are over charted water only. {coords, lengthM, minutes, acrossM, backAcrossM}, or null where the line has
+   * no other bank in reach. His to choose, by the chop: nothing here judges the wind.
+   */
+  const bankCostMemo = new Map();
+  const bankCost = (c) => {
+    if (!bankCostMemo.has(c.cost)) {
+      const b = Float64Array.from(c.cost);
+      for (let k = 0; k < b.length; k++) if (!(Math.abs(G.d[k] - c.lineFt) <= steer)) b[k] = Infinity;
+      bankCostMemo.set(c.cost, b);
+    }
+    return bankCostMemo.get(c.cost);
+  };
+  const crossOf = (c, T) => {
+    const L = c.lineFt, cost = bankCost(c);
+    const tp = G.lonLat(T), sp = G.lonLat(c.S);
+    const [ti, tj] = ijOf(T);
+    const tT = shortestFrom(G, cost, T);
+    const r = Math.ceil(CROSS_MAX_M / cellM);
+    const overWater = (a, b) => { const pr = profile(G, [a, b], cellM / 2); return pr.depths.length > 0 && pr.depths.every((d) => Number.isFinite(d) && d > 0) ? pr : null; };
+    // The other bank's water on this line, nearest first: no nearer by its own line than three times the straight way,
+    // and the straight way over it charted water deeper than the line somewhere (the channel).
+    const over = [];
+    for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+      const dM = Math.hypot(di, dj) * cellM;
+      if (dM < CROSS_MIN_M || dM > CROSS_MAX_M) continue;
+      const i = ti + di, j = tj + dj;
+      if (i < 0 || j < 0 || i >= G.w || j >= G.h) continue;
+      const k = j * G.w + i;
+      if (!(Math.abs(G.d[k] - L) <= steer / 2) || tT.len[k] < 3 * dM) continue;
+      over.push({ k, dM });
+    }
+    over.sort((x, y) => x.dM - y.dM);
+    // Clear of this bank's sweep, so the way back keeps to the other bank.
+    const blocked = new Uint8Array(n());
+    const rad = Math.ceil(150 / cellM);
+    for (const k of c.path) {
+      const [i, j] = ijOf(k);
+      for (let dj = -rad; dj <= rad; dj++) for (let di = -rad; di <= rad; di++) {
+        const i2 = i + di, j2 = j + dj;
+        if (i2 >= 0 && j2 >= 0 && i2 < G.w && j2 < G.h) blocked[j2 * G.w + i2] = 1;
+      }
+    }
+    // Back down that bank toward where the sweep left the cove (a quarter of the way out), for a good part of the
+    // sweep's length, then over again to where the lines went in.
+    const ref = G.lonLat(c.path[Math.min(c.path.length - 1, Math.round(c.path.length / 4))]);
+    const armM = c.alongM;
+    const tried = [];
+    for (const { k: X1, dM } of over) {
+      if (tried.length >= 10) break;
+      const at = G.lonLat(X1);
+      if (tried.some((q) => metresBetween(q, at) < 300)) continue;
+      tried.push(at);
+      if (!overWater(tp, at)) continue;
+      const pr = profile(G, [tp, at], cellM / 2);
+      if (!(Math.max(...pr.depths) >= L + steer)) continue;
+      const wasBlocked = blocked[X1];
+      blocked[X1] = 0;
+      const tX = shortestFrom(G, cost, X1, { blocked });
+      blocked[X1] = wasBlocked;
+      let X2 = -1, bd = Infinity;
+      for (let k = 0; k < n(); k++) {
+        if (!(tX.len[k] >= 0.4 * armM && tX.len[k] <= 1.3 * armM) || !(Math.abs(G.d[k] - L) <= steer / 2)) continue;
+        const d = metresBetween(G.lonLat(k), ref);
+        if (d < bd) { bd = d; X2 = k; }
+      }
+      if (X2 < 0 || !(bd < metresBetween(at, ref) - 500)) continue;
+      const along = straighten(G, cost, pathTo(tX.prev, X1, X2), blocked).map(G.lonLat);
+      const across = wayOn(flat(), tp, along[0]), back = wayOn(flat(), along[along.length - 1], sp);
+      const coords = [...across.coords, ...along.slice(1, -1), ...back.coords];
+      const lengthM = Math.round(lineM(coords));
+      return { coords, lengthM, minutes: Math.round(minutesFor(lengthM, TROLL_MPH)), acrossM: Math.round(dM),
+               backAcrossM: Math.round(back.m), overMid: [(tp[0] + at[0]) / 2, (tp[1] + at[1]) / 2] };
+    }
+    return null;
+  };
+  /**
+   * THE OPEN WATER A WIND HAS TO BUILD CHOP IN, from `pt` toward each of the eight compass points (N, NE, ... NW): metres
+   * over charted water before the shore. On the water the panel reads the one the hour's wind comes from. Ryan: "its more
+   * the chop than the wind exactly... just have it offer it up and let me decide". Capped at 8 km.
+   */
+  const fetch8 = (pt) => {
+    if (!Array.isArray(pt)) return null;
+    return [0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
+      const b = (deg * Math.PI) / 180;
+      let m = 0;
+      for (; m < 8000; m += 50) {
+        const q = [pt[0] + (Math.sin(b) * (m + 50)) / mPerDegLon(pt[1]), pt[1] + (Math.cos(b) * (m + 50)) / M_PER_DEG_LAT];
+        const d = G.at(q);
+        if (!(Number.isFinite(d) && d > 0)) break;
+      }
+      return m;
+    });
+  };
+  /** A lap's line, leg into leg. */
+  const lapLine = (lap) => lap.legs.flatMap((l, k) => (k ? l.coords.slice(1) : l.coords));
+  /**
+   * ONE SWEEP AS A HELD LINE (plan-held.js): out from where the lines go in to `T` in straight legs over the range, and
+   * back beside it on the same side, both read on the chart at 5 m. `path` is the planner's own way along its line from
+   * S to T, the frame the legs are laid on. Timed as fished, its far end turned wide (wideTurns()). null where no held
+   * line fits; the sweep is then laid round its line as before (loopOf()).
+   */
+  // THE FRAME A HELD LINE IS LAID ON: the shortest way by water no shallower than the floor, not the middle line's own
+  // path (12/1: from his lines-in spot that path went round the point into the Clearwater cove mouth before turning down
+  // the lake, and the way out went with it). The contour's path only where there is no such way.
+  let floorCost = null;
+  const spineOf = (path) => {
+    const S0 = path[0], T0 = path[path.length - 1];
+    if (!floorCost) {
+      floorCost = new Float64Array(n()).fill(Infinity);
+      for (let k = 0; k < n(); k++) {
+        const d = G.d[k];
+        if (d >= heldFloor) floorCost[k] = 1 + (d > hi ? ((d - hi) / steer) ** 2 : 0);
+      }
+    }
+    if (!(floorCost[T0] < Infinity)) return path;
+    const sp = shortestFrom(G, floorCost, S0, { dst: T0 });
+    const p2 = sp.prev[T0] >= 0 ? pathTo(sp.prev, S0, T0) : null;
+    return p2 && p2.length >= 2 ? p2 : path;
+  };
+  const corridorFor = (lines) => {
+    try {
+      return corridorOf(o.daFeatures, lines, { offsetFt: o.offsetFt, keepOut: o.koFeatures, shore: coveCrossesShore ? [] : o.shoreFeatures });
+    } catch (_) { return null; }
+  };
+  const heldLap = (c, T, path, pre = {}) => {
+    if (!Array.isArray(path) || path.length < 2) return null;
+    const spine = spineOf(path).map(G.lonLat);
+    const C = corridorFor(pre.out ? [spine, pre.out.coords] : [spine]);
+    if (!C) return null;
+    const ho = { rangeFt: outRange, floorFt: heldFloor, depthAt: C.depthAt, shallowAt: C.shallowAt };
+    let out = pre.out || heldLineEased(spine, ho);
+    if (!out) return null;
+    // the way back starts across his turn's width from the far end (farTurns()), and runs back beside the way out over the
+    // deeper part of the range, never touching it but where it comes in, and no nearer it than his tightest turn is wide
+    // (HELD_APART_M) away from there. Of his turns, his usual width first and then wider (12/2: "153m is really wide"),
+    // the side whose way back holds that part best; only where none can be laid with his nudges, the nudges eased (another
+    // width before a bigger nudge: 12/01, toward the Lakeside cove the widest turn's way back needed 60 degree nudges and
+    // chased the depth, which he said not to do)
+    const rev0 = spine.slice().reverse();
+    rev0[rev0.length - 1] = out.coords[0];
+    const backOpts = (line) => ({ ...ho, rangeFt: backRange, beside: distanceFrom(C, line.coords), noCross: line.coords,
+                                  meetAt: line.coords[0] });
+    // the way back's frame from where the way out ends: the spine back from its point nearest there
+    const revFrom = (F) => {
+      let k0 = 0, dmin = Infinity;
+      for (let k = 0; k < rev0.length; k++) { const d = metresBetween(rev0[k], F); if (d < dmin) { dmin = d; k0 = k; } }
+      return [F, ...rev0.slice(k0 + 1)];
+    };
+    // where the day goes on through where the lines went in into the other sweep, its way back comes in heading on into
+    // that sweep's way out (pre.endBrg), as his nudges allow; where it cannot, it comes in as it can
+    const backFrom = (line, turns, quick = false) => {
+      const q = line.coords, F = q[q.length - 1], bo = backOpts(line), rev = revFrom(F);
+      for (const endBrg of pre.endBrg != null && !quick ? [pre.endBrg, null] : [null]) {
+        for (const [deg, minLegM] of quick ? heldEaseSteps(ho).slice(0, 1) : heldEaseSteps(ho)) {
+          // a quick try (a sooner turn) lays the way back from his usual and his widest turn only: each is a search
+          const widths = [...new Set(turns.map((t) => t.acrossM))];
+          for (const wd of quick ? [...new Set([widths[0], widths[widths.length - 1]])] : widths) {
+            let best = null;
+            for (const t of turns.filter((x) => x.acrossM === wd)) {
+              // the way back goes on from the half circle's end on its heading, a nudge at most
+              const a0 = t.arc.length > 1 ? t.arc[t.arc.length - 2] : F, a1 = t.arc[t.arc.length - 1];
+              const startBrg = Math.atan2((a1[0] - a0[0]) * mPerDegLon(a0[1]), (a1[1] - a0[1]) * M_PER_DEG_LAT);
+              const r = heldLine([t.at, ...rev.slice(1)], { ...bo, startBrg, endBrg, maxTurnDeg: deg, minLegM });
+              if (r && (!best || r.inRange > best.r.inRange)) best = { r, t };
+            }
+            if (best) return { back: { ...best.r, maxTurnDeg: deg }, ft: best.t };
+          }
+        }
+      }
+      return null;
+    };
+    const farBrg = (line) => { const q = line.coords, F0 = q[q.length - 1], P0 = q[q.length - 2];
+      return Math.atan2((F0[0] - P0[0]) * mPerDegLon(F0[1]), (F0[1] - P0[1]) * M_PER_DEG_LAT); };
+    const turnO = { ...ho, rangeFt: backRange };
+    const turnsAtF = farTurns(out.coords[out.coords.length - 1], farBrg(out), turnO);
+    let got = backFrom(out, turnsAtF), shortM = 0;
+    // NONE OF HIS TURNS HOLDS AT THE FAR END ITSELF (12/2, his southern spot on Wateree, on the edge of the bank: the turn
+    // there was a 180 with the way back on top of the way out): the turn made sooner, as little sooner as one of his can be
+    // made with a way back from it, every 25 m and at the first two places one holds (mine: each try lays the way back
+    // from every turn), with his own nudges, no more than his own turn's width back (turnSooner()). Only there: where his
+    // turns hold and no way back can be laid from them, trying sooner as well made laying the day slow ("i noticed the
+    // slowdown after you fixed where it just turned around") and found none.
+    if (!got && !turnsAtF.length) {
+      const soon = turnSooner(out, turnO, ho, { stepM: 25, tries: 2, accept: (line, turns) => backFrom(line, turns, true) });
+      if (soon) { out = { ...soon.line, maxTurnDeg: out.maxTurnDeg }; got = soon.took; shortM = soon.shortM; }
+    }
+    const F = out.coords[out.coords.length - 1];
+    const ft = got ? got.ft : null;
+    // none anywhere there: back from the far end itself, and the turn is wideTurns()'s
+    const back = got ? got.back : heldLineEased(revFrom(F), backOpts(out));
+    if (!back) return null;
+    const held = (h, half) => ({ coords: h.coords, lengthM: h.lengthM, half, edgeFt: heldFloor, lineFt: c.lineFt,
+                                 held: { headings: h.headings, legsM: h.legsM, inRange: Math.round(h.inRange * 100) / 100,
+                                         shallowestFt: h.shallowestFt, maxTurnDeg: h.maxTurnDeg } });
+    // the far end's half circle rides on the way back, ahead of its held line
+    const arcM = ft ? ft.arc.reduce((a, q, k) => a + metresBetween(k ? ft.arc[k - 1] : F, q), 0) : 0;
+    const backLeg = held(back, 'back');
+    if (ft) {
+      backLeg.coords = [...ft.arc.slice(0, -1), ...back.coords]; backLeg.lengthM = Math.round(back.lengthM + arcM);
+      backLeg.turnAcrossM = ft.acrossM; backLeg.turnArcM = Math.round(arcM);
+    }
+    const outLeg = held(out, 'out');
+    if (shortM) outLeg.turnedShortM = shortM;
+    const legs = [outLeg, backLeg];
+    const m = out.lengthM + backLeg.lengthM;
+    const wideM = Math.round(wideTurns(legs).legs.reduce((a, l) => a + l.lengthM, 0));
+    return { lineFt: c.lineFt, legs, m: wideM, laidM: m, start: out.coords[0], end: back.coords[back.coords.length - 1],
+             minutes: Math.round(minutesFor(wideM, TROLL_MPH)), structure: 0, held: true };
+  };
+  /** The sweeps from `E` as laps, each with what its far end offers ({arm, farEnd, farther, cross}). */
+  /**
+   * THE TWO WAYS OUT AS ONE LINE THROUGH WHERE THE LINES GO IN (12/1, his "passing in front of this area 34.37579
+   * -80.73744 would be fine"): from one far end, through there, to the other, nudged there no more than anywhere else,
+   * so passing it from one sweep into the next is a pass and not a turn. {[arm]: way out from there, its first heading}
+   * or null where the two cannot be laid as one.
+   */
+  const throughOuts = (ca, cb) => {
+    if (!ca || !cb || ca.S !== cb.S) return null;
+    const pa = spineOf(ca.path), pb = spineOf(cb.path);
+    const sb = pb.slice().reverse().map(G.lonLat), sa = pa.map(G.lonLat);
+    const spine = [...sb, ...sa.slice(1)];
+    let viaM = 0;
+    for (let k = 1; k < sb.length; k++) viaM += metresBetween(sb[k - 1], sb[k]);
+    const C = corridorFor([spine]);
+    if (!C) return null;
+    const ho = { rangeFt: outRange, floorFt: heldFloor, depthAt: C.depthAt, shallowAt: C.shallowAt };
+    const h = heldLineEased(spine, { ...ho, viaM });
+    if (!h) return null;
+    // where the line passed by where the lines go in: the point it went through there
+    const S0 = G.lonLat(ca.S);
+    let kv = 0, bd = Infinity;
+    h.coords.forEach((q, k) => { const d = metresBetween(q, S0); if (d < bd) { bd = d; kv = k; } });
+    if (bd > 1.5 * HELD_STEP_M || kv === 0 || kv === h.coords.length - 1) return null;
+    const piece = (coords) => {
+      const legsM = [], headings = [];
+      for (let k = 1; k < coords.length; k++) {
+        legsM.push(Math.round(metresBetween(coords[k - 1], coords[k])));
+        headings.push(Math.round(((Math.atan2((coords[k][0] - coords[k - 1][0]) * mPerDegLon(coords[k - 1][1]),
+          (coords[k][1] - coords[k - 1][1]) * M_PER_DEG_LAT) * 180) / Math.PI + 360) % 360));
+      }
+      const r = rangeAlong(coords, ho);
+      return { coords, lengthM: legsM.reduce((x, y) => x + y, 0), legsM, headings, inRange: r.inRange, shallowestFt: r.shallowestFt,
+               maxTurnDeg: h.maxTurnDeg, brg0: (headings[0] * Math.PI) / 180 };
+    };
+    const coords = h.coords;
+    return { [ca.arm]: piece(coords.slice(kv)), [cb.arm]: piece(coords.slice(0, kv + 1).reverse()) };
+  };
+  const sweepsFrom = (E, exact = false) => {
+    const laps = [];
+    const cands = sweepCandidates(E, exact);
+    const ca = cands.find((x) => x.arm === 'A'), cb = cands.find((x) => x.arm === 'B');
+    const thru = throughOuts(ca, cb);
+    for (const c of cands) {
+      const other = thru && (c.arm === 'A' ? thru.B : thru.A);
+      const lap = (thru && thru[c.arm] ? heldLap(c, c.T, c.path, { out: thru[c.arm], endBrg: other ? other.brg0 : null }) : null)
+        || heldLap(c, c.T, c.path) || loopOf(c);
+      if (!lap) continue;
+      const fl = c.farther ? heldLap(c, c.farther.T, c.farther.path) || loopOf({ ...c, T: c.farther.T, alongM: c.farther.alongM }) : null;
+      const cross = crossOf(c, c.T);
+      lap.sweep = {
+        arm: c.arm, lineFt: c.lineFt, outM: Math.round(c.alongM), farEnd: G.lonLat(c.T), start: lap.held && lap.start ? lap.start : G.lonLat(c.S),
+        // held over the range, never under the floor (plan-held.js); where his turn spot set the far end, which
+        held: !!lap.held, rangeFt: heldRange, outRangeFt: outRange, backRangeFt: backRange, floorFt: heldFloor, turnSpot: c.spot ? { at: c.spot.at, id: c.spot.id || null } : null,
+        farther: fl ? { coords: lapLine(fl), lengthM: fl.m, minutes: fl.minutes, outM: Math.round(c.farther.alongM), farEnd: G.lonLat(c.farther.T) } : null,
+        cross: cross || null,
+        // how much open water a wind has to build chop in, at the far end and half way over (fetch8())
+        fetchM: { far: fetch8(G.lonLat(c.T)), across: cross ? fetch8(cross.overMid) : null },
+      };
+      Object.defineProperty(lap, 'cand', { value: c, enumerable: false });
+      laps.push(lap);
+    }
+    return laps;
+  };
+  /**
+   * THE LAST SWEEP OF THE DAY, TURNED SOONER (12/1): where the day has time left that no whole sweep fits, the next sweep
+   * goes out only as far as the time allows and turns there, held and turned wide like any other, so the day ends at
+   * the ramp on time rather than an hour or two early. Its far end offers nothing more (no farther, no across): the time
+   * is spent. null where not even LAP_MIN_OUT_M out fits.
+   */
+  const shortMemo = new Map();
+  const shortSweep = (lap, availMin) => {
+    const c = lap && lap.cand;
+    if (!c || !lap.held || !(availMin > 0)) return null;
+    const key = `${c.arm}|${Math.floor(availMin / 5)}`;
+    if (shortMemo.has(key)) return shortMemo.get(key);
+    let res = null;
+    const cum = [0];
+    for (let k = 1; k < c.path.length; k++) cum.push(cum[k - 1] + metresBetween(G.lonLat(c.path[k - 1]), G.lonLat(c.path[k])));
+    for (let f = 1; f >= 0.7 && !res; f -= 0.1) {
+      const outM = ((availMin * mPerMin - 250) / 2) * f;
+      if (outM < LAP_MIN_OUT_M || outM >= cum[cum.length - 1] - 100) break;
+      let k = 1;
+      while (k < cum.length - 1 && cum[k] < outM) k++;
+      const L = heldLap(c, c.path[k], c.path.slice(0, k + 1));
+      if (L && L.minutes <= availMin) {
+        L.sweep = { ...lap.sweep, outM: Math.round(cum[k]), farEnd: G.lonLat(c.path[k]), short: true, turnSpot: null,
+                    farther: null, cross: null, fetchM: { far: fetch8(G.lonLat(c.path[k])), across: null } };
+        res = L;
+      }
+    }
+    shortMemo.set(key, res);
+    return res;
+  };
+
   // In turn from where the run comes in: the nearest start with at least half its water new, then the nearest to that,
   // so the trolls between loops stay short.
   const chooseLoops = (cands, E) => {
@@ -812,17 +1266,25 @@ export function layAreas(o) {
     }
     area.acres = Math.round((inBand * cellM * cellM) / 4046.86);
     area.waterFt = [lo, hi];
+    if (linesIn && metresBetween(linesIn, p.at) <= R) {
+      const k = G.cellOf(linesIn);
+      if (k >= 0 && Number.isFinite(G.d[k]) && tree.dist[k] < Infinity) { E = k; be = tree.dist[k]; area.linesIn = true; }
+    }
     if (E < 0 || !(be < Infinity)) { left.push({ ...area, left: `no ${lineA} ft water inside it can be reached from the ramp` }); return; }
     area.entry = G.lonLat(E);
     area.run = runOf(pathTo(tree.prev, rc, E));
     if (!area.run) { left.push({ ...area, left: 'no way to it by water' }); return; }
-    // NEAR THE RAMP THERE IS NO RUN: lines in where the area starts.
-    if (area.run.trolledM < MIN_RUN_TROLLED_M) {
+    // NEAR THE RAMP THERE IS NO RUN: lines in where the area starts. Nor where he puts his lines in himself: lines up to
+    // there.
+    if (area.run.trolledM < MIN_RUN_TROLLED_M || area.linesIn) {
       area.near = true;
       area.run = { ...area.run, upCoords: area.run.coords, upM: area.run.lengthM, trolledCoords: null, trolledM: 0, rods: [] };
     }
     area.runMin = Math.round(runMinutes(area.run));
-    area.laps = chooseLoops(loopCandidates(area, E), E).map(loopOf).filter(Boolean);
+    // SWEEPS FROM WHERE THE LINES GO IN (SWEEP_OUT_M); the old loops only where no sweep can be laid.
+    const sweeps = sweepsFrom(E, !!area.linesIn);
+    area.sweeps = sweeps.length > 0;
+    area.laps = area.sweeps ? sweeps : chooseLoops(loopCandidates(area, E), E).map(loopOf).filter(Boolean);
     if (!area.laps.length) { left.push({ ...area, left: `no loop on the ${lineSet.join(', ')} ft lines fits inside it` }); return; }
     area.pair = movePairFor(area);
     area.move = moverFor(area);
@@ -854,13 +1316,32 @@ export function layAreas(o) {
     const hop = (a, j) => area.move(from(a), loops[j].start);
     const home = (j) => area.move(loops[j].end, E);
     const fits = (j) => t + hop(at, j).minutes + loops[j].minutes + home(j).minutes <= min;
-    // 0, 1, ... n-1, n-1, ... 0, 0, 1, ...
-    const turnOrder = nL === 1 ? [0] : [...Array(nL).keys(), ...[...Array(nL).keys()].reverse()];
+    // 0, 1, ... n-1, n-1, ... 0, 0, 1, ... ; sweeps 0, 1, ... n-1, 0, 1, ...: one way, then the other, always.
+    // A SWEEP DAY AFTER A RUN starts the way the run came in (12/1): the other way it would turn right round, lines out,
+    // where the lines go in. And it ends on a sweep whose way back comes in heading home (below).
+    const brgOf = (a, b) => Math.atan2((b[0] - a[0]) * mPerDegLon(a[1]), (b[1] - a[1]) * M_PER_DEG_LAT);
+    const ranIn = area.sweeps && !area.near && nL > 1;
+    let j0 = 0;
+    if (ranIn) {
+      const arrive = brgOf(ramp, E);
+      const outBrg = (L) => brgOf(L.legs[0].coords[0], L.legs[0].coords[1]);
+      j0 = [...Array(nL).keys()].sort((x, y) => angDiff(outBrg(loops[x]), arrive) - angDiff(outBrg(loops[y]), arrive))[0];
+    }
+    const turnOrder = nL === 1 ? [0] : area.sweeps ? [...Array(nL).keys()].map((k) => (k + j0) % nL)
+      : [...Array(nL).keys(), ...[...Array(nL).keys()].reverse()];
     for (let k = 0; k < 400; k++) {
       let j = turnOrder[k % turnOrder.length];
       if (!fits(j)) {
         const ok = [...Array(nL).keys()].filter(fits);
-        if (!ok.length) break;
+        if (!ok.length) {
+          // the time left no whole sweep fits: the next one, turned sooner (shortSweep())
+          const mv = area.sweeps ? hop(at, j) : null;
+          const sh = mv ? shortSweep(loops[j], min - t - mv.minutes - home(j).minutes) : null;
+          // (12/2: `at` was left where it was, -1 when this was the day's first sweep, and the move home read the end of
+          // no sweep: "Cannot read properties of undefined (reading 'end')", and the day went back to the old loops)
+          if (sh) { t += mv.minutes + sh.minutes; moves.push(mv); seq.push(sh); at = j; }
+          break;
+        }
         j = ok.sort((x, y) => hop(at, x).minutes - hop(at, y).minutes)[0];
       }
       const mv = hop(at, j);
@@ -868,7 +1349,27 @@ export function layAreas(o) {
       moves.push(mv); seq.push(loops[j]);
       at = j;
     }
-    if (seq.length) { const mv = home(at); t += mv.minutes; moves.push(mv); }
+    // THE DAY'S LAST SWEEP COMES BACK HEADING HOME (12/1): after a run in, a last sweep the way home would come back past
+    // where the lines go in heading away from it, and turn right round, lines out, for the run home. So a day that would
+    // end that way gets one more, the other way and turned sooner where the time allows (shortSweep()); where it does not,
+    // the last one comes off.
+    if (ranIn && seq.length) {
+      const hb = brgOf(E, ramp);
+      const endsHome = (L) => { const c = L.legs[L.legs.length - 1].coords; return angDiff(brgOf(c[c.length - 2], c[c.length - 1]), hb) <= Math.PI / 2; };
+      for (let guard = 0; guard < 3 && seq.length && !endsHome(seq[seq.length - 1]); guard++) {
+        const lastArm = seq[seq.length - 1].sweep && seq[seq.length - 1].sweep.arm;
+        const j = loops.findIndex((L) => L.sweep && L.sweep.arm !== lastArm && endsHome(L));
+        const mv = j >= 0 ? hop(at, j) : null;
+        const sh = mv ? (fits(j) ? loops[j] : shortSweep(loops[j], min - t - mv.minutes - home(j).minutes)) : null;
+        if (sh) { t += mv.minutes + sh.minutes; moves.push(mv); seq.push(sh); at = j; break; }
+        const gone = seq.pop(), mvGone = moves.pop();
+        t -= gone.minutes + mvGone.minutes;
+        at = seq.length ? loops.indexOf(seq[seq.length - 1]) : -1;
+        if (at < 0 && seq.length) at = loops.findIndex((L) => L.sweep && seq[seq.length - 1].sweep && L.sweep.arm === seq[seq.length - 1].sweep.arm);
+      }
+    }
+    // home from where the day's last sweep actually ends (a sweep turned sooner ends short of its whole one's end)
+    if (seq.length) { const mv = area.move(seq[seq.length - 1].end, E); t += mv.minutes; moves.push(mv); }
     const sum = (f) => Math.round(moves.reduce((a, x) => a + (f(x) || 0), 0));
     return { laps: seq, moves, usedMin: Math.round(t), leftMin: Math.round(min - t), distinct: new Set(seq).size,
              hopMin: sum((x) => x.minutes), diversMin: sum((x) => x.kind === 'divers' && x.trolledMin),
@@ -1081,7 +1582,11 @@ export function optionLoop(day, i) {
       L.legs.forEach((l, y) => {
         legs.push({ coords: l.coords, lengthM: l.lengthM, petal: lap - 1, half: l.half, lineFt: L.lineFt, edgeFt: l.edgeFt,
                     deepestNearbyFt: l.deepestNearbyFt, name: `area${areaNo}-lap${lap}-${l.half}`, area: p.area.key,
-                    ...(y === 0 && upNext ? { upBefore: true } : {}) });
+                    // a far end's half circle at the start of a way back: his turn already (wideTurnsOnLegs() keeps it)
+                    ...(l.turnArcM ? { turnArcM: l.turnArcM, turnAcrossM: l.turnAcrossM } : {}),
+                    ...(y === 0 && upNext ? { upBefore: true } : {}),
+                    // what this sweep's far end offers instead, for the steering panel (sweepsFrom())
+                    ...(y === 0 && L.sweep ? { sweep: L.sweep } : {}) });
       });
       upNext = false;
     });
@@ -1101,6 +1606,8 @@ export function optionLoop(day, i) {
   // the lap and leaves it there along the lap, through the plan's own turn, into the next (leaveRing()).
   if (typeof day.wideRing === 'function') {
     for (const { name, L } of lapLoops) {
+      // a sweep has no ring: another pass is asked as it comes back by where the lines went in (dayPieces())
+      if (L.sweep) continue;
       const ks = [];
       legs.forEach((l, j) => { if (String(l.name).startsWith(name)) ks.push(j); });
       const r = ks.length ? day.wideRing(L) : null;
@@ -1121,7 +1628,8 @@ export function optionLoop(day, i) {
     mode: 'areas', ramp: day.ramp, cove: first ? first.upCoords : null, coveM: first ? first.upM : 0,
     legs, petals: [], trolledM, runM: upM, minutes, budgetMin: day.budgetMin, lineFt: day.lineFt,
     option: i, optionLabel: op.label, day,
-    turns: legs.reduce((a, l) => a + ((l.turns || []).length), 0), linesIn,
+    // every turn with the lines out: those made wide here, and each far end's own half circle (his usual width)
+    turns: legs.reduce((a, l) => a + ((l.turns || []).length) + (l.turnArcM > 0 ? 1 : 0), 0), linesIn,
     score: { structure: 0, fish: 0, passes: 0 },
   };
 }
@@ -1161,6 +1669,24 @@ export function optionLines(day, op) {
     }
     if (s.kind === 'area') {
       const a = byKey.get(s.area) || {};
+      // SWEEPS (2026-11-30): out from where the lines go in and back past it, one way then the other; each far end and
+      // each pass by there is his call on the water (the steering panel asks).
+      if (a.sweeps) {
+        // held over the range in straight legs (plan-held.js), where his turn spots are (turn-spots.js), the last one shorter
+        const sw = (a.laps || []).map((l) => l.sweep).find((x) => x && x.held);
+        const held = sw ? `, in straight legs out over ${sw.outRangeFt[0]}-${sw.outRangeFt[1]} ft and back beside it over `
+          + `${sw.backRangeFt[0]}-${sw.backRangeFt[1]} ft, never over water under ${sw.floorFt} ft` : '';
+        const spots = (a.laps || []).filter((l) => l.sweep && l.sweep.turnSpot).length;
+        const short = (s.lapList || []).some((l) => l.sweep && l.sweep.short);
+        // where no sweep could be laid the other way, it says so rather than "one way then the other"
+        const both = new Set((a.laps || []).map((l) => l.sweep && l.sweep.arm).filter(Boolean)).size > 1;
+        return `${at}${a.name}: ${s.laps} sweep${s.laps === 1 ? '' : 's'} from where ${a.linesIn ? 'you put the lines in' : 'the lines go in'}, `
+          + `${both ? 'one way then the other' : 'the same way each time (none could be laid the other way from there)'}${held}, `
+          + `${spots ? `turning at your turn spot${spots === 1 ? '' : 's'}, ` : ''}${short ? 'the last one turned sooner to be in on time, ' : ''}`
+          + `${hm(s.min - (s.diversMin || 0) - (s.upMin || 0))} on them; at each far end: same side, across, or farther; `
+          + `passing where the lines went in: another pass, ${both ? 'the other way, ' : ''}or head in`
+          + (s.leftMin >= 5 ? `; ${hm(s.leftMin)} more is yours (less than a sweep)` : '');
+      }
       return `${at}${a.name}: ${s.laps} loop${s.laps === 1 ? '' : 's'}`
         + `${s.distinct && s.distinct < s.laps ? ` (${s.distinct} different, then round again)` : s.laps > 1 ? ', each a different one' : ''}, `
         + `${hm(s.min - (s.diversMin || 0) - (s.upMin || 0))} on them`

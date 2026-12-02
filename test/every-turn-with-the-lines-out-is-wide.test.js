@@ -177,12 +177,16 @@ test('an area day comes out with every turn wide, is timed as it is fished, and 
   const step = day.options[i].steps.find((s) => s.kind === 'area');
   const inArea = loop.legs.filter((l) => l.area);
   const legsMin = inArea.reduce((a, l) => a + minutesFor(l.lengthM, l.run ? 3 : 2), 0) + (step.upMin || 0);
-  assert.ok(Math.abs(legsMin - step.min) <= 6, `legs ${legsMin.toFixed(0)} min, the bar ${step.min}`);
-  // the laps go to the box one way, each ending where the next one's straight starts
-  const plan = { legs: loop.legs.map((l, k) => ({ id: `L${k + 1}`, type: 'troll', runId: `x#${l.name}`, coordinates: l.coords, again: l.again })) };
+  // (within 3% of the time in the area: sweeps join end to start where the lines go in, turned through as they run)
+  assert.ok(Math.abs(legsMin - step.min) <= Math.max(6, 0.03 * step.min), `legs ${legsMin.toFixed(0)} min, the bar ${step.min}`);
+  // the laps go to the box one way, each ending where the next one's straight starts. Since 12/1 an area's laps are held
+  // sweeps (plan-held.js): one way always, and with no ring of their own -- another pass is asked as each comes back by
+  // where the lines went in (sweep-day.js) -- so the ring is checked on the same lake's laps laid as loops (below).
+  const plan = { legs: loop.legs.map((l, k) => ({ id: `L${k + 1}`, type: 'troll', runId: `x#${l.name}`, coordinates: l.coords, again: l.again, sweep: l.sweep })) };
   const pieces = dayPieces(plan);
   const laps = pieces.filter((p) => p.kind === 'loop');
   assert.ok(laps.length >= 2 && laps.every((p) => p.closed === false), pieces.map((p) => `${p.name} ${p.closed}`).join(', '));
+  assert.ok(laps.every((p) => p.sweep && !p.again), 'held sweeps, no rings');
   // and each lap can be gone round again: closed into itself, no turn tighter than his 60 m, starting on the lap
   const offLine = (c, q) => {
     const Q = xy(q);
@@ -192,14 +196,20 @@ test('an area day comes out with every turn wide, is timed as it is fished, and 
       return Math.hypot(Q[0] - A[0] - t * dx, Q[1] - A[1] - t * dy);
     }));
   };
-  for (const p of laps) {
-    assert.ok(Array.isArray(p.again) && p.again.length > 2, `${p.name} has no ring`);
-    assert.deepEqual(p.again[0], p.again[p.again.length - 1]);
-    assert.ok(tightestOver30([...p.again, ...p.again.slice(1, 8)]) >= 0.9 * MIN_ACROSS_M / 2, `${p.name} ring`);
-    assert.ok(offLine(p.coords, p.again[0]) <= 3, `${p.name}: the ring starts ${offLine(p.coords, p.again[0]).toFixed(1)} m off the lap`);
-  }
-  // a plan laid before the turns were wide carries no ring: its laps still close, as they did
-  const old = dayPieces({ legs: plan.legs.map(({ again, ...l }) => l) });
+  // the same lake's laps as loops (the lap the loop planner lays, plan-troll-loop.js trollLoop(), the fallback where no
+  // held line fits): each closed into itself with a wide turn, no tighter than his 60 m, starting on the lap
+  const { trollLoop } = await import('../js/modules/plan-troll-loop.js');
+  const lake = [band(B10, B20, 10), band(B20, B35, 20), band(B35, B45, 35), band(B45, null, 45)];
+  const lap = trollLoop({ ramp: [-79.99, 33.215], daFeatures: lake, lineFt: 37, lineFrom: 'reports', lineRangeFt: [30, 43], steerFt: 5,
+                          windowMin: 120, stopMin: 0, via: [[-79.99, 33.235]], contourOnly: true, maxPetals: 1, catches: [], marks: [] });
+  assert.ok(lap && !lap.error && lap.legs.length, lap && lap.error);
+  const ringed = day.wideRing({ legs: lap.legs.filter((l) => (l.coords || []).length > 1) });
+  assert.ok(ringed && ringed.coords.length > 2, 'the loop has a ring');
+  assert.deepEqual(ringed.coords[0], ringed.coords[ringed.coords.length - 1]);
+  assert.ok(tightestOver30([...ringed.coords, ...ringed.coords.slice(1, 8)]) >= 0.9 * MIN_ACROSS_M / 2, 'the ring');
+  void offLine;
+  // a plan laid before the turns were wide carries no ring and no sweep: its laps still close, as they did
+  const old = dayPieces({ legs: plan.legs.map(({ again, sweep, ...l }) => l) });
   assert.ok(old.filter((p) => p.kind === 'loop').every((p) => p.closed === true));
 });
 

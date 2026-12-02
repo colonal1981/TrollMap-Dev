@@ -68,6 +68,7 @@ import { HIS_CLEAR_FT } from '../utils/wood.js';
 import { ozLabel } from '../utils/oz.js';
 import { lightLabel } from '../utils/light-state.js';
 import { castHeadOz } from '../utils/cast-head.js';
+import { trollGroups, sweepsOf, sweepsSaid } from '../utils/one-troll.js';
 
 // THE MAP AND THE CARD SHARE ONE PALETTE, and this is where it lives.
 //
@@ -692,9 +693,15 @@ export function planToTimeline(plan, o = {}) {
     // WHICH LOOP, ON THE CARD AS WELL AS IN THE COLOUR: the card is where he reads which line is which.
     const lp = loopOf(leg);
     const loopWord = lp ? ` · loop ${lp.n} ${lp.half === 'back' ? 'home' : 'out'}` : '';
+    // A RUN OR A MOVE ON A DAY IN THE AREAS SAYS SO (12/1): it is the piece where something is different -- the divers
+    // out at the run's speed -- and not a "leg" of anything. Ryan: "they aren't legs none of this is legs".
+    const runWord = /#run-out$/.test(String(leg.runId || '')) ? 'Run out with the divers'
+      : /#run-home$/.test(String(leg.runId || '')) ? 'Run home with the divers'
+      : /#run-across$/.test(String(leg.runId || '')) ? 'Run across with the divers'
+      : /#area\d+-move\d+$/.test(String(leg.runId || '')) ? 'Move with the divers' : '';
     const card = {
       ...common,
-      label: `Leg ${trollN} — ${mi.toFixed(1)} mi${again}${loopWord}`,
+      label: runWord ? `${runWord} — ${mi.toFixed(1)} mi` : `Leg ${trollN} — ${mi.toFixed(1)} mi${again}${loopWord}`,
       shortLabel: leg.pass > 1 ? `Leg ${trollN}${leg.pass % 2 === 0 ? ' back' : ` p${leg.pass}`}`
                                : `Leg ${trollN}`,
       icon: '🎣', color: loopColor(leg) || LEG_COLORS[(trollN - 1) % LEG_COLORS.length],
@@ -788,6 +795,61 @@ export function planToTimeline(plan, o = {}) {
       // did it this way.
       why: card.longDesc, phaseName: card.label,
     });
+  }
+
+  // ── ONE TROLL, ONE CARD (12/1, one-troll.js) ──────────────────────────────────────────────────
+  //
+  // Ryan, the first time he saw a day of sweeps on this tab: "i do not like it broke into legs... they aren't legs
+  // none of this is legs... if i am not changing baits or doing something different then it is just 1 long troll".
+  // The lap legs of a troll stay in the timeline -- the phone's popups, the box and the saved file read them a leg at a
+  // time -- but the troll's first entry carries the whole troll (its length, time, water, sweeps, warnings), every
+  // other one says `trollCont` (the first's id), and every reader that draws the day shows the first and skips the
+  // rest. They carry the same rods, because plan-from-water.js rigs a troll once.
+  for (const g of trollGroups(plan.legs)) {
+    const gl = g.map((i) => plan.legs[i]);
+    const es = gl.map((l) => legEntries.find((e) => e.legId === l.id));
+    if (es.some((e) => !e)) continue;
+    const e0 = es[0], last = es[es.length - 1];
+    const lengthM = gl.reduce((a, l) => a + (Number(l.lengthM) || 0), 0);
+    const minutes = gl.reduce((a, l) => a + (Number(l.estDurationMin) || 0), 0);
+    const ah = gl.reduce((a, l) => a + (Number(l.batteryAh) || 0), 0);
+    const lows = es.map((e) => e.depthMin).filter((v) => v != null && Number.isFinite(Number(v))).map(Number);
+    const highs = es.map((e) => e.depthMax).filter((v) => v != null && Number.isFinite(Number(v))).map(Number);
+    const lo = lows.length ? Math.min(...lows) : null, hi = highs.length ? Math.max(...highs) : null;
+    const dd = gl[0].drawdownFt != null && Number.isFinite(Number(gl[0].drawdownFt)) && Number(gl[0].drawdownFt) !== 0
+      ? Number(gl[0].drawdownFt) : null;
+    const under = dd != null ? 'ft under the boat today' : 'ft on the chart';
+    const water = lo != null && hi != null
+      ? (lo === hi ? `${todayDepthFt(lo, dd)} ${under}` : `${todayDepthFt(lo, dd)}–${todayDepthFt(hi, dd)} ${under}`) : '';
+    const sw = sweepsOf(gl);
+    const isSweeps = sw.some((x) => x.sweep);
+    const lit0 = lightLabel(gl[0].light), lit1 = lightLabel(gl[gl.length - 1].light);
+    const lit = lit0 && lit1 && lit0 !== lit1 ? `${lit0} to ${lit1}` : (lit0 || lit1 || '');
+    const n = sw.length;
+    const label = `${miles(lengthM).toFixed(1)} mi · ${n} ${isSweeps ? 'sweep' : 'lap'}${n === 1 ? '' : 's'}`;
+    // the wood under every lap, not only the first: the rest of the card is the troll's
+    const wood = [...new Set(gl.slice(1).map((l) => woodLine(l)).filter(Boolean))];
+    const why = [e0.why, ...wood].filter(Boolean).join(' ');
+    const warnings = [...new Set(es.flatMap((e) => e.warnings || []))];
+    const span = {
+      label, shortLabel: 'Troll', lengthM, endM: last.endM, estDurationMin: Math.round(minutes),
+      stats: { distMi: miles(lengthM).toFixed(1), estTimeMin: Math.round(minutes) },
+      depthMin: lo, depthMax: hi, depthFt: null,
+      desc: [water, `from ${markMi(e0.startM)} in`, `${e0.speedMph} mph`, `${Math.round(ah * 100) / 100} Ah`, lit]
+        .filter(Boolean).join(' · '),
+      stopIds: es.flatMap((e) => e.stopIds || []),
+      sweeps: sw, sweepsSaid: sweepsSaid(sw), sweepsWord: isSweeps ? 'Sweeps' : 'Laps',
+      trollLegIds: gl.map((l) => l.id), warnings, why, phaseName: label,
+    };
+    Object.assign(e0, span);
+    const c0 = cards.find((c) => c.key === e0.key);
+    if (c0) Object.assign(c0, { label, shortLabel: 'Troll', longDesc: why, trollLegIds: span.trollLegIds, stats: span.stats,
+                                lengthM, estDurationMin: span.estDurationMin });
+    for (const e of es.slice(1)) {
+      Object.assign(e, { trollCont: e0.legId, label: 'Troll', shortLabel: 'Troll', color: e0.color, phaseName: 'Troll' });
+      const c = cards.find((x) => x.key === e.key);
+      if (c) Object.assign(c, { label: 'Troll', shortLabel: 'Troll', color: e0.color, trollCont: e0.legId });
+    }
   }
 
   // Stops and changes come from planCues(), which is the schema's named read interface for

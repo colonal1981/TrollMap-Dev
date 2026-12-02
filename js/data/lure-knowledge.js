@@ -723,7 +723,24 @@ function resolveLeadRatio(lr, { weightOz, targetDepthFt }) {
  * substring matching on the display name with a type lookup plus weight.
  */
 /**
- * THE DEPTH ON THIS BAIT'S BOX, or its type's band when it has none of its own.
+ * WHAT A BAIT RUNS ON HIS RODS, where he has said and it is not what the box says: his word over the maker's, by the
+ * bait's id. Ryan, 2026-12-02, of his Black Gold Deep Hit Stick 12s (the box: 26-33 ft), after the plan took them off
+ * every leg over a 20 ft floor: "we need to fix that the app sees the hit sticks at 26-33ft... i know thats what the box
+ * says but my experience is that they run somewhere 17-20ish or so... which is perfect for the water". (On 8/30, of the
+ * crankbaits: "my experience is that most of them run more shallow than they say they do".)
+ */
+export const HIS_RUNNING_DEPTH_FT = Object.freeze({
+  cb_hitstick_12: Object.freeze({ min: 17, max: 20 }),
+});
+
+/** {min, max} he has said this bait runs on his rods, or null. */
+export function hisRunningDepthFt(lure) {
+  const d = lure && lure.id ? HIS_RUNNING_DEPTH_FT[lure.id] : null;
+  return d ? { min: d.min, max: d.max } : null;
+}
+
+/**
+ * THE DEPTH ON THIS BAIT'S BOX, or its type's band when it has none of its own (his own word first: hisRunningDepthFt()).
  *
  * A type's `ratedDepth` is a band for every bait of that kind. Since 2026-11-22 a bait he has BY NAME can carry the
  * maker's own number as `ratedDepthFt` (tackle-inventory.js, looked up for each one), and that number is the one that
@@ -731,6 +748,8 @@ function resolveLeadRatio(lr, { weightOz, targetDepthFt }) {
  * `crankbait_dd4`. Every place that reads a rated depth asks here, so the two can never disagree.
  */
 export function ratedDepthOf(lure) {
+  const his = hisRunningDepthFt(lure);
+  if (his) return his;
   const own = lure && lure.ratedDepthFt;
   if (own && Number.isFinite(Number(own.min)) && Number.isFinite(Number(own.max))) {
     return { min: Number(own.min), max: Number(own.max) };
@@ -977,7 +996,8 @@ export function canReachDepth(lure, depthFt, speedMph, { maxLeadFt, jigheads } =
     const within = depthFt >= rd.min && depthFt <= rd.max;
     return { ok: within, leadFt: leadForDepth(lure, depthFt, speedMph),
              limitedBy: within ? null : 'rating',
-             detail: within ? null : `${lure.ratedDepthFt ? lure.name : k.label} is rated ${rd.min}-${rd.max}ft` };
+             detail: within ? null : hisRunningDepthFt(lure) ? `${lure.name} runs ${rd.min}-${rd.max}ft on your rods`
+               : `${lure.ratedDepthFt ? lure.name : k.label} is rated ${rd.min}-${rd.max}ft` };
   }
   // A PADDLE TAIL HAS NO WEIGHT UNTIL A HEAD IS ON IT, and this is the filter that decides
   // whether the bait is OFFERED at all. Ryan, 2026-08-30, on a plan full of baits that could not

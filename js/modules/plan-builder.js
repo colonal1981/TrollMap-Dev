@@ -48,6 +48,17 @@ import { solunarFor } from "../utils/solunar.js";
 import { nbmWind, nbmDaily, withNbmWind } from "../utils/nws-wind.js";
 import { get as dbGet, put as dbPut, getAll as dbGetAll, del as dbDel, isReady as dbIsReady } from '../utils/db.js';
 
+/** A sweep's far end as saved: its points rounded to a centimetre, like the rings (2026-11-30). */
+function sweepSaved(sw) {
+  const r = (q) => [Math.round(q[0] * 1e7) / 1e7, Math.round(q[1] * 1e7) / 1e7];
+  const line = (o) => (o && Array.isArray(o.coords) && o.coords.length > 1
+    ? { ...o, coords: o.coords.map(r), ...(Array.isArray(o.farEnd) ? { farEnd: r(o.farEnd) } : {}) } : null);
+  return { arm: sw.arm, lineFt: sw.lineFt, outM: sw.outM,
+           farEnd: Array.isArray(sw.farEnd) ? r(sw.farEnd) : null, start: Array.isArray(sw.start) ? r(sw.start) : null,
+           cross: line(sw.cross), farther: line(sw.farther),
+           fetchM: sw.fetchM && typeof sw.fetchM === 'object' ? sw.fetchM : null };
+}
+
 // ─────────────────────────────────────────────────────────────
 // LANE TELEMETRY, READ OFF THE PLAN.
 //
@@ -312,6 +323,10 @@ export function collectPlan(){
             icon: e.icon,
             color: e.color,
             desc: e.desc,
+            // ONE TROLL (12/1, one-troll.js): the first entry carries it, the rest say whose they are
+            ...(e.trollCont ? { trollCont: e.trollCont } : {}),
+            ...(Array.isArray(e.trollLegIds) ? { trollLegIds: e.trollLegIds.slice(), sweepsSaid: e.sweepsSaid || '',
+                                                 sweepsWord: e.sweepsWord || '', sweeps: e.sweeps || [] } : {}),
             speedMph: e.speedMph,
             depthMin: e.depthMin,
             depthMax: e.depthMax,
@@ -618,6 +633,8 @@ export function collectPlan(){
         // micro-degree is a centimetre: the rings are rounded to it, the file is synced and capped at 900 KB.
         again: Array.isArray(l.again) && l.again.length > 2
           ? l.again.map((q) => [Math.round(q[0] * 1e7) / 1e7, Math.round(q[1] * 1e7) / 1e7]) : undefined,
+        // AND WHAT A SWEEP'S FAR END OFFERS (2026-11-30): its far end, across, and farther, for the steering panel.
+        sweep: l.sweep && typeof l.sweep === 'object' ? sweepSaved(l.sweep) : undefined,
         envelope: Array.isArray(l.envelope) && l.envelope.length ? l.envelope : undefined,
         envelopeStepM: Array.isArray(l.envelope) && l.envelope.length ? (l.envelopeStepM ?? undefined) : undefined,
         wood: Array.isArray(l.wood) && l.wood.length ? l.wood : undefined,
@@ -841,7 +858,10 @@ function restorePlanView(p) {
     .filter((t) => Array.isArray(t.pts) && t.pts.length > 1)
     .map((t) => {
       const legId = String(t.name || '').split('·')[0].trim();
-      const c = cardFor.get(legId);
+      // ONE TROLL IS ONE TRACK, "Troll" or "Troll 2" (plan-tracks.js): its card is the troll's first
+      const trollCards = cardDefs.filter((x) => Array.isArray(x.trollLegIds));
+      const tm = /^Troll(?: (\d+))?$/.exec(legId);
+      const c = cardFor.get(legId) || (tm ? trollCards[(Number(tm[1]) || 1) - 1] : null);
       // ANOTHER OPTION OF A DAY LAID AS OPTIONS: no card, so its colour and number from the plan's list.
       const op = !c && p.plan ? optionOfTrack(t.name, p.plan.options) : null;
       if (op) {
@@ -954,6 +974,8 @@ export async function buildPlanPreviewHtml(p){
   const unifiedSrc = p.timeline || p.unifiedTimeline || null;
   if (Array.isArray(unifiedSrc) && unifiedSrc.length) {
     const rows = unifiedSrc.map((e, i) => {
+      // one troll, one row (12/1, one-troll.js)
+      if (e.type === 'troll' && e.trollCont) return '';
       if (e.type === 'troll') {
         const icon = e.icon || (e.key?.includes('Ph1 Out') ? '🌅' : e.key?.includes('Ph1 In') ? '↩️' : e.key?.includes('Ph2 Out') ? '☀️' : '🏠');
         const label = e.label || e.key || `Troll ${i+1}`;
@@ -993,7 +1015,7 @@ export async function buildPlanPreviewHtml(p){
         const ladder = e.ladder && Array.isArray(e.ladder.rows) && e.ladder.rows.length
           ? `<br><b>If the sounder shows fish at:</b><br>${e.ladder.rows.map((r) => esc(r.text || '')).join('<br>')}${e.ladder.note ? `<br><i>${esc(e.ladder.note)}</i>` : ''}`
           : '';
-        return `<tr style="background:#eef7ff"><td><b>${icon} TROLL — ${esc(label)}</b><br><span class="rp-small">${esc(e.desc||e.phaseName||'')}</span></td><td>${esc(speed)}<br>${esc(depth)}</td><td class="rp-small">${rods || `${esc(e.port||'')} / ${esc(e.starboard||'')}`}${e.bottomNote?`<br><i>${esc(e.bottomNote)}</i>`:''}${ladder}</td><td class="rp-small">${esc(e.why||'')}</td></tr>`;
+        return `<tr style="background:#eef7ff"><td><b>${icon} TROLL — ${esc(label)}</b><br><span class="rp-small">${esc(e.desc||e.phaseName||'')}</span>${e.sweepsSaid ? `<br><span class="rp-small"><b>${esc(e.sweepsWord || 'Sweeps')}:</b> ${esc(e.sweepsSaid)}</span>` : ''}</td><td>${esc(speed)}<br>${esc(depth)}</td><td class="rp-small">${rods || `${esc(e.port||'')} / ${esc(e.starboard||'')}`}${e.bottomNote?`<br><i>${esc(e.bottomNote)}</i>`:''}${ladder}</td><td class="rp-small">${esc(e.why||'')}</td></tr>`;
       } else if (e.type === 'change') {
         return `<tr style="background:#fffde7"><td><b>🔁 SWAP — ${esc(String(e.rodId||''))}</b><br><span class="rp-small">${esc(e.mark||'')} in</span></td><td colspan="2">${esc(e.from||'—')} → <b>${esc(e.to||'')}</b><br><span class="rp-small">${esc(e.costLabel||e.cost||'')}</span></td><td class="rp-small">${esc(e.why||'')}</td></tr>`;
       } else {

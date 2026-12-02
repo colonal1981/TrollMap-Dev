@@ -15,7 +15,10 @@ import { TACKLE_INVENTORY, colorsOf } from '../data/tackle-inventory.js';
 import { ROD_IDS, ROD_RIG } from './plan-prompt.js';
 import { get as dbGet, put as dbPut } from '../utils/db.js';
 import { BOAT_KEY, BOAT_SYNC_TYPE, newBoat, reconcileBoat, moveBait, moveColour, colourPlace, placeOf, boatSummary,
-  tiedOnFromBoat, aboardInventory, planReads, everyTrayAboard, boatSnapshot, PLAN_FROM } from '../utils/on-the-boat.js';
+  tiedOnFromBoat, aboardInventory, planReads, everyTrayAboard, boatSnapshot, PLAN_FROM, ROD_KEEP_EMPTY } from '../utils/on-the-boat.js';
+
+/** The rod list's choice for "empty, and leave it that way" (12/2). */
+const KEEP_EMPTY_VALUE = '__keep_empty__';
 
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const byName = (a, b) => String(a.name).localeCompare(String(b.name));
@@ -75,7 +78,10 @@ function rodRow(id) {
   const opt = (v, label, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(label)}</option>`;
   return `<div style="display:flex;gap:6px;align-items:center;margin-top:5px;flex-wrap:wrap">`
     + `<b style="width:74px;font-size:12px">${id} <span style="font-weight:400;color:var(--muted)">${ROD_RIG[id] === 'snap' ? 'snap' : 'leader'}</span></b>`
-    + `<select data-boat-rod="${id}" style="flex:2;min-width:160px">${opt('', '— nothing said —', !r.lure)}`
+    // AN EMPTY ROD IS EMPTY (12/2): "empty needs to mean empty and available for rig... or empty and stay that way"
+    + `<select data-boat-rod="${id}" style="flex:2;min-width:160px">`
+    + opt('', 'Empty: free to rig', !r.lure && r.empty !== ROD_KEEP_EMPTY)
+    + opt(KEEP_EMPTY_VALUE, 'Empty: leave it empty', !r.lure && r.empty === ROD_KEEP_EMPTY)
     + aboard.map((l) => opt(l.name, l.name, l.name === r.lure)).join('') + `</select>`
     + `<select data-boat-colour="${id}" style="flex:1;min-width:110px" ${r.lure ? '' : 'disabled'}>${opt('', colours.length ? '— colour —' : '—', !r.color)}`
     + colours.map((c) => opt(c.name, c.name, c.name === r.color)).join('')
@@ -143,7 +149,7 @@ function draw() {
   const visiting = (id) => Object.entries(boat.colours || {})
     .reduce((n, [lid, m]) => n + (placeOf(boat, lid) === id ? 0 : Object.values(m || {}).filter((to) => to === id).length), 0);
   const how = boat.planFrom || 'date';
-  body.innerHTML = `<p class="muted" style="font-size:12px;margin:4px 0 6px">A plan for a later day (the night before) picks from every tray and says which boxes to load; a plan for today picks only from the trays you tick. Either way it judges each rod against what you say is on it: a toss-up keeps it. A rod on "nothing said" is picked fresh; with no rod said at all, the plan goes by your last saved plan. "At home" is never brought.</p>`
+  body.innerHTML = `<p class="muted" style="font-size:12px;margin:4px 0 6px">A plan for a later day (the night before) picks from every tray and says which boxes to load; a plan for today picks only from the trays you tick. Either way it judges each rod against what you say is on it: a toss-up keeps it. A rod on "Empty: free to rig" has only its snap or leader and the plan may rig it; one on "Empty: leave it empty" gets nothing. With no rod set at all, the plan goes by your last saved plan. "At home" is never brought.</p>`
     + `<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:2px 0 4px">Plans read`
     + `<select data-boat-planfrom="1" style="flex:1;min-width:0;font-size:12px">`
     + PLAN_FROM.map((o) => `<option value="${o.id}"${o.id === how ? ' selected' : ''}>${esc(o.label)}</option>`).join('')
@@ -180,9 +186,12 @@ async function onChange(e) {
   } else if (t.matches('[data-boat-rod]')) {
     const id = t.getAttribute('data-boat-rod');
     const rods = { ...(boat.rods || {}) };
-    if (t.value) rods[id] = { lure: t.value, color: '' }; else delete rods[id];
+    if (t.value === KEEP_EMPTY_VALUE) rods[id] = { lure: '', color: '', empty: ROD_KEEP_EMPTY };
+    else if (t.value) rods[id] = { lure: t.value, color: '' };
+    else delete rods[id];
     boat = { ...boat, rods };
-    await save(t.value ? `${id}: ${t.value}. Pick its colour.` : `${id}: nothing said.`);
+    await save(t.value === KEEP_EMPTY_VALUE ? `${id}: empty, and no plan puts anything on it.`
+      : t.value ? `${id}: ${t.value}. Pick its colour.` : `${id}: empty, free to rig.`);
   } else if (t.matches('[data-boat-colour]')) {
     const id = t.getAttribute('data-boat-colour');
     const rods = { ...(boat.rods || {}) };

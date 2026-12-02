@@ -1117,7 +1117,7 @@ export function movingWaterBlock(conditions) {
 }
 
 export function lightPromptBlock(ws, weatherByHour, launchTime, returnTime, lightFacts,
-                                isRiver) {
+                                isRiver, oneTroll = false) {
   if (!ws || ws.error) return '';
   const sum = lightSummary(ws, weatherByHour, launchTime, returnTime);
   const lines = [];
@@ -1198,13 +1198,22 @@ ${lines.join('\n')}
     // puts the legs it chooses in the shortest route from the ramp and back (Ryan: "i want to end a
     // lane close to the ramp"). So on no water is the model arranging the day by light any more, and
     // the sentence would ask for the one thing rule 3 now says the app does.
-    lines.push('THE LIGHT CHANGES DURING THIS TRIP, so a presentation is not a property of the day '
-             + '— it belongs to the stretch of it whose light suits it. THE ORDER IS THE APP\'S '
-             + '(rule 3): it is the shortest route from the ramp and back, so the legs nearest the '
-             + 'ramp are usually fished first and last. The app times each leg from that order and '
-             + 'flags a bait whose own recorded light the leg is not fished in. Say in each leg\'s '
-             + '`why` what light you rigged it for. A topwater fish at first light and a trolled '
-             + 'bait in the middle of the day are not the same fish.');
+    // ON A DAY THAT IS ONE TROLL (one-troll.js) THE LIGHT IS NOT A REASON TO CHANGE BAITS. Ryan, 12/1: "hell i hardly
+    // ever fish first light... other than no real change". Asked per leg, the model rigged his Dec 5 day for the hour
+    // and changed baits nine times.
+    if (oneTroll) {
+      lines.push('THE LIGHT CHANGES DURING THIS TRIP, AND THE DAY IS ONE TROLL RIGGED ONCE (the AREA DAY block): '
+               + 'he does not change baits for the light. Rig the troll for the water and the fish, and where the '
+               + 'light at one end of the day matters to a bait, say so once, in the troll\'s `why`.');
+    } else {
+      lines.push('THE LIGHT CHANGES DURING THIS TRIP, so a presentation is not a property of the day '
+               + '— it belongs to the stretch of it whose light suits it. THE ORDER IS THE APP\'S '
+               + '(rule 3): it is the shortest route from the ramp and back, so the legs nearest the '
+               + 'ramp are usually fished first and last. The app times each leg from that order and '
+               + 'flags a bait whose own recorded light the leg is not fished in. Say in each leg\'s '
+               + '`why` what light you rigged it for. A topwater fish at first light and a trolled '
+               + 'bait in the middle of the day are not the same fish.');
+    }
   }
   // THE MEASURED PERCENTAGES, HOUR BY HOUR, UNLABELLED. The runs above are the app's reading of
   // the sky; this is the sky. hourlyWeather() keeps the figure exactly as Open-Meteo sent it --
@@ -1454,24 +1463,36 @@ the conditions block says whether that condition is in force today.
  */
 export function areaDayBlock(candidates) {
   const runs = (candidates || []).filter((c) => c && c.theRun);
-  if (!runs.length) return '';
+  const trolls = (candidates || []).filter((c) => c && c.oneTroll);
+  if (!runs.length && !trolls.length) return '';
   const baits = [...new Set(runs.flatMap((c) => c.theRun.baits || []))];
+  const firsts = trolls.filter((c) => c.oneTroll.first).map((c) => c.runId);
   return `
 THE DAY IS SPENT IN AN AREA THE FISHING REPORTS NAME (OR, IF HE PICKED IT, WHERE HIS OWN FISH CAME FROM IN THESE
-WEEKS), NOT TURNED AT IT. The legs above are, in order, the run out to
-the area, the loops inside it with the moves between them, and the run home (a day in two areas has a run across
-between them).
+WEEKS), NOT TURNED AT IT. The legs above are, in order, ${runs.length ? 'the run out to the area, ' : ''}the laps inside it
+${runs.length ? 'with the moves between them, and the run home (a day in two areas has a run across between them)' : 'from where the lines go in'}.${runs.length ? `
 - A LEG CARRYING \`theRun\` IS A RUN: the run out, across or home, or a move from one loop to the next (legs named
   \`areaN-moveK\`). It is trolled at \`theRun.mph\` with exactly the two baits it names
   (${baits.map(promptSafeTackleName).join(', ')}), which the app chose to clear the water the run holds
   (\`theRun.floorFt\`) and to sit near the depth the reports put the fish. Rig those two on two of the six rods (they
   tie direct, so leader rods), deploy them on every run, return \`speedMph\` as \`theRun.mph\`, and stop nowhere on a
   run. The app holds that speed and that pair whatever you return. A move between loops the two baits could not
-  clear has no leg: it is run with the lines up from its start, and the plan says so.
-- THE LAP LEGS ARE LOOPS INSIDE THE AREA: legs named \`areaN-lapK-out\` and \`areaN-lapK-back\`, each loop on new
-  water before any is gone round again. That is the day: he stays in the area while it produces. Rig each lap for the
-  hour it is fished in and say in its \`why\` what that hour changes; a structure listed again on a later lap carries
-  \`passedBefore\`.
+  clear has no leg: it is run with the lines up from its start, and the plan says so.` : ''}${trolls.length ? `
+- THE LAP LEGS ARE ONE TROLL: legs named \`areaN-lapK-out\` and \`areaN-lapK-back\` follow on from each other with the
+  lines in, and the app keeps them as legs only where the boat turns (the steering box takes one sweep at a time, and
+  the clock and the battery are worked a leg at a time). Each carries \`oneTroll\` saying which troll it is a piece
+  of. HE DOES NOT CHANGE BAITS ON A TROLL: "if i am not changing baits or doing something different then it is just 1
+  long troll", and he changes only when what is out is not producing -- "i might change from the hit sticks to a-rigs
+  if the hit sticks aren't producing... so having other things available is good". He hardly ever fishes first light.
+  So RIG EACH TROLL ONCE, on its first leg (${firsts.join(', ')}): its port and starboard rod, its \`speedMph\`, one
+  \`why\` for the whole troll (what these two are and why, today), and one \`ifNotProducing\` -- the swap he makes when
+  the two out are slow. Give the rest of the troll's legs the same two rods and the same speed, and leave their
+  \`why\` short. Put no lure change (\`changes\`) on a lap leg: the change is his, on the water, and the rods you rig
+  behind the seat are what he reaches for then, so rig them for that. \`maxRunDepthFt\` on every lap leg is already
+  the shallowest water of the whole troll, because one lead has to clear all of it. The app puts the first leg's
+  rods, speed, \`why\` and \`ifNotProducing\` on every leg of the troll whatever you return. Birds working bait are a
+  cast: he reels one rod in and throws at them if he can get there; say which rod.
+  A structure listed again on a later lap carries \`passedBefore\`.` : ''}
 - THE SPEED ON A LAP IS THE SPEED THAT HOLDS THE BAITS AT THE DEPTH YOU WANT THEM, and nothing else. Faster runs a
   weighted bait shallower and slower runs it deeper. NEVER RAISE IT TO FIT THE DISTANCE INTO THE TIME: the app laid
   whole laps to fit the day at ${TROLL_MPH} mph, and where a slower speed runs past the return time, the plan says
@@ -2853,7 +2874,7 @@ wind direction: is it a dangerous windward launch?${windSourceLine(o.conditions)
     + `from the research is written advice with no position at all: say the ones that bear on `
     + `today out loud, and never imply an unpositioned one is marked on the chart.`
   : ''}
-${coastalPromptBlock(o.waterState)}${riverPromptBlock(o.waterState, o)}${poolPromptBlock(o.waterState)}${chartCoverageBlock(o)}${conditionsPromptBlock(o.waterState)}${lightPromptBlock(o.waterState, o.weatherByHour, o.launchTime, o.returnTime, o.lightFacts, o.isRiver)}${airAndFrontBlock(o.weatherByHour, o.conditions, candidates)}${movingWaterBlock(o.conditions)}${timeBudgetBlock(o.windowMin, o.launchTime, o.returnTime, o.dayMin, o.dayStopMin, o.castStopsWanted)}${thermoclineNormBlock(o.thermoclineNorm)}${inshoreSeasonBlock(o.inshoreSeason)}${seabedHabitatBlock(o.seabedHabitat)}
+${coastalPromptBlock(o.waterState)}${riverPromptBlock(o.waterState, o)}${poolPromptBlock(o.waterState)}${chartCoverageBlock(o)}${conditionsPromptBlock(o.waterState)}${lightPromptBlock(o.waterState, o.weatherByHour, o.launchTime, o.returnTime, o.lightFacts, o.isRiver, (candidates || []).some((c) => c && c.oneTroll))}${airAndFrontBlock(o.weatherByHour, o.conditions, candidates)}${movingWaterBlock(o.conditions)}${timeBudgetBlock(o.windowMin, o.launchTime, o.returnTime, o.dayMin, o.dayStopMin, o.castStopsWanted)}${thermoclineNormBlock(o.thermoclineNorm)}${inshoreSeasonBlock(o.inshoreSeason)}${seabedHabitatBlock(o.seabedHabitat)}
 WHAT IS ALREADY KNOWN
 ${o.intel || 'NOTHING. No researched profile exists for this water, so everything else here rests '
   + 'on the chart, the gauges and general species knowledge. Say so in the plan rather than '
@@ -3342,7 +3363,11 @@ export function spoonRig(rod) {
  */
 export function tiedOnBlock(tiedOn) {
   const rods = tiedOn && Array.isArray(tiedOn.rods) ? tiedOn.rods.filter((r) => r && r.id && r.lure) : [];
-  if (!rods.length) return '';
+  // AN EMPTY ROD IS EMPTY (12/2, on-the-boat.js): free to rig, or left empty by his word
+  const empty = (tiedOn && tiedOn.empty) || {};
+  const free = (empty.free || []).filter((id) => ROD_IDS.includes(id));
+  const keep = (empty.keep || []).filter((id) => ROD_IDS.includes(id));
+  if (!rods.length && !free.length && !keep.length) return '';
   const nm = (s) => promptSafeTackleName(String(s || ''));
   const line = (r) => {
     const rig = (r.rig || ROD_RIG[r.id]) === 'snap' ? 'snap' : 'leader';
@@ -3355,13 +3380,18 @@ export function tiedOnBlock(tiedOn) {
   // ON THE BOAT (11/30): his own word for what is on each rod, set on the planner tab, is what is tied on; a saved plan is
   // only what the app suggested (on 11/30 he fished the Black Gold Hit Sticks his saved plan did not know about).
   const fromBoat = tiedOn.from === 'boat';
-  const unsaid = ROD_IDS.filter((id) => !rods.some((r) => r.id === id));
+  const unsaid = ROD_IDS.filter((id) => !rods.some((r) => r.id === id) && !free.includes(id) && !keep.includes(id));
+  const term = (id) => (ROD_RIG[id] === 'snap' ? 'snap' : 'leader');
+  const emptyLines = [
+    ...free.map((id) => `${id} (${term(id)}): empty, only its ${term(id)} on it. Free to rig if a bait earns a place.`),
+    ...keep.map((id) => `${id} (${term(id)}): empty, and he is leaving it empty today. Do not put anything on it.`),
+  ].sort((a, b) => ROD_IDS.indexOf(a.slice(0, 2)) - ROD_IDS.indexOf(b.slice(0, 2)));
   return `
 WHAT IS TIED ON NOW. ${fromBoat
     ? 'He says what is on each rod himself, on the planner tab, and right now it is:'
     : `He rigs the night before from the plan he saves, and his last saved plan for this
 water and this day${tiedOn.name ? ` ("${tiedOn.name}")` : ''} put these on:`}
-${rods.map(line).join('\n')}
+${[...rods.map(line), ...emptyLines].sort((a, b) => ROD_IDS.indexOf(a.slice(0, 2)) - ROD_IDS.indexOf(b.slice(0, 2))).join('\n')}
 ${unsaid.length
     ? (fromBoat ? `(${unsaid.join(', ')}: he has not said; choose for ${unsaid.length > 1 ? 'them' : 'it'} as if nothing were on.)\n`
       : `(${unsaid.join(', ')}: nothing that plan named.)\n`) : ''}
@@ -3416,7 +3446,7 @@ export function spreaderRig(rod) {
   return { weightOz, said: said.replace('the  weight', 'a weight') };
 }
 
-export function seatRods(rods, connOf, firstOf = null, weightOf = null, stayOf = null) {
+export function seatRods(rods, connOf, firstOf = null, weightOf = null, stayOf = null, closed = null) {
   const problems = [];
   // Only rods the plan actually rigs get seated. The rest keep whatever is already on them and
   // are not the plan's business.
@@ -3442,7 +3472,9 @@ export function seatRods(rods, connOf, firstOf = null, weightOf = null, stayOf =
   // Ties claim leader rods first, because they have nowhere else to go. Everything else fills the
   // snap rods before spilling onto leader rods, because a snap rod is the cheap one to change and
   // that is the entire reason for having two.
-  const freeFluoro = [...FLUORO_RODS], freeSnap = [...SNAP_RODS];
+  // A ROD HE IS LEAVING EMPTY (12/2, `closed`) takes nothing: "empty and stay that way".
+  const shut = new Set(closed || []);
+  const freeFluoro = FLUORO_RODS.filter((id) => !shut.has(id)), freeSnap = SNAP_RODS.filter((id) => !shut.has(id));
   // AND AN A-RIG TAKES A SNAP ROD BEFORE ANY OTHER SNAP BAIT (SNAP_FIRST in lure-knowledge.js). Ryan, 2026-11-06:
   // "i also do not tie an a-rig to a leader... i use the swivel snap for the a-rig". His Moultrie card had the swimbait
   // and the spoon on the snaps and the A-rig tied to a leader, because they came first in the model's list.
@@ -3485,8 +3517,9 @@ export function seatRods(rods, connOf, firstOf = null, weightOf = null, stayOf =
   // carrying, with no lure this plan can name.
   const rigged = new Set(out.map((r) => r.id));
   for (const id of ROD_IDS) {
-    if (!rigged.has(id)) out.push({ id, rig: ROD_RIG[id], lure: null, staged: true });
+    if (!rigged.has(id)) out.push({ id, rig: ROD_RIG[id], lure: null, staged: true, ...(shut.has(id) ? { keptEmpty: true } : {}) });
   }
+  if (out.some((r) => shut.has(r.id) && r.lure)) problems.push('more baits than rods he has open: one is on a rod he is leaving empty');
   // HOW MANY LURES COULD NOT GO WHERE THE MODEL PUT THEM -- a tie-only bait on a snap rod. The
   // seating above moves rods either way, so the caller needs this to say WHY it moved them.
   const illegal = need.filter((n) => n.tie && ROD_RIG[n.rod.id] === 'snap').length;
@@ -3630,12 +3663,12 @@ function settleTryInstead(rods, tiedOn, connOf, problems) {
     }
     if (alts.length) out.tryInstead = alts; else delete out.tryInstead;
     // AND WHAT WAS ON IT.
-    if (before.size) {
+    if (before.size || (tiedOn && tiedOn.from === 'boat')) {
       const was = before.get(r.id) || null;
       if (was && sameBait(r, was)) out.fromLast = { kept: true };
       else {
         const why = str(r.changedWhy);
-        out.fromLast = { kept: false, was: was ? baitSaid(was) : null, why };
+        out.fromLast = { kept: false, was: was ? baitSaid(was) : null, why, ...(tiedOn && tiedOn.from === 'boat' ? { from: 'boat' } : {}) };
         if (was && !why) problems.push(`${r.id}: changed from ${baitSaid(was)} to ${baitSaid(r)} with no reason given`);
       }
     }
@@ -3735,7 +3768,8 @@ export function planArgsFrom(res, candidates, ctx = {}) {
       return (same.find((t) => sameBait(t, rod)) || same[0] || {}).id || null;
     }
     : null;
-  const seat = seatRods(claimed, ctx.connectionOf, ctx.snapFirstOf, ctx.weightOf || needsInlineWeightByName, stayOf);
+  const closed = (ctx.tiedOn && ctx.tiedOn.empty && Array.isArray(ctx.tiedOn.empty.keep)) ? ctx.tiedOn.empty.keep : null;
+  const seat = seatRods(claimed, ctx.connectionOf, ctx.snapFirstOf, ctx.weightOf || needsInlineWeightByName, stayOf, closed);
   problems.push(...seat.problems);
   // A SPOON SAYS HOW IT IS RIGGED, WHETHER OR NOT IT EVER GOES IN THE WATER. Ryan, 11/6: "nothing in the html i am looking
   // at says that the spoon is supposed to be tied to a weight and if so what weight... if it is required to be on a

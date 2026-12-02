@@ -739,7 +739,9 @@ function resolveLakeKey(lakeName) {
 }
 // "mark": his labelled Garmin marks (js/modules/garmin-marks.js), 2026-10-02.
 // "boat": what is on the boat, the trays aboard and the rods (js/modules/on-the-boat-ui.js), 2026-11-30.
-var SYNC_STORES = ["plan", "spread", "catch", "chart", "layer", "report", "mark", "boat"];
+// "turn": where he turns his sweeps and where his lines go in, on a water from a landing (js/modules/turn-spots.js),
+// 2026-12-02 (his two turn spots were refused, "unknown type: turn", and stayed on the PC).
+var SYNC_STORES = ["plan", "spread", "catch", "chart", "layer", "report", "mark", "boat", "turn"];
 async function ensureSyncSchema(db) {
   try {
     await db.exec("CREATE TABLE IF NOT EXISTS sync_items (id TEXT NOT NULL, type TEXT NOT NULL, payload TEXT NOT NULL, lastModified TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (type, id))");

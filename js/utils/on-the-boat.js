@@ -22,7 +22,13 @@
  *   - EACH TRIP HE TICKS THE TRAYS ON THE BOAT. The plan picks only from those, and from what is tied on.
  *   - WHAT IS TIED ON EACH ROD is his word, and it is kept until he changes it. It is what the plan judges against
  *     (tiedOnBlock() in plan-prompt.js: a toss-up keeps it), ahead of the last saved plan, which is only what the app
- *     suggested. A rod left empty says nothing.
+ *     suggested.
+ *   - AN EMPTY ROD IS EMPTY (2026-12-02). His R5 and R6 carry only their snaps between trips ("i take the a-rigs or
+ *     whatever else was on them off so they don't get tangled"), and the plan, told they were unsaid, read R6 as
+ *     carrying an old plan's flutter spoon. Ryan: "empty needs to mean empty and available for rig... or empty and stay
+ *     that way". So once he has said anything about the rods, a rod with nothing on it is empty, free to rig; or, his
+ *     word, empty and left that way (`empty: ROD_KEEP_EMPTY`), and no plan puts anything on it. Never said anything
+ *     about the rods: the last saved plan's, as before.
  *
  *   - A SINGLE COLOUR CAN LIVE APART FROM ITS BAIT (2026-11-30, the same evening). A tray holds box entries, and one entry
  *     ("Swimbait 4\"") is many packs: his carry bag has the BioBaits, Sea Shads and Ripple Shads, while the Keitechs,
@@ -160,7 +166,22 @@ export function boatSaid(boat) {
   const aboard = new Set(boat.aboard || []);
   const leftHome = boat.trays.some((t) => !aboard.has(t.id)) || (boat.home || []).length > 0
     || Object.values(boat.colours || {}).some((m) => Object.values(m || {}).some((to) => !aboard.has(to)));
-  return leftHome || rodsSaid(boat).length > 0;
+  return leftHome || rodsSaid(boat).length > 0 || rodsEmpty(boat).keep.length > 0;
+}
+
+/** A rod he says is empty and stays that way today (12/2): its record is {lure: '', empty: ROD_KEEP_EMPTY}. */
+export const ROD_KEEP_EMPTY = 'keep';
+
+/**
+ * The rods with nothing on them, once he has said anything about the rods: {free: [ids] (empty, free to rig), keep: [ids]
+ * (empty and left that way)}. Both empty when he never has.
+ */
+export function rodsEmpty(boat, rodIds = ['R1', 'R2', 'R3', 'R4', 'R5', 'R6']) {
+  const rods = (boat && boat.rods) || {};
+  if (!Object.keys(rods).length) return { free: [], keep: [] };
+  const bare = rodIds.filter((id) => !(rods[id] && str(rods[id].lure)));
+  const kept = (id) => !!(rods[id] && rods[id].empty === ROD_KEEP_EMPTY);
+  return { free: bare.filter((id) => !kept(id)), keep: bare.filter(kept) };
 }
 
 /** The rods he set, in R1..R6 order: [{id, lure, color}]. */
@@ -213,15 +234,18 @@ export function aboardInventory(inventory, boat) {
 }
 
 /**
- * What is tied on, in tiedOnFrom()'s shape (tied-on.js), from what he said: {name, savedAt, from: 'boat', rods}, or
- * null when he set no rod. `rig` is the rod's terminal (ROD_RIG in plan-prompt.js).
+ * What is tied on, in tiedOnFrom()'s shape (tied-on.js), from what he said: {name, savedAt, from: 'boat', rods, empty
+ * ({free, keep}: rodsEmpty())}, or null when he has said nothing about the rods. `rig` is the rod's terminal (ROD_RIG in
+ * plan-prompt.js).
  */
 export function tiedOnFromBoat(boat, rig = {}) {
   const rods = rodsSaid(boat);
-  if (!rods.length) return null;
+  const empty = rodsEmpty(boat);
+  if (!rods.length && !empty.keep.length) return null;
   return {
     name: 'On the boat', savedAt: str(boat && boat.savedAt), from: 'boat',
     rods: rods.map((r) => ({ id: r.id, rig: str(rig[r.id]), role: 'troll', lure: r.lure, color: r.color })),
+    empty,
   };
 }
 
@@ -231,7 +255,9 @@ export function boatSummary(boat) {
   const aboard = new Set(boat.aboard || []);
   const n = boat.trays.filter((t) => aboard.has(t.id)).length;
   const rods = rodsSaid(boat).map((r) => r.id);
-  return `${n} of ${boat.trays.length} trays aboard${rods.length ? ` · ${rods.join(', ')} tied on` : ''}`;
+  const kept = rodsEmpty(boat).keep;
+  return `${n} of ${boat.trays.length} trays aboard${rods.length ? ` · ${rods.join(', ')} tied on` : ''}`
+    + `${kept.length ? ` · ${kept.join(', ')} left empty` : ''}`;
 }
 
 /** How a plan reads the boat: by the trip's date (the default), or always one way. The card's choices. */
