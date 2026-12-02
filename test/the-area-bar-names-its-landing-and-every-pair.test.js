@@ -7,10 +7,13 @@
 // taylors landing is closed temporarily because of a invasive grass". Read in the reports, the Taylor Creek area came
 // from one sentence: "Check Suttons Landing in Taylors Creek on Lake Wateree for live bait." Offered as one change for
 // his three points (11/8); his go, 11/9: "work on them all".
+//
+// "Both" trying every pair is in both-tries-every-pair-that-fits.test.js since 12/2: with the day laid as sweeps this
+// file took over 45 s on the GitHub runner and the Worker deploy waited on it. Split, each lays its own days.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { layAreas, runCrankbaits, MAX_PAIR_OPTIONS, landingSaid } from '../js/modules/plan-areas.js';
+import { layAreas, runCrankbaits, landingSaid } from '../js/modules/plan-areas.js';
 import { TACKLE_INVENTORY } from '../js/data/tackle-inventory.js';
 import { closureFor, dukeClosureFor, landingKey, LANDING_CLOSURES } from '../js/data/landing-closures.js';
 import { namedOnlyForBaitOrLaunch, trim } from '../js/modules/reports-this-week.js';
@@ -102,16 +105,6 @@ test('every landing check in the planner reads Duke\'s notices, and a shut landi
   assert.equal((ui.match(/\.filter\(\(l\) => !closedNow\(l\)\)/g) || []).length, 2);
   const v2 = readFileSync(new URL('../js/modules/smart-plan-v2-wiring.js', import.meta.url), 'utf8');
   assert.match(v2, /\.filter\(\(l\) => !closureFor\(r2Key, l, \{ alerts: \(lakeState && lakeState\.accessAlerts\) \|\| \[\], date: inp\.dateStr \}\)\)/);
-});
-
-test('"both" tries every pair that fits, nearest together first, the nearer the ramp first', () => {
-  const d = day([{ at: [-79.99, 33.25], name: 'Far Flats', n: 3 }, { at: [-79.99, 33.208], name: 'Near Point', n: 1 },
-                 { at: [-79.99, 33.2275], name: 'Mid Hump', n: 1 }], []);   // 2.2 km from Near Point, 2.5 from Far Flats
-  assert.ok(!d.error, d.error);
-  const twos = d.options.filter((op) => op.areas.length === 2).map((op) => op.label);
-  assert.ok(twos.length >= 1 && twos.length <= MAX_PAIR_OPTIONS, twos.join(' | '));
-  // the two nearest together lead, though the most named (Far Flats, 3) is in neither
-  assert.equal(twos[0], 'Near Point, then Mid Hump');
 });
 
 test('a place named only as where to buy bait, or to launch, is not one of a report\'s places', () => {

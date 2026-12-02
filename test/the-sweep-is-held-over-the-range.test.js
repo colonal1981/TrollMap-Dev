@@ -31,12 +31,16 @@
 //      basically the exact same depth"); and where his lines go in, set by him ("it doesn't actually need to go into
 //      clear water cove... passing in front of this area 34.37579 -80.73744 would be fine"), the two sweeps one line
 //      through it.
+//
+// The sweeps laid from where his lines go in (10) and to a turn spot (4) are in
+// where-his-lines-go-in-and-his-turn-spot-set-the-sweeps.test.js since 12/2: this file took close to the suite's 45 s
+// for one file on the GitHub runner, and the Worker deploy waits on the suite.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { corridorOf, heldLine, farTurn, farTurns, rangeAlong, HELD_MAX_TURN_DEG, HELD_STEP_M } from '../js/modules/plan-held.js';
-import { layAreas, optionLoop, optionLines, runCrankbaits, SWEEP_OUT_M } from '../js/modules/plan-areas.js';
+import { corridorOf, heldLine, farTurn, farTurns, rangeAlong, HELD_MAX_TURN_DEG } from '../js/modules/plan-held.js';
+import { layAreas, optionLoop, optionLines, runCrankbaits } from '../js/modules/plan-areas.js';
 import { TACKLE_INVENTORY } from '../js/data/tackle-inventory.js';
 import { dayPieces, metres } from '../js/utils/autopilot-route.js';
 import { turnHereRoute } from '../js/utils/sweep-day.js';
@@ -171,31 +175,6 @@ test('a way back never touches its way out but where it comes in, and goes on fr
   assert.equal(heldLine([[-79.9915, mid[0][1]], ...mid.slice(1), [-79.9885, 33.25]], { ...o, noCross: out.coords }), null);
 });
 
-test('where he puts his lines in, the sweeps go out from it and pass by it as one line, lines up to there', () => {
-  const at = [-79.9905, 33.262];
-  const day = lay({ linesIn: at });
-  assert.ok(!day.error, day.error);
-  const a = day.areas[0];
-  assert.ok(a.linesIn, 'his spot is where the lines go in');
-  assert.ok(metres(a.entry, at) <= 25, `entry ${metres(a.entry, at).toFixed(0)} m from it`);
-  assert.ok(a.near, 'lines up to it');
-  const A = a.laps.find((l) => l.sweep.arm === 'A'), B = a.laps.find((l) => l.sweep.arm === 'B');
-  assert.ok(A && B);
-  for (const l of [A, B]) assert.ok(metres(l.sweep.start, at) <= 1.5 * HELD_STEP_M + 25, `${l.sweep.arm} starts ${metres(l.sweep.start, at).toFixed(0)} m from it`);
-  // one line through it: the two ways out leave it in near opposite directions, a nudge apart at most
-  const brg = (c) => Math.atan2((c[1][0] - c[0][0]) * Math.cos(33.26 * Math.PI / 180), c[1][1] - c[0][1]) * 180 / Math.PI;
-  const d = Math.abs(((brg(A.legs[0].coords) - brg(B.legs[0].coords) + 540) % 360) - 180);
-  assert.ok(180 - d <= HELD_MAX_TURN_DEG + 1, `a ${(180 - d).toFixed(0)} degree turn passing it`);
-  // each way back comes in heading on into the other sweep's way out
-  const last = (c) => brg(c.slice(-2));
-  for (const [l, other] of [[A, B], [B, A]]) {
-    const dd = Math.abs(((last(l.legs[1].coords) - brg(other.legs[0].coords) + 540) % 360) - 180);
-    assert.ok(dd <= HELD_MAX_TURN_DEG + 1, `${l.sweep.arm}'s way back comes in ${dd.toFixed(0)} degrees off`);
-  }
-  assert.match(optionLines(day, day.options[day.options.findIndex((o) => / all day$/.test(o.label))]).join('\n'),
-    /sweeps from where you put the lines in, one way then the other/);
-});
-
 test('where his lines go in is his data: one a landing on a water, the newest kept', () => {
   const now = new Date('2026-12-01T22:00:00Z');
   const a = turnSpotRecord({ water: 'wateree_lake', landing: 'Clearwater Cove', at: [-80.73744, 34.37579], kind: LINES_IN_KIND, now });
@@ -209,20 +188,6 @@ test('where his lines go in is his data: one a landing on a water, the newest ke
   assert.deepEqual(spotsItReplaces([a, t], b, null).map((r) => r.id), [a.id], 'the old one, not his turn spots');
   assert.deepEqual(turnSpotsFor([a, b, t], 'wateree_lake', 'Clearwater Cove').map((s) => s.at), [[-80.76093, 34.38049]]);
   assert.equal(turnSpotRecord({ water: 'w', landing: 'l', at: [0, 0], kind: 'x' }), null);
-});
-
-test('a turn spot sets where the sweep that goes its way turns, out past the usual distance if that is where it is', () => {
-  const spot = [-79.99, 33.31];          // 5 km up the lake from the ramp
-  const day = lay({ turnSpots: [{ id: 'up', at: spot }] });
-  const a = day.areas[0];
-  const toSpot = a.laps.find((l) => l.sweep.turnSpot);
-  assert.ok(toSpot, a.laps.map((l) => `${l.sweep.arm} ${l.sweep.outM}`).join());
-  assert.ok(metres(toSpot.sweep.farEnd, spot) <= 450, `${metres(toSpot.sweep.farEnd, spot)} m from his spot`);
-  assert.ok(toSpot.sweep.outM > SWEEP_OUT_M, `${toSpot.sweep.outM} m out`);
-  const other = a.laps.find((l) => !l.sweep.turnSpot);
-  assert.ok(other && other.sweep.outM <= SWEEP_OUT_M + 50, 'the other way as before');
-  const i = day.options.findIndex((o) => / all day$/.test(o.label));
-  assert.match(optionLines(day, day.options[i]).join('\n'), /turning at your turn spot/);
 });
 
 test('the day ends on time: the last sweep is turned sooner where a whole one does not fit', () => {
