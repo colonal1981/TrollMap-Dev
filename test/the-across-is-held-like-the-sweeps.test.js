@@ -9,12 +9,18 @@
 // the baits that are out to be used... as long as that is possible". He chose to have it rebuilt with the held line's
 // rules before Saturday, or switched off if it could not be made right in time.
 //
+// The same evening, of the first held one leaving the other side at the point across from the island: "if everything is
+// a sweep why is it not just treated as an optional sweep... why have different programming for the other side", and "go
+// ahead and match up the across with how the code works for the sweeps". So it is the sweep's way back, laid by the same
+// code, on the other side of the channel.
+//
 // What these hold (plan-areas.js, crossOf()):
 //   1. an Across goes on from the far end on the way out's own heading, a nudge at most, and every nudge after that is
 //      30 degrees or less;
 //   2. no part of it is over water shallower than the floor (the shallow end of the reports' water);
 //   3. it never crosses the way out but where the two meet, at the far end and where the lines went in;
-//   4. it says what it held: the floor, the range, the nudge limit.
+//   4. it runs back down the other side about as far as the way out went;
+//   5. it says what it held: the floor, the range, the nudge limit.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -95,6 +101,24 @@ test('it never crosses the way out but where the two meet', () => {
     for (let i = 1; i < q.length; i++) for (let j = 1; j < w.length; j++) {
       assert.ok(!cuts(q[i - 1], q[i], w[j - 1], w[j]), `${l.sweep.arm}: leg ${i} of the Across cuts leg ${j} of the way out`);
     }
+  }
+});
+
+test('it runs back down the other side about as far as the way out went', () => {
+  // the way out keeps to the west side of the lake (the ramp's); the other side is east of the 45 ft core's middle
+  const MID = (B45[0] + B45[2]) / 2;
+  for (const l of CROSSED) {
+    const c = l.sweep.cross, out = l.legs[0].coords;
+    let outM = 0;
+    for (let k = 1; k < out.length; k++) outM += metres(out[k - 1], out[k]);
+    assert.ok(out.every((p) => p[0] < MID), 'the way out is on the west side');
+    let eastM = 0;
+    for (let k = 1; k < c.coords.length; k++) {
+      const a = c.coords[k - 1], b = c.coords[k];
+      if ((a[0] + b[0]) / 2 > MID) eastM += metres(a, b);
+    }
+    assert.ok(eastM >= 0.7 * outM, `${l.sweep.arm}: ${Math.round(eastM)} m on the other side against ${Math.round(outM)} m out`);
+    assert.ok(c.otherSideM >= 0.7 * outM, `${l.sweep.arm}: says ${c.otherSideM} m on the other side`);
   }
 });
 

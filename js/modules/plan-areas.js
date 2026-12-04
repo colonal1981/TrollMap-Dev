@@ -44,7 +44,7 @@ import { TROLL_MPH, TRANSIT_MPH } from './plan-water.js';
 import { HAND_STEER_BAND_FT } from './plan-tracks.js';
 import { LURE_KNOWLEDGE, ratedDepthOf } from '../data/lure-knowledge.js';
 import { wideTurnsOnLegs, wideRing, sharedPoint, ringStartingAt, shallowestAlong } from './plan-turns.js';
-import { corridorOf, distanceFrom, heldLine, heldLineEased, heldEaseSteps, farTurns, turnSooner, rangeAlong, HELD_STEP_M, HELD_MAX_TURN_DEG } from './plan-held.js';
+import { corridorOf, distanceFrom, heldLine, heldLineEased, heldEaseSteps, farTurns, turnSooner, rangeAlong, HELD_STEP_M, HELD_MAX_TURN_DEG, BESIDE_MAX_M } from './plan-held.js';
 
 /**
  * An area is the water within this of the place a report names: 1.5 miles. It was 3/4 mile, and in front of Pinopolis
@@ -105,11 +105,20 @@ const SWEEP_R_M = SWEEP_OUT_M + SWEEP_FARTHER_M + 500;
  * of its line's path plus half as much again (plan-held.js, HELD_ACROSS_M 300).
  */
 export const TURN_SPOT_REACH_M = 450;
-/** A crossing at a far end is at least this, and no more than this, straight over to the other bank's line. */
-export const CROSS_MIN_M = 300;
+/** The other side is read no farther than this straight out from the way out (mine). */
 export const CROSS_MAX_M = 2000;
-/** Of the other bank's water a crossing could go to, how many are laid as a held line before none is offered (mine: each is a search). */
-export const CROSS_TRIES = 3;
+/** The other side's water is read off the way out every this many metres (mine; the held line's stations are 50 m). */
+export const CROSS_STATION_M = 50;
+/**
+ * Where the channel runs straight into water shallower than the floor, the other side is the channel's own edge this far
+ * short of it (mine: as far as the held line keeps off the floor's edge, a cell either side, and as much again); and a
+ * channel is at least twice this across.
+ */
+export const CROSS_EDGE_M = 15;
+/** The other side's water read off two stations is one stretch where the two are no farther apart than this (mine). */
+export const CROSS_JOIN_M = 250;
+/** An Across is offered where the other side runs at least this, and at least 30% of the way out (mine). */
+export const CROSS_MIN_SIDE_M = 500;
 /**
  * The longest leg an Across is searched in one piece (mine; the sweeps' is HELD_MAX_LEG_M, 400 m). A longer straight leg
  * is still laid, in pieces joined; over the open water of a crossing every point is good water and every leg to 400 m
@@ -721,133 +730,179 @@ export function layAreas(o) {
     return order;
   };
   /**
-   * ACROSS AT A FAR END, HELD (12/2). The first one went straight over the channel and back down the other bank on the
-   * middle line's own path, and Ryan: "it has all kinds of sharp turns, crosses shallow water and doesn't follow in a
-   * mostly gentle way", and "the crossings are fished at trolling speed... so they need to cross in a manner that allows
-   * the baits that are out to be used... as long as that is possible". So it is laid as a held line (plan-held.js), like
-   * his sweeps: on from the way out's far end on the way out's own heading, nudged no more than his 30 degrees anywhere,
-   * never over water shallower than the floor (the shallow end of the reports' water, as his sweeps), the far bank held
-   * over the reports' range, and coming in where the lines went in on the way the day goes on (the other sweep's way out)
-   * where his nudges allow. The frame its legs are laid on: over to the other bank's water on the same line (the nearest
-   * there is no nearer by its own line than three times the straight way, so it is the other bank, not round the corner)
-   * by the shortest way over water no shallower than the floor, no more than half again the straight way (mine); back
-   * down that bank on its line, clear of this one's sweep, toward opposite where the lines went in; and over again the
-   * same way. {coords, lengthM, minutes, acrossM, backAcrossM, overMid, held}, or null where it cannot be laid that way:
-   * then no across is offered at that end. His to choose, by the chop: nothing here judges the wind.
+   * ACROSS AT A FAR END: THE SWEEP'S WAY BACK, ON THE OTHER SIDE (12/3). Ryan, of the first one: "it has all kinds of
+   * sharp turns, crosses shallow water and doesn't follow in a mostly gentle way", and "the crossings are fished at
+   * trolling speed... so they need to cross in a manner that allows the baits that are out to be used... as long as that
+   * is possible". Then, of the first held one, which left the other side at the point across from the island: "if
+   * everything is a sweep why is it not just treated as an optional sweep... why have different programming for the
+   * other side", and "go ahead and match up the across with how the code works for the sweeps".
+   *
+   * So it is laid as a sweep's way back is, by the same code, only on the other side of the channel:
+   *   - THE OTHER SIDE'S WATER, read off the way out as fished: from every CROSS_STATION_M of it, straight out toward the
+   *     deeper side (the side the way back is on), over the channel (water deeper than the range), to the first of the
+   *     reports' range beyond it, and the middle of that water; where the channel runs straight into water shallower
+   *     than the floor (a bank with none of the range on it), CROSS_EDGE_M short of that, on the channel's own edge.
+   *     Within CROSS_MAX_M, over water no shallower than the floor all the way. The longest run of those points no more
+   *     than CROSS_JOIN_M apart is the other side (mine, all three numbers).
+   *   - THE FRAME, as a sweep's (spineOf()): over to it and back from it by the shortest way over water no shallower than
+   *     the floor, water deeper than the range costing more; along it, the other side's water itself.
+   *   - THE LINE, as a sweep's way back (heldLine()): straight legs, every nudge 30 degrees or less, never over water
+   *     shallower than the floor, held over the reports' range, and beside the other side's water as a way back is
+   *     beside its way out (more than BESIDE_MAX_M off it counts as off the range); on from the far end on the way out's
+   *     own heading, or where nothing ahead can be swung over, from the end of his own turn there, as a way back starts;
+   *     never touching the way out but where the two meet; and coming in where the lines went in heading into the other
+   *     sweep's way out where his nudges allow, else as it can.
+   * {coords, lengthM, minutes, acrossM, backAcrossM, otherSideM, turnAcrossM, overMid, held}, or null where there is no other side in
+   * reach or no line like that can be laid: then that far end offers no Across. His to choose, by the chop: nothing here
+   * judges the wind.
    */
-  const bankCostMemo = new Map();
-  const bankCost = (c) => {
-    if (!bankCostMemo.has(c.cost)) {
-      const b = Float64Array.from(c.cost);
-      for (let k = 0; k < b.length; k++) if (!(Math.abs(G.d[k] - c.lineFt) <= steer)) b[k] = Infinity;
-      bankCostMemo.set(c.cost, b);
-    }
-    return bankCostMemo.get(c.cost);
-  };
-  // water no shallower than the floor, each cell alike: the frame for a crossing (and where the lines go in, whatever its
-  // water, opened by crossOf(): his start is his)
-  let crossCost = null;
   const brgOf = (a, b) => Math.atan2((b[0] - a[0]) * mPerDegLon(a[1]), (b[1] - a[1]) * M_PER_DEG_LAT);
+  const moveBy = (p, brg, m) => [p[0] + (Math.sin(brg) * m) / mPerDegLon(p[1]), p[1] + (Math.cos(brg) * m) / M_PER_DEG_LAT];
+  // the sweeps' own frame between two points (spineOf()), its two ends open whatever their water (his start is his)
+  const frameBetween = (a, b) => {
+    const fc = floorCostOf(), ca = G.cellOf(a), cb = G.cellOf(b);
+    if (ca < 0 || cb < 0) return [a, b];
+    const wa = fc[ca], wb = fc[cb];
+    fc[ca] = Math.min(wa, 1); fc[cb] = Math.min(wb, 1);
+    const t = shortestFrom(G, fc, ca, { dst: cb });
+    const path = t.prev[cb] >= 0 || ca === cb ? pathTo(t.prev, ca, cb) : null;
+    const line = path && path.length > 1 ? straighten(G, fc, path).map(G.lonLat) : null;
+    fc[ca] = wa; fc[cb] = wb;
+    if (!line) return [a, b];
+    line[0] = a; line[line.length - 1] = b;
+    return line;
+  };
   const crossOf = (c, T, lap = null, endBrg = null) => {
-    const L = c.lineFt, cost = bankCost(c);
-    if (!crossCost) {
-      crossCost = new Float64Array(n()).fill(Infinity);
-      for (let k = 0; k < crossCost.length; k++) if (G.d[k] >= heldFloor) crossCost[k] = 1;
-    }
-    const fc = crossCost;
     // the way out as he fishes it (a held lap's own way out; a loop's path along its line) and where the lines went in
     const held = !!(lap && lap.held && lap.legs && lap.legs[0] && lap.legs[0].coords.length > 1);
     const outC = held ? lap.legs[0].coords : c.path.map(G.lonLat);
+    if (outC.length < 2) return null;
     const F = outC[outC.length - 1];
     const sp = held && lap.start ? lap.start : G.lonLat(c.S);
-    const Sc = G.cellOf(sp);
-    if (Sc < 0 || outC.length < 2) return null;
-    fc[Sc] = 1;
-    if (!(fc[T] < Infinity)) return null;
     // its heading at the far end: its last leg (a loop's path over its last 150 m: a grid path steps one of eight ways)
     let k0 = outC.length - 2;
     while (k0 > 0 && metresBetween(outC[k0], F) < (held ? 1 : 150)) k0--;
     const startBrg = brgOf(outC[k0], F);
-    const tp = G.lonLat(T);
-    const [ti, tj] = ijOf(T);
-    const tT = shortestFrom(G, cost, T);
-    const fT = shortestFrom(G, fc, T), fS = shortestFrom(G, fc, Sc);
-    const r = Math.ceil(CROSS_MAX_M / cellM);
-    // The other bank's water on this line, nearest first: no nearer by its own line than three times the straight way,
-    // and over to it by water no shallower than the floor no more than half again the straight way.
-    const over = [];
-    for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
-      const dM = Math.hypot(di, dj) * cellM;
-      if (dM < CROSS_MIN_M || dM > CROSS_MAX_M) continue;
-      const i = ti + di, j = tj + dj;
-      if (i < 0 || j < 0 || i >= G.w || j >= G.h) continue;
-      const k = j * G.w + i;
-      if (!(Math.abs(G.d[k] - L) <= steer / 2) || tT.len[k] < 3 * dM || !(fT.len[k] <= 1.5 * dM)) continue;
-      over.push({ k, dM });
+    // the chart read fine (5 m) over the way out and all the water in reach of it
+    let C = null;
+    try {
+      C = corridorOf(o.daFeatures, [outC], { offsetFt: o.offsetFt, keepOut: o.koFeatures, shore: coveCrossesShore ? [] : o.shoreFeatures,
+                                              padM: CROSS_MAX_M + 150 });
+    } catch (_) { return null; }
+    // the way out every CROSS_STATION_M, with its heading there (over 100 m either way)
+    const cum = [0];
+    for (let k = 1; k < outC.length; k++) cum.push(cum[k - 1] + metresBetween(outC[k - 1], outC[k]));
+    const total = cum[cum.length - 1];
+    if (!(total > CROSS_STATION_M)) return null;
+    const at = (m) => {
+      let k = 1;
+      while (k < cum.length - 1 && cum[k] < m) k++;
+      const f = (m - cum[k - 1]) / Math.max(1e-9, cum[k] - cum[k - 1]);
+      return [outC[k - 1][0] + (outC[k][0] - outC[k - 1][0]) * f, outC[k - 1][1] + (outC[k][1] - outC[k - 1][1]) * f];
+    };
+    const stations = [];
+    for (let m = 0; m <= total + 1e-6; m += CROSS_STATION_M) {
+      stations.push({ m, p: at(m), dir: brgOf(at(Math.max(0, m - 100)), at(Math.min(total, m + 100))) });
     }
-    over.sort((x, y) => x.dM - y.dM);
-    // Clear of this bank's sweep, so the way back keeps to the other bank.
-    const blocked = new Uint8Array(n());
-    const rad = Math.ceil(150 / cellM);
-    for (const k of c.path) {
-      const [i, j] = ijOf(k);
-      for (let dj = -rad; dj <= rad; dj++) for (let di = -rad; di <= rad; di++) {
-        const i2 = i + di, j2 = j + dj;
-        if (i2 >= 0 && j2 >= 0 && i2 < G.w && j2 < G.h) blocked[j2 * G.w + i2] = 1;
+    // which side is the deeper side: the side the water is deeper on, read 100-300 m out either way, at most stations
+    const dv = (p) => { const d = C.depthAt(p); return Number.isFinite(d) ? d : -1; };
+    let vote = 0;
+    for (const st of stations) {
+      let r = 0;
+      for (const x of [100, 200, 300]) r += dv(moveBy(st.p, st.dir + Math.PI / 2, x)) - dv(moveBy(st.p, st.dir - Math.PI / 2, x));
+      vote += Math.sign(r);
+    }
+    if (!vote) return null;
+    const side = vote > 0 ? 1 : -1;
+    // the other side's water, off each station
+    const opp = [];
+    for (const st of stations) {
+      const b = st.dir + (side * Math.PI) / 2;
+      let phase = 0, chFrom = -1, chTo = -1, s = -1, e = -1;
+      for (let t = 5; t <= CROSS_MAX_M; t += 5) {
+        const v = C.depthAt(moveBy(st.p, b, t));
+        if (phase === 0) {                                   // this side, to the channel
+          if (!(v >= heldFloor)) break;
+          if (v > hi) { phase = 1; chFrom = chTo = t; }
+        } else if (phase === 1) {                            // over the channel
+          if (v > hi) { chTo = t; continue; }
+          if (v >= heldFloor) { phase = 2; s = e = t; continue; }
+          // the channel runs into the bank: its own edge, short of the shallows
+          if (chTo - chFrom >= CROSS_EDGE_M * 2) { phase = 3; s = e = Math.max(chFrom + CROSS_EDGE_M, t - CROSS_EDGE_M); }
+          break;
+        } else {                                             // the other side's range water
+          if (v >= heldFloor && v <= hi) { e = t; continue; }
+          break;
+        }
+      }
+      if (phase < 2 || chTo - chFrom < 2 * CROSS_EDGE_M) continue;
+      opp.push({ m: st.m, p: moveBy(st.p, b, (s + e) / 2), off: (s + e) / 2 });
+    }
+    if (opp.length < 2) return null;
+    // the longest run of them in reach of each other, from the far end back toward where the lines went in
+    opp.reverse();
+    let best = [], run = [opp[0]];
+    for (let k = 1; k <= opp.length; k++) {
+      if (k < opp.length && metresBetween(opp[k - 1].p, opp[k].p) <= CROSS_JOIN_M) { run.push(opp[k]); continue; }
+      if (run.length > best.length) best = run;
+      if (k < opp.length) run = [opp[k]];
+    }
+    const sideM = best.length > 1 ? lineM(best.map((q) => q.p)) : 0;
+    if (sideM < Math.max(CROSS_MIN_SIDE_M, 0.3 * total)) return null;
+    // a little steadier: each point the middle of it and its neighbours (the water's middle wanders station to station)
+    const other = best.map((q, k) => {
+      if (k === 0 || k === best.length - 1) return q.p;
+      const a = best[k - 1].p, b = best[k + 1].p;
+      return [(a[0] + q.p[0] + b[0]) / 3, (a[1] + q.p[1] + b[1]) / 3];
+    });
+    // the frame: over to it and back from it as a sweep's frame is laid, and along it
+    const over1 = frameBetween(F, other[0]), over2 = frameBetween(other[other.length - 1], sp);
+    const spine = [...over1, ...other.slice(1, -1), ...over2];
+    const ho = { rangeFt: heldRange, floorFt: heldFloor, depthAt: C.depthAt, shallowAt: C.shallowAt, noCross: outC,
+                 beside: distanceFrom(C, other), maxTurnDeg: HELD_MAX_TURN_DEG, maxLegM: CROSS_MAX_LEG_M };
+    // on from the far end on its own heading, the turn spread over the crossing in his nudges; coming in on the way the
+    // day goes on where his nudges allow, else as it can (one search: endBrgSoft)
+    let h = heldLine(spine, { ...ho, startBrg, endBrg, endBrgSoft: true }), turn = null;
+    // where that cannot be laid (the far end in a cove mouth or against a bank, nothing ahead to swing over), his own turn
+    // at the far end first, as a sweep's way back starts (farTurns(): his usual width and then his widest, either side),
+    // and on from its end on its heading
+    if (!h) {
+      const turns = farTurns(F, startBrg, { ...ho, rangeFt: heldRange });
+      const widths = [...new Set(turns.map((t) => t.acrossM))];
+      // turned round, he is headed back the way the other side runs: over to it a crossing's width on along it, not back
+      // to opposite the far end behind him
+      const along = [0];
+      for (let k = 1; k < other.length; k++) along.push(along[k - 1] + metresBetween(other[k - 1], other[k]));
+      for (const t of turns.filter((x) => x.acrossM === widths[0] || x.acrossM === widths[widths.length - 1])) {
+        const a0 = t.arc.length > 1 ? t.arc[t.arc.length - 2] : F, a1 = t.arc[t.arc.length - 1];
+        const D = metresBetween(t.at, other[0]);
+        let j = 0;
+        while (j < other.length - 2 && along[j] < D) j++;
+        const spineT = [...frameBetween(t.at, other[j]), ...other.slice(j + 1, -1), ...over2];
+        h = heldLine(spineT, { ...ho, startBrg: brgOf(a0, a1), endBrg, endBrgSoft: true });
+        if (h) { turn = t; break; }
       }
     }
-    // Back down that bank for a good part of the sweep's length (0.4 to 1.3 times it, along that bank's line), to where
-    // the way over again to where the lines went in is shortest: the deep water crossed as little as the bank allows
-    // (12/3, mine; it went to opposite a quarter of the way out, and on Wateree from the island that left a mile and more
-    // of the channel's middle to troll back over).
-    const armM = c.alongM;
-    const tried = [];
-    let laid = 0;
-    for (const { k: X1, dM } of over) {
-      // each try that gets as far as laying a line is a search over the whole of it: three at most (mine)
-      if (tried.length >= 10 || laid >= CROSS_TRIES) break;
-      const at = G.lonLat(X1);
-      if (tried.some((q) => metresBetween(q, at) < 300)) continue;
-      tried.push(at);
-      const wasBlocked = blocked[X1];
-      blocked[X1] = 0;
-      const tX = shortestFrom(G, cost, X1, { blocked });
-      blocked[X1] = wasBlocked;
-      let X2 = -1, bd = Infinity;
-      for (let k = 0; k < n(); k++) {
-        if (!(tX.len[k] >= 0.4 * armM && tX.len[k] <= 1.3 * armM) || !(Math.abs(G.d[k] - L) <= steer / 2) || !(fS.len[k] < bd)) continue;
-        bd = fS.len[k]; X2 = k;
+    if (!h) return null;
+    const coords = turn ? [F, ...turn.arc.slice(0, -1), ...h.coords] : h.coords;
+    // how far over each way, and how much of it is on the other side (within BESIDE_MAX_M of its water)
+    const bes = ho.beside;
+    let firstOn = -1, lastOn = -1, onM = 0, walked = 0;
+    for (let k = 1; k < coords.length; k++) {
+      const a = coords[k - 1], b = coords[k], m = metresBetween(a, b), n = Math.max(1, Math.ceil(m / 10));
+      for (let t = 0; t < n; t++) {
+        const p = [a[0] + ((b[0] - a[0]) * (t + 0.5)) / n, a[1] + ((b[1] - a[1]) * (t + 0.5)) / n];
+        if (bes.distAt(p) <= BESIDE_MAX_M) { onM += m / n; if (firstOn < 0) firstOn = walked; lastOn = walked + m / n; }
+        walked += m / n;
       }
-      if (X2 < 0 || !(bd < fS.len[X1] - 500)) continue;
-      // the frame: over by the floor's water, down the bank on its line, over again by the floor's water
-      const over1 = straighten(G, fc, pathTo(fT.prev, T, X1)).map(G.lonLat);
-      const along = straighten(G, cost, pathTo(tX.prev, X1, X2), blocked).map(G.lonLat);
-      const over2 = straighten(G, fc, pathTo(fS.prev, Sc, X2)).map(G.lonLat).reverse();
-      const spine = [F, ...over1.slice(1), ...along.slice(1), ...over2.slice(1, -1), sp];
-      const C = corridorFor([spine, outC]);
-      if (!C) continue;
-      laid++;
-      const ho = { rangeFt: heldRange, floorFt: heldFloor, depthAt: C.depthAt, shallowAt: C.shallowAt, startBrg, noCross: outC,
-                   maxTurnDeg: HELD_MAX_TURN_DEG };
-      // coming in on the way the day goes on where his nudges allow, else as it can (one search: endBrgSoft)
-      const h = heldLine(spine, { ...ho, endBrg, endBrgSoft: true, maxLegM: CROSS_MAX_LEG_M });
-      if (!h) continue;
-      // how far over each way: along the line to where it comes nearest the other bank's water it was laid to
-      const upTo = (p) => {
-        let kb = 0, dmin = Infinity;
-        h.coords.forEach((q, k) => { const d = metresBetween(q, p); if (d < dmin) { dmin = d; kb = k; } });
-        return kb;
-      };
-      const k1 = upTo(at), k2 = upTo(G.lonLat(X2));
-      const acrossM = h.legsM.slice(0, k1).reduce((a, b) => a + b, 0);
-      const backAcrossM = h.legsM.slice(Math.max(k1, k2)).reduce((a, b) => a + b, 0);
-      const lengthM = Math.round(h.lengthM);
-      return { coords: h.coords, lengthM, minutes: Math.round(minutesFor(lengthM, TROLL_MPH)), acrossM: Math.round(acrossM || dM),
-               backAcrossM: Math.round(backAcrossM), overMid: [(tp[0] + at[0]) / 2, (tp[1] + at[1]) / 2],
-               held: { headings: h.headings, legsM: h.legsM, inRange: Math.round(h.inRange * 100) / 100, shallowestFt: h.shallowestFt,
-                       maxTurnDeg: HELD_MAX_TURN_DEG, floorFt: heldFloor, rangeFt: heldRange } };
     }
-    return null;
+    if (firstOn < 0) return null;
+    const lengthM = Math.round(walked);
+    return { coords, lengthM, turnAcrossM: turn ? turn.acrossM : null, minutes: Math.round(minutesFor(lengthM, TROLL_MPH)), acrossM: Math.round(firstOn),
+             backAcrossM: Math.round(walked - lastOn), otherSideM: Math.round(onM),
+             overMid: [(F[0] + other[0][0]) / 2, (F[1] + other[0][1]) / 2],
+             held: { headings: h.headings, legsM: h.legsM, inRange: Math.round(h.inRange * 100) / 100, shallowestFt: h.shallowestFt,
+                     maxTurnDeg: HELD_MAX_TURN_DEG, floorFt: heldFloor, rangeFt: heldRange } };
   };
   /**
    * THE OPEN WATER A WIND HAS TO BUILD CHOP IN, from `pt` toward each of the eight compass points (N, NE, ... NW): metres
@@ -879,8 +934,7 @@ export function layAreas(o) {
   // path (12/1: from his lines-in spot that path went round the point into the Clearwater cove mouth before turning down
   // the lake, and the way out went with it). The contour's path only where there is no such way.
   let floorCost = null;
-  const spineOf = (path) => {
-    const S0 = path[0], T0 = path[path.length - 1];
+  const floorCostOf = () => {
     if (!floorCost) {
       floorCost = new Float64Array(n()).fill(Infinity);
       for (let k = 0; k < n(); k++) {
@@ -888,6 +942,11 @@ export function layAreas(o) {
         if (d >= heldFloor) floorCost[k] = 1 + (d > hi ? ((d - hi) / steer) ** 2 : 0);
       }
     }
+    return floorCost;
+  };
+  const spineOf = (path) => {
+    const S0 = path[0], T0 = path[path.length - 1];
+    floorCostOf();
     if (!(floorCost[T0] < Infinity)) return path;
     const sp = shortestFrom(G, floorCost, S0, { dst: T0 });
     const p2 = sp.prev[T0] >= 0 ? pathTo(sp.prev, S0, T0) : null;

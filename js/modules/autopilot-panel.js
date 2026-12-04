@@ -677,7 +677,9 @@ function askFarEnd(i, p, sw) {
   const lines = [`Same side: back beside it to where the lines went in, ${distText(back)}`];
   const choices = [{ id: 'same', label: 'Same side' }];
   if (sw.cross && Array.isArray(sw.cross.coords) && sw.cross.coords.length > 1) {
-    lines.push(`Across: ${distText(sw.cross.acrossM)} over, back down the other bank and over again, ${distText(sw.cross.lengthM)} in all`);
+    // the other side's own length where the plan says it (12/3: the Across is the sweep's way back on the other side)
+    const down = Number.isFinite(sw.cross.otherSideM) && sw.cross.otherSideM > 0 ? `${distText(sw.cross.otherSideM)} down the other side` : 'back down the other bank';
+    lines.push(`Across: ${distText(sw.cross.acrossM)} over, ${down} and over again, ${distText(sw.cross.lengthM)} in all`);
     choices.push({ id: 'cross', label: 'Across' });
   }
   if (sw.farther && Array.isArray(sw.farther.coords) && sw.farther.coords.length > 1) {
