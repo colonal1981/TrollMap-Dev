@@ -14,7 +14,10 @@
 //   3. the saved plan file carries each lap's ring, the water and the wood, and reads back into a plan the box can be
 //      sent: every leg's line, the laps one way with their rings, the stops, and the popups with their rods;
 //   4. the app does each of those where it should: kept where a plan is built or loaded, put back on load, the piece
-//      kept and taken up again by the steering panel.
+//      kept and taken up again by the steering panel;
+//   5. a day that is one troll (12/1: its laps drawn as one track, "Troll · 21-43 ft") is no different: found 12/3 in
+//      his Dec 5 plan, saved with no plan block, because the troll's track was read by its name as a leg the plan did
+//      not have, and a reload would not have put the plan back.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -164,4 +167,61 @@ test('4. kept where a plan is built or loaded, put back on load, the piece kept 
   assert.match(panel, /dropPopAsks\(\);\n  keepDay\(window\._planV2, S\.day\);/, 'each piece sent is kept');
   assert.match(panel, /day\.stay = day\.i;\n    keepDay\(window\._planV2, day\);/, 'going round a lap is kept');
   assert.equal((panel.match(/S\.day = null;\n  keepDay\(window\._planV2, null\);/g) || []).length, 2, 'a tapped route and an option take the box off the plan');
+});
+
+test('5. one troll: the file carries its plan and each lap\'s line, and a reload or a load puts it back for the box', async () => {
+  const { assemblePlan } = await import('../js/modules/plan-assemble.js');
+  const { materialisePlan } = await import('../js/modules/plan-tracks.js');
+  const { planToTimeline, installTimeline } = await import('../js/modules/plan-to-timeline.js');
+  const { collectPlan } = await import('../js/modules/plan-builder.js');
+  const { boxPlanFromSaved } = await import('../js/modules/saved-plan-alerts.js');
+  const { dayPieces } = await import('../js/utils/autopilot-route.js');
+  const { state } = await import('../js/core/state.js');
+  // a sweep out and back from where the lines go in, the back starting where the out ends: one troll
+  const leg = (id, pts) => {
+    let lengthM = 0;
+    for (let k = 1; k < pts.length; k++) lengthM += Math.hypot((pts[k][0] - pts[k - 1][0]) * 111320 * Math.cos(34.38 * Math.PI / 180), (pts[k][1] - pts[k - 1][1]) * 110540);
+    return { runId: id, runIndex: 1, startM: 0, lengthM, depthFt: 22.4, start: pts[0], end: pts[pts.length - 1], coordinates: pts,
+             passes: [], support: null };
+  };
+  const out = Array.from({ length: 11 }, (_, i) => [-80.72 + 0.004 * i, 34.38]);
+  const back = Array.from({ length: 11 }, (_, i) => [-80.68 - 0.004 * i, 34.38 + (i ? 0.0004 : 0)]);
+  const plan = assemblePlan({
+    candidates: [leg('w#area1-lap1-out', out), leg('w#area1-lap1-back', back)],
+    launch: [-80.73, 34.38], loadout: { rods: [
+      { id: 'R1', rig: 'fluoro', role: 'troll', lure: 'A-Rig Medium', color: 'Blueback Herring' },
+      { id: 'R5', rig: 'snap', role: 'troll', lure: 'Flutter Spoon 3/4oz', color: 'Chrome' }] },
+    slug: 'wateree_lake', water: 'Lake Wateree, SC', ramp: 'Clearwater Cove', launchTime: '09:00', returnTime: '17:00',
+    usableAh: 80, deploy: { 'w#area1-lap1-out': { port: 'R1', starboard: 'R5' }, 'w#area1-lap1-back': { port: 'R1', starboard: 'R5' } },
+  });
+  const laps = plan.legs.filter((l) => l.type === 'troll');
+  assert.equal(laps.length, 2);
+  state.DATA = { waypoints: [], tracks: [] };
+  materialisePlan(plan, { launch: [-80.73, 34.38], win: {} });
+  const troll = state.DATA.tracks.find((t) => /^Troll/.test(t.name));
+  assert.ok(troll, `one track for the troll: ${state.DATA.tracks.map((t) => t.name).join(', ')}`);
+  assert.deepEqual(troll.trollLegIds, laps.map((l) => l.id));
+  // the plan on the map, as a reload reads it
+  assert.ok(onTheMap(plan, state.DATA.tracks), 'a reload puts it back');
+  installTimeline(window, planToTimeline(plan));
+  window._planV2 = plan;
+  window._planV2Result = null;
+  const file = JSON.parse(JSON.stringify(collectPlan()));
+  assert.ok(file.plan, 'the file carries its plan block');
+  assert.deepEqual(file.gpx.trackList.find((t) => /^Troll/.test(t.name)).trollLegIds, laps.map((l) => l.id));
+  for (const l of laps) {
+    const saved = file.plan.legs.find((x) => x.id === l.id);
+    assert.equal(saved.coordinates.length, l.coordinates.length, `${l.id}: its line on the leg, the troll's track draws them all`);
+  }
+  assert.equal(file.plan.legs.find((x) => x.type === 'transit').coordinates, undefined, 'a leg with its own track: the line is the track');
+  const box = boxPlanFromSaved(file);
+  assert.ok(canSteer(box));
+  for (const l of laps) {
+    const b = box.legs.find((x) => x.id === l.id);
+    assert.ok(b.coordinates.every((q, k) => Math.abs(q[0] - l.coordinates[k][0]) < 1e-6 && Math.abs(q[1] - l.coordinates[k][1]) < 1e-6), `${l.id} has its line back`);
+  }
+  assert.ok(dayPieces(box).length >= 1, 'the box can be sent it');
+  assert.ok(onTheMap(box, state.DATA.tracks), 'and a reload after a load puts it back too');
+  // the track drawn back from the file says which laps it draws (plan-builder.js restorePlanView())
+  assert.match(read('../js/modules/plan-builder.js'), /trollLegIds: trollLegIds\.slice\(\)/);
 });

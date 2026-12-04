@@ -45,15 +45,26 @@ export function planSig(plan) {
 }
 
 /**
+ * The legs of the plan a track of it draws: a leg's own track is named for it (`L3 · 27 ft`), and one troll's track,
+ * "Troll · 21-43 ft", draws all of its laps and says which (`trollLegIds`, plan-tracks.js). 12/3: read by its name
+ * alone, the troll's track was no leg of the plan, so since the day became one troll (12/1) a reload did not put the
+ * plan back and the saved file had no plan block (collectPlan()). Mine, found reading his Dec 5 plan.
+ */
+export function trackLegIds(t) {
+  if (t && Array.isArray(t.trollLegIds) && t.trollLegIds.length) return t.trollLegIds.map(String);
+  return [String((t && t.name) || '').split('·')[0].trim()];
+}
+
+/**
  * Whether the plan is the one on the map: the plan's own tracks (not one he loaded himself, not another option's) are
- * there and every one of them is a leg of it. A map he cleared with New has none, and the plan stays put away.
+ * there and every leg each one draws is a leg of it. A map he cleared with New has none, and the plan stays put away.
  */
 export function onTheMap(plan, tracks) {
   if (!plan || !Array.isArray(plan.legs)) return false;
   const own = (tracks || []).filter((t) => t && (t.smartPlan || t.scoutRoute) && !(t.option > 0));
   if (!own.length) return false;
   const ids = new Set(plan.legs.map((l) => l.id));
-  return own.every((t) => ids.has(String(t.name || '').split('·')[0].trim()));
+  return own.every((t) => trackLegIds(t).every((id) => ids.has(id)));
 }
 
 let keptRef = null;

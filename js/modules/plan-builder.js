@@ -10,7 +10,7 @@
 
 import { state, CF_WORKER_URL } from "../core/state.js";
 import { alertsFromSaved, boxPlanFromSaved } from "./saved-plan-alerts.js";
-import { keepPlan } from "../utils/kept-day.js";
+import { keepPlan, trackLegIds } from "../utils/kept-day.js";
 import { esc } from "../utils/escape.js";
 import { planIssues, planIssuesHtml } from "./plan-issues.js";
 import { renderSmartPlanUI } from "./smart-plan-ui.js";
@@ -269,8 +269,9 @@ export function collectPlan(){
     // carries one per option beside the plan's legs, and counting them left every such day's file
     // without its plan block (his plans of 10/6, Murray from Hilton). Drawn again from a saved plan, the
     // track has only its name to say so.
+    // (one troll's track draws all of its laps: trackLegIds())
     const onScreen = new Set((state.DATA.tracks || []).filter((t) => !t.option && !optionOfTrack(t.name, v2raw.options))
-      .map((t) => String(t.name || '').split('·')[0].trim()).filter(Boolean));
+      .flatMap(trackLegIds).filter(Boolean));
     if (!onScreen.size) return v2raw;           // nothing drawn to check against
     const planned = new Set(v2raw.legs.map((l) => l.id));
     const shared = [...onScreen].filter((id) => planned.has(id)).length;
@@ -280,6 +281,8 @@ export function collectPlan(){
       + 'omitting the plan block rather than exporting another day\'s numbers.');
     return null;
   })();
+  // the laps one troll's track draws, which have no track of their own (trackLegIds())
+  const inTroll = new Set((state.DATA.tracks || []).flatMap((t) => (Array.isArray(t.trollLegIds) ? t.trollLegIds : [])));
   const species = [...document.querySelectorAll('#planSpeciesChecks input:checked')].map(c=>c.value);
   const lakeVal = gV('planLake');
   // isRiverWater, NOT isPlanRiverValue. The prefix only ever marked the six curated entries, and
@@ -635,6 +638,10 @@ export function collectPlan(){
           ? l.again.map((q) => [Math.round(q[0] * 1e7) / 1e7, Math.round(q[1] * 1e7) / 1e7]) : undefined,
         // AND WHAT A SWEEP'S FAR END OFFERS (2026-11-30): its far end, across, and farther, for the steering panel.
         sweep: l.sweep && typeof l.sweep === 'object' ? sweepSaved(l.sweep) : undefined,
+        // A LAP OF ONE TROLL HAS NO TRACK OF ITS OWN (12/3): the troll's one track draws all of its laps, so each lap's
+        // line goes on the leg, rounded as the rings are, for the box to be sent it again (boxPlanFromSaved()).
+        coordinates: Array.isArray(l.coordinates) && l.coordinates.length > 1 && inTroll.has(l.id)
+          ? l.coordinates.map((q) => [Math.round(q[0] * 1e7) / 1e7, Math.round(q[1] * 1e7) / 1e7]) : undefined,
         envelope: Array.isArray(l.envelope) && l.envelope.length ? l.envelope : undefined,
         envelopeStepM: Array.isArray(l.envelope) && l.envelope.length ? (l.envelopeStepM ?? undefined) : undefined,
         wood: Array.isArray(l.wood) && l.wood.length ? l.wood : undefined,
@@ -680,7 +687,9 @@ export function collectPlan(){
       // `pts` is [lat, lon], the way GPX writes it and the way `state.DATA.tracks` holds it --
       // NOT the [lon, lat] the plan uses everywhere else. It is in the `gpx` block, beside the
       // count it belongs to, for exactly that reason.
-      trackList: state.DATA.tracks.map(t=>({name:t.name, points:t.pts.length, pts:t.pts})),
+      // one troll's track says which laps it draws (12/3), so a plan read back is the plan the map shows
+      trackList: state.DATA.tracks.map(t=>({name:t.name, points:t.pts.length, pts:t.pts,
+        ...(Array.isArray(t.trollLegIds) && t.trollLegIds.length ? { trollLegIds: t.trollLegIds.slice() } : {})})),
       // No `routeList`: it carried the cue lines, the routes he made boundaries from, and those went
       // on 2026-11-28 (plan-tracks.js; the phone's popups say it now).
     },
@@ -868,7 +877,11 @@ function restorePlanView(p) {
         return { name: t.name, pts: t.pts, scoutRoute: true, smartPlan: true, legId,
                  option: op.n, like: !op.own, color: optionColor(op) };
       }
+      // the laps a troll's track draws, from the file or its card (a file saved before 12/3 has them on the card only)
+      const trollLegIds = Array.isArray(t.trollLegIds) && t.trollLegIds.length ? t.trollLegIds
+        : tm && c && Array.isArray(c.trollLegIds) ? c.trollLegIds : null;
       return { name: t.name, pts: t.pts, scoutRoute: true, smartPlan: true, legId,
+               ...(trollLegIds ? { trollLegIds: trollLegIds.slice() } : {}),
                color: c ? c.color : undefined, dashed: !!c && c.legType === 'transit',
                loopHome: (loopOf(legOf.get(legId)) || {}).half === 'back' };
     });
