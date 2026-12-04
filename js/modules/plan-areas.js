@@ -839,11 +839,16 @@ export function layAreas(o) {
       opp.push({ m: st.m, p: moveBy(st.p, b, (s + e) / 2), off: (s + e) / 2 });
     }
     if (opp.length < 2) return null;
-    // the longest run of them in reach of each other, from the far end back toward where the lines went in
+    // the longest run of them in reach of each other, from the far end back toward where the lines went in; a point
+    // out of reach of the one before when the next is in reach of it is a ray that found something else (a hump, a
+    // point's far side), and is passed over rather than breaking the run (12/4: on his island sweep one such point cut
+    // the other side across from the island off the rest, and the Across came back beside his way back for a kilometre)
     opp.reverse();
     let best = [], run = [opp[0]];
     for (let k = 1; k <= opp.length; k++) {
-      if (k < opp.length && metresBetween(opp[k - 1].p, opp[k].p) <= CROSS_JOIN_M) { run.push(opp[k]); continue; }
+      const last = run[run.length - 1];
+      if (k < opp.length && metresBetween(last.p, opp[k].p) <= CROSS_JOIN_M) { run.push(opp[k]); continue; }
+      if (k + 1 < opp.length && metresBetween(last.p, opp[k + 1].p) <= CROSS_JOIN_M) continue;
       if (run.length > best.length) best = run;
       if (k < opp.length) run = [opp[k]];
     }

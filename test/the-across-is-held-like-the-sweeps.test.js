@@ -19,7 +19,8 @@
 //      30 degrees or less;
 //   2. no part of it is over water shallower than the floor (the shallow end of the reports' water);
 //   3. it never crosses the way out but where the two meet, at the far end and where the lines went in;
-//   4. it runs back down the other side about as far as the way out went;
+//   4. it runs back down the other side about as far as the way out went, a hump in the channel and all (12/4: on his
+//      island sweep one odd point cut the other side across from the island off the rest);
 //   5. it says what it held: the floor, the range, the nudge limit.
 
 import { test } from 'node:test';
@@ -119,6 +120,23 @@ test('it runs back down the other side about as far as the way out went', () => 
     }
     assert.ok(eastM >= 0.7 * outM, `${l.sweep.arm}: ${Math.round(eastM)} m on the other side against ${Math.round(outM)} m out`);
     assert.ok(c.otherSideM >= 0.7 * outM, `${l.sweep.arm}: says ${c.otherSideM} m on the other side`);
+  }
+});
+
+test('a hump in the channel does not cut the other side short', () => {
+  // a 35 ft hump in the 45 ft core half way along each sweep: the one station whose line over the channel finds it reads
+  // it as the other side, and the run of the other side's water is not broken there
+  const hump = (lat) => band([-79.9902, lat, -79.9898, lat + 0.0003], null, 35);
+  const DAY2 = layAreas({ ramp: RAMP, daFeatures: [...LAKE, hump(33.2755), hump(33.2545)],
+                          places: [{ at: [-79.995, 33.265], name: 'By the ramp', n: 4, why: 'x' }], waterFt: WATER, fishFt: [20, 23],
+                          windowMin: 540, stopMin: 0, cranks: runCrankbaits(TACKLE_INVENTORY), launchTime: '07:00' });
+  const crossed = DAY2.areas[0].laps.filter((l) => l.sweep && l.sweep.cross);
+  assert.ok(crossed.length >= 1);
+  for (const l of crossed) {
+    const out = l.legs[0].coords;
+    let outM = 0;
+    for (let k = 1; k < out.length; k++) outM += metres(out[k - 1], out[k]);
+    assert.ok(l.sweep.cross.otherSideM >= 0.7 * outM, `${l.sweep.arm}: ${l.sweep.cross.otherSideM} m on the other side against ${Math.round(outM)} m out`);
   }
 });
 
