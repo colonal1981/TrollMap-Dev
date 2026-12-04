@@ -212,7 +212,8 @@ function crossTest(line) {
  * THE HELD LINE from `spine[0]` to its last point. o: {rangeFt: [lo, hi], floorFt, depthAt, shallowAt, beside?: {distAt},
  * noCross?: [[lon, lat]...] (a line no leg may touch but at this line's own last point), viaM? (metres along the spine
  * where the line passes by the spine's own point, through it or one HELD_STEP_M out on its deeper side, nudged there
- * as anywhere: where the lines go in, between his two sweeps, "passing in front of this area"), endBrg? (radians: the last leg within the nudge limit of it, so the line goes on into the next one), minLegM,
+ * as anywhere: where the lines go in, between his two sweeps, "passing in front of this area"), endBrg? (radians: the last leg within the nudge limit of it, so the line goes on into the next one), endBrgSoft? (true: where no
+ * last leg is, the best that comes in at all, from the same search), minLegM,
  * maxTurnDeg}. {coords, headings (true degrees), legsM, inRange (0-1), shallowestFt, lengthM} or null where no
  * line of legs that long and nudges that small stays off water shallower than the floor.
  */
@@ -223,7 +224,9 @@ export function heldLine(spine, o) {
   const minLeg = o.minLegM || HELD_MIN_LEG_M;
   const maxTurn = ((o.maxTurnDeg || HELD_MAX_TURN_DEG) * Math.PI) / 180;
   const perDeg = o.nudgeCostPerDegM != null ? o.nudgeCostPerDegM : HELD_NUDGE_COST_PER_DEG_M;
-  const stationM = HELD_STATION_M, maxLegM = HELD_MAX_LEG_M, offsets = ACROSS_OFFSETS;
+  const stationM = HELD_STATION_M, maxLegM = o.maxLegM || HELD_MAX_LEG_M, offsets = ACROSS_OFFSETS;
+  // read once: the leg search below asks these millions of times, of option objects of many shapes
+  const depthAt = o.depthAt, shallowAt = o.shallowAt, beside = o.beside || null, meetAt = o.meetAt || null;
   const cum = [0];
   for (let k = 1; k < spine.length; k++) cum.push(cum[k - 1] + metres(spine[k - 1], spine[k]));
   const total = cum[cum.length - 1];
@@ -254,16 +257,16 @@ export function heldLine(spine, o) {
       // which side is the lake: the side whose water is deeper, read out across the spine until the two differ
       let sgn = 0;
       for (let d = HELD_STEP_M; d <= HELD_ACROSS_M && !sgn; d += HELD_STEP_M) {
-        const l = o.depthAt(move(viaP, dir - Math.PI / 2, d)), r = o.depthAt(move(viaP, dir + Math.PI / 2, d));
+        const l = depthAt(move(viaP, dir - Math.PI / 2, d)), r = depthAt(move(viaP, dir + Math.PI / 2, d));
         const lv = Number.isFinite(l) ? l : -1, rv = Number.isFinite(r) ? r : -1;
         if (Math.abs(lv - rv) >= 1) sgn = rv > lv ? 1 : -1;
       }
       const side = sgn ? move(viaP, dir + (sgn * Math.PI) / 2, HELD_STEP_M) : null;
-      if (side && o.shallowAt(side) >= floor) { list.push(nodes.length); nodes.push({ i, p: side }); }
+      if (side && shallowAt(side) >= floor) { list.push(nodes.length); nodes.push({ i, p: side }); }
     } else {
       for (const off of offsets) {
         const p = off ? move(c, dir + Math.PI / 2, off) : c;
-        if (!(o.shallowAt(p) >= floor)) continue;
+        if (!(shallowAt(p) >= floor)) continue;
         list.push(nodes.length); nodes.push({ i, p });
       }
     }
@@ -281,14 +284,14 @@ export function heldLine(spine, o) {
       const endPt = t === 0 || t === n;
       // the two ends of the whole line are where the caller put them (the start, a far end): their own water is theirs
       const isEnd = (t === 0 && A.fixed) || (t === n && B.fixed);
-      if (!isEnd && !(o.shallowAt(p) >= floor)) return null;
+      if (!isEnd && !(shallowAt(p) >= floor)) return null;
       const w = endPt ? step / 2 : step;
-      const d = o.depthAt(p);
+      const d = depthAt(p);
       if (!(d >= lo && d <= hi)) out += w * (1 + (Number.isFinite(d) ? (d < lo ? lo - d : d - hi) : HELD_OFF_FT) / HELD_OFF_FT);
-      if (o.beside) {
-        const dd = o.beside.distAt(p);
+      if (beside) {
+        const dd = beside.distAt(p);
         if (dd > BESIDE_MAX_M) out += w;
-        else if (o.meetAt && dd < HELD_APART_M && metres(p, o.meetAt) > HELD_APART_M) out += w * (1 + (HELD_APART_M - dd) / HELD_APART_STEP_M);
+        else if (meetAt && dd < HELD_APART_M && metres(p, meetAt) > HELD_APART_M) out += w * (1 + (HELD_APART_M - dd) / HELD_APART_STEP_M);
       }
     }
     return out;
@@ -332,11 +335,18 @@ export function heldLine(spine, o) {
       if (v < best[e]) { best[e] = v; from[e] = f; }
     }
   }
-  let end = -1;
-  for (const e of into[byStation[nS][0]]) {
-    if (o.endBrg != null && angDiff(edges[e].brg, o.endBrg) > maxTurn) continue;
-    if (best[e] < Infinity && (end < 0 || best[e] < best[end])) end = e;
-  }
+  const endOf = (brg) => {
+    let end = -1;
+    for (const e of into[byStation[nS][0]]) {
+      if (brg != null && angDiff(edges[e].brg, brg) > maxTurn) continue;
+      if (best[e] < Infinity && (end < 0 || best[e] < best[end])) end = e;
+    }
+    return end;
+  };
+  // where none comes in within the nudge limit of endBrg and the caller said so (endBrgSoft), the best that comes in at all:
+  // the same search, not a second one
+  let end = endOf(o.endBrg);
+  if (end < 0 && o.endBrg != null && o.endBrgSoft) end = endOf(null);
   if (end < 0) return null;
   const chain = [];
   for (let e = end; e >= 0; e = from[e]) chain.push(e);

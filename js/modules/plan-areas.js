@@ -44,7 +44,7 @@ import { TROLL_MPH, TRANSIT_MPH } from './plan-water.js';
 import { HAND_STEER_BAND_FT } from './plan-tracks.js';
 import { LURE_KNOWLEDGE, ratedDepthOf } from '../data/lure-knowledge.js';
 import { wideTurnsOnLegs, wideRing, sharedPoint, ringStartingAt, shallowestAlong } from './plan-turns.js';
-import { corridorOf, distanceFrom, heldLine, heldLineEased, heldEaseSteps, farTurns, turnSooner, rangeAlong, HELD_STEP_M } from './plan-held.js';
+import { corridorOf, distanceFrom, heldLine, heldLineEased, heldEaseSteps, farTurns, turnSooner, rangeAlong, HELD_STEP_M, HELD_MAX_TURN_DEG } from './plan-held.js';
 
 /**
  * An area is the water within this of the place a report names: 1.5 miles. It was 3/4 mile, and in front of Pinopolis
@@ -108,6 +108,14 @@ export const TURN_SPOT_REACH_M = 450;
 /** A crossing at a far end is at least this, and no more than this, straight over to the other bank's line. */
 export const CROSS_MIN_M = 300;
 export const CROSS_MAX_M = 2000;
+/** Of the other bank's water a crossing could go to, how many are laid as a held line before none is offered (mine: each is a search). */
+export const CROSS_TRIES = 3;
+/**
+ * The longest leg an Across is searched in one piece (mine; the sweeps' is HELD_MAX_LEG_M, 400 m). A longer straight leg
+ * is still laid, in pieces joined; over the open water of a crossing every point is good water and every leg to 400 m
+ * one to weigh, and it laid his day's Across three times slower for the same line.
+ */
+export const CROSS_MAX_LEG_M = 200;
 /** A landing this close to where he launches is his ramp (his own spot by Clearwater Cove is 220 m from it). */
 export const RAMP_SAME_M = 300;
 /** At most this many two-area options, nearest together first: the bar is a list he reads on a phone. Mine. */
@@ -713,11 +721,19 @@ export function layAreas(o) {
     return order;
   };
   /**
-   * ACROSS AT A FAR END: straight over the channel to the other bank's water on the same line, the nearest there is no
-   * nearer by its own line than three times the straight way (so it is the other bank, not round the corner), back down
-   * that bank on its line, clear of this one's sweep, to opposite where the lines went in, and straight back over. The
-   * crossings are over charted water only. {coords, lengthM, minutes, acrossM, backAcrossM}, or null where the line has
-   * no other bank in reach. His to choose, by the chop: nothing here judges the wind.
+   * ACROSS AT A FAR END, HELD (12/2). The first one went straight over the channel and back down the other bank on the
+   * middle line's own path, and Ryan: "it has all kinds of sharp turns, crosses shallow water and doesn't follow in a
+   * mostly gentle way", and "the crossings are fished at trolling speed... so they need to cross in a manner that allows
+   * the baits that are out to be used... as long as that is possible". So it is laid as a held line (plan-held.js), like
+   * his sweeps: on from the way out's far end on the way out's own heading, nudged no more than his 30 degrees anywhere,
+   * never over water shallower than the floor (the shallow end of the reports' water, as his sweeps), the far bank held
+   * over the reports' range, and coming in where the lines went in on the way the day goes on (the other sweep's way out)
+   * where his nudges allow. The frame its legs are laid on: over to the other bank's water on the same line (the nearest
+   * there is no nearer by its own line than three times the straight way, so it is the other bank, not round the corner)
+   * by the shortest way over water no shallower than the floor, no more than half again the straight way (mine); back
+   * down that bank on its line, clear of this one's sweep, toward opposite where the lines went in; and over again the
+   * same way. {coords, lengthM, minutes, acrossM, backAcrossM, overMid, held}, or null where it cannot be laid that way:
+   * then no across is offered at that end. His to choose, by the chop: nothing here judges the wind.
    */
   const bankCostMemo = new Map();
   const bankCost = (c) => {
@@ -728,15 +744,37 @@ export function layAreas(o) {
     }
     return bankCostMemo.get(c.cost);
   };
-  const crossOf = (c, T) => {
+  // water no shallower than the floor, each cell alike: the frame for a crossing (and where the lines go in, whatever its
+  // water, opened by crossOf(): his start is his)
+  let crossCost = null;
+  const brgOf = (a, b) => Math.atan2((b[0] - a[0]) * mPerDegLon(a[1]), (b[1] - a[1]) * M_PER_DEG_LAT);
+  const crossOf = (c, T, lap = null, endBrg = null) => {
     const L = c.lineFt, cost = bankCost(c);
-    const tp = G.lonLat(T), sp = G.lonLat(c.S);
+    if (!crossCost) {
+      crossCost = new Float64Array(n()).fill(Infinity);
+      for (let k = 0; k < crossCost.length; k++) if (G.d[k] >= heldFloor) crossCost[k] = 1;
+    }
+    const fc = crossCost;
+    // the way out as he fishes it (a held lap's own way out; a loop's path along its line) and where the lines went in
+    const held = !!(lap && lap.held && lap.legs && lap.legs[0] && lap.legs[0].coords.length > 1);
+    const outC = held ? lap.legs[0].coords : c.path.map(G.lonLat);
+    const F = outC[outC.length - 1];
+    const sp = held && lap.start ? lap.start : G.lonLat(c.S);
+    const Sc = G.cellOf(sp);
+    if (Sc < 0 || outC.length < 2) return null;
+    fc[Sc] = 1;
+    if (!(fc[T] < Infinity)) return null;
+    // its heading at the far end: its last leg (a loop's path over its last 150 m: a grid path steps one of eight ways)
+    let k0 = outC.length - 2;
+    while (k0 > 0 && metresBetween(outC[k0], F) < (held ? 1 : 150)) k0--;
+    const startBrg = brgOf(outC[k0], F);
+    const tp = G.lonLat(T);
     const [ti, tj] = ijOf(T);
     const tT = shortestFrom(G, cost, T);
+    const fT = shortestFrom(G, fc, T), fS = shortestFrom(G, fc, Sc);
     const r = Math.ceil(CROSS_MAX_M / cellM);
-    const overWater = (a, b) => { const pr = profile(G, [a, b], cellM / 2); return pr.depths.length > 0 && pr.depths.every((d) => Number.isFinite(d) && d > 0) ? pr : null; };
     // The other bank's water on this line, nearest first: no nearer by its own line than three times the straight way,
-    // and the straight way over it charted water deeper than the line somewhere (the channel).
+    // and over to it by water no shallower than the floor no more than half again the straight way.
     const over = [];
     for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
       const dM = Math.hypot(di, dj) * cellM;
@@ -744,7 +782,7 @@ export function layAreas(o) {
       const i = ti + di, j = tj + dj;
       if (i < 0 || j < 0 || i >= G.w || j >= G.h) continue;
       const k = j * G.w + i;
-      if (!(Math.abs(G.d[k] - L) <= steer / 2) || tT.len[k] < 3 * dM) continue;
+      if (!(Math.abs(G.d[k] - L) <= steer / 2) || tT.len[k] < 3 * dM || !(fT.len[k] <= 1.5 * dM)) continue;
       over.push({ k, dM });
     }
     over.sort((x, y) => x.dM - y.dM);
@@ -758,36 +796,56 @@ export function layAreas(o) {
         if (i2 >= 0 && j2 >= 0 && i2 < G.w && j2 < G.h) blocked[j2 * G.w + i2] = 1;
       }
     }
-    // Back down that bank toward where the sweep left the cove (a quarter of the way out), for a good part of the
-    // sweep's length, then over again to where the lines went in.
-    const ref = G.lonLat(c.path[Math.min(c.path.length - 1, Math.round(c.path.length / 4))]);
+    // Back down that bank for a good part of the sweep's length (0.4 to 1.3 times it, along that bank's line), to where
+    // the way over again to where the lines went in is shortest: the deep water crossed as little as the bank allows
+    // (12/3, mine; it went to opposite a quarter of the way out, and on Wateree from the island that left a mile and more
+    // of the channel's middle to troll back over).
     const armM = c.alongM;
     const tried = [];
+    let laid = 0;
     for (const { k: X1, dM } of over) {
-      if (tried.length >= 10) break;
+      // each try that gets as far as laying a line is a search over the whole of it: three at most (mine)
+      if (tried.length >= 10 || laid >= CROSS_TRIES) break;
       const at = G.lonLat(X1);
       if (tried.some((q) => metresBetween(q, at) < 300)) continue;
       tried.push(at);
-      if (!overWater(tp, at)) continue;
-      const pr = profile(G, [tp, at], cellM / 2);
-      if (!(Math.max(...pr.depths) >= L + steer)) continue;
       const wasBlocked = blocked[X1];
       blocked[X1] = 0;
       const tX = shortestFrom(G, cost, X1, { blocked });
       blocked[X1] = wasBlocked;
       let X2 = -1, bd = Infinity;
       for (let k = 0; k < n(); k++) {
-        if (!(tX.len[k] >= 0.4 * armM && tX.len[k] <= 1.3 * armM) || !(Math.abs(G.d[k] - L) <= steer / 2)) continue;
-        const d = metresBetween(G.lonLat(k), ref);
-        if (d < bd) { bd = d; X2 = k; }
+        if (!(tX.len[k] >= 0.4 * armM && tX.len[k] <= 1.3 * armM) || !(Math.abs(G.d[k] - L) <= steer / 2) || !(fS.len[k] < bd)) continue;
+        bd = fS.len[k]; X2 = k;
       }
-      if (X2 < 0 || !(bd < metresBetween(at, ref) - 500)) continue;
+      if (X2 < 0 || !(bd < fS.len[X1] - 500)) continue;
+      // the frame: over by the floor's water, down the bank on its line, over again by the floor's water
+      const over1 = straighten(G, fc, pathTo(fT.prev, T, X1)).map(G.lonLat);
       const along = straighten(G, cost, pathTo(tX.prev, X1, X2), blocked).map(G.lonLat);
-      const across = wayOn(flat(), tp, along[0]), back = wayOn(flat(), along[along.length - 1], sp);
-      const coords = [...across.coords, ...along.slice(1, -1), ...back.coords];
-      const lengthM = Math.round(lineM(coords));
-      return { coords, lengthM, minutes: Math.round(minutesFor(lengthM, TROLL_MPH)), acrossM: Math.round(dM),
-               backAcrossM: Math.round(back.m), overMid: [(tp[0] + at[0]) / 2, (tp[1] + at[1]) / 2] };
+      const over2 = straighten(G, fc, pathTo(fS.prev, Sc, X2)).map(G.lonLat).reverse();
+      const spine = [F, ...over1.slice(1), ...along.slice(1), ...over2.slice(1, -1), sp];
+      const C = corridorFor([spine, outC]);
+      if (!C) continue;
+      laid++;
+      const ho = { rangeFt: heldRange, floorFt: heldFloor, depthAt: C.depthAt, shallowAt: C.shallowAt, startBrg, noCross: outC,
+                   maxTurnDeg: HELD_MAX_TURN_DEG };
+      // coming in on the way the day goes on where his nudges allow, else as it can (one search: endBrgSoft)
+      const h = heldLine(spine, { ...ho, endBrg, endBrgSoft: true, maxLegM: CROSS_MAX_LEG_M });
+      if (!h) continue;
+      // how far over each way: along the line to where it comes nearest the other bank's water it was laid to
+      const upTo = (p) => {
+        let kb = 0, dmin = Infinity;
+        h.coords.forEach((q, k) => { const d = metresBetween(q, p); if (d < dmin) { dmin = d; kb = k; } });
+        return kb;
+      };
+      const k1 = upTo(at), k2 = upTo(G.lonLat(X2));
+      const acrossM = h.legsM.slice(0, k1).reduce((a, b) => a + b, 0);
+      const backAcrossM = h.legsM.slice(Math.max(k1, k2)).reduce((a, b) => a + b, 0);
+      const lengthM = Math.round(h.lengthM);
+      return { coords: h.coords, lengthM, minutes: Math.round(minutesFor(lengthM, TROLL_MPH)), acrossM: Math.round(acrossM || dM),
+               backAcrossM: Math.round(backAcrossM), overMid: [(tp[0] + at[0]) / 2, (tp[1] + at[1]) / 2],
+               held: { headings: h.headings, legsM: h.legsM, inRange: Math.round(h.inRange * 100) / 100, shallowestFt: h.shallowestFt,
+                       maxTurnDeg: HELD_MAX_TURN_DEG, floorFt: heldFloor, rangeFt: heldRange } };
     }
     return null;
   };
@@ -974,7 +1032,7 @@ export function layAreas(o) {
         || heldLap(c, c.T, c.path) || loopOf(c);
       if (!lap) continue;
       const fl = c.farther ? heldLap(c, c.farther.T, c.farther.path) || loopOf({ ...c, T: c.farther.T, alongM: c.farther.alongM }) : null;
-      const cross = crossOf(c, c.T);
+      const cross = crossOf(c, c.T, lap, other ? other.brg0 : null);
       lap.sweep = {
         arm: c.arm, lineFt: c.lineFt, outM: Math.round(c.alongM), farEnd: G.lonLat(c.T), start: lap.held && lap.start ? lap.start : G.lonLat(c.S),
         // held over the range, never under the floor (plan-held.js); where his turn spot set the far end, which
