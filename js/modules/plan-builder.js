@@ -11,6 +11,7 @@
 import { state, CF_WORKER_URL } from "../core/state.js";
 import { alertsFromSaved, boxPlanFromSaved } from "./saved-plan-alerts.js";
 import { keepPlan, trackLegIds } from "../utils/kept-day.js";
+import { trollGroups, lapOfRun } from "../utils/one-troll.js";
 import { esc } from "../utils/escape.js";
 import { planIssues, planIssuesHtml } from "./plan-issues.js";
 import { renderSmartPlanUI } from "./smart-plan-ui.js";
@@ -114,6 +115,18 @@ export function arigBreakdownRows(spread) {
 export function laneTelemetry(plan) {
   const legs = (plan && Array.isArray(plan.legs)) ? plan.legs : [];
   const out = [];
+  const depthOf = new Map(legs.map((l) => [l.id, Number(l.depthFt)]));
+  const lapsOf = (ids) => new Set(ids.map((id) => { const l = legs.find((x) => x.id === id); const lp = l && lapOfRun(l.runId); return lp ? lp.lap : id; })).size;
+  // one troll, one row (byTroll()): its laps' distance, time and battery added up, its speed the laps' own
+  const troll = (rows, ids) => {
+    const sum = (k) => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+    const n = lapsOf(ids), sweeps = legs.some((l) => ids.includes(l.id) && l.sweep);
+    const mph = [...new Set(rows.map((r) => r.speedMph))];
+    return { id: trollName(ids), kind: `One troll · ${n} ${sweeps ? 'sweep' : 'lap'}${n === 1 ? '' : 's'} · ${span(ids.map((id) => depthOf.get(id)))} ft`,
+             distMi: (rows.reduce((a, r) => a + Number(r.distMi), 0)).toFixed(2), speedMph: mph.join('–'),
+             mins: rows.every((r) => Number.isFinite(Number(r.mins))) ? Math.round(sum('mins')) : '—',
+             batteryAh: rows.every((r) => Number.isFinite(Number(r.batteryAh))) ? sum('batteryAh').toFixed(2) : '—', transit: false };
+  };
   for (const l of legs) {
     const lengthM = Number(l.lengthM);
     if (!Number.isFinite(lengthM)) continue;
@@ -138,7 +151,7 @@ export function laneTelemetry(plan) {
       transit: l.type === 'transit',
     });
   }
-  return out;
+  return byTroll(plan, out, troll);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -225,7 +238,7 @@ function contourRange(plan) {
  * least 5 ft offset because i am hand steering."
  */
 function contourBands(plan) {
-  return (plan.legs || [])
+  const bands = (plan.legs || [])
     .filter((l) => l.type === 'troll' && l.depthFt != null && Number.isFinite(Number(l.depthFt)))
     .map((l) => {
       // THE ALARM READS THE SOUNDER, SO ITS BAND IS TODAY'S WATER. `depthFt` is the chart;
@@ -238,7 +251,38 @@ function contourBands(plan) {
                shallow: d - HAND_STEER_BAND_FT, deep: d + HAND_STEER_BAND_FT,
                shadeShallow: c - HAND_STEER_BAND_FT, shadeDeep: c + HAND_STEER_BAND_FT };
     });
+  return byTroll(plan, bands, (rows, ids) => ({
+    legId: trollName(ids), depthFt: span(rows.map((b) => b.depthFt)),
+    shallow: Math.min(...rows.map((b) => b.shallow)), deep: Math.max(...rows.map((b) => b.deep)),
+    shadeShallow: Math.min(...rows.map((b) => b.shadeShallow)), shadeDeep: Math.max(...rows.map((b) => b.shadeDeep)),
+  }));
 }
+
+/**
+ * ONE TROLL, ONE ROW (12/4). Ryan, of the plan's document after the day became one troll (12/1): "where are these legs?
+ * i thought we went to 1 leg", of its speed line, its Lane Telemetry ("Every Leg") and its sonar settings ("Nothing on the
+ * unit reminds you at a leg change"), each still a row a lap. The rows of a troll's laps (one-troll.js trollGroups()) are
+ * one row, made by `merge(rows, ids)`; every other row as it was.
+ */
+function byTroll(plan, rows, merge) {
+  const legs = (plan && plan.legs) || [];
+  const groups = trollGroups(legs).map((g) => g.map((i) => legs[i].id));
+  const groupOf = new Map();
+  groups.forEach((ids) => ids.forEach((id) => groupOf.set(id, ids)));
+  const out = [];
+  const done = new Set();
+  for (const r of rows) {
+    const ids = groupOf.get(r.legId ?? r.id);
+    if (!ids) { out.push(r); continue; }
+    if (done.has(ids)) continue;
+    done.add(ids);
+    const mine = rows.filter((x) => ids.includes(x.legId ?? x.id));
+    out.push(merge(mine, ids));
+  }
+  return out;
+}
+const trollName = (ids) => (ids.length > 1 ? `Troll (${ids[0]}–${ids[ids.length - 1]})` : `Troll (${ids[0]})`);
+const span = (v) => { const a = v.filter(Number.isFinite); if (!a.length) return '—'; const lo = Math.min(...a), hi = Math.max(...a); return lo === hi ? String(lo) : `${lo}–${hi}`; };
 
 /** The day's speeds as a range. There is no plan-level trolling speed -- each leg has its own. */
 function speedRange(plan) {
@@ -2385,7 +2429,7 @@ ${unifiedPreviewHtml}
 </table>
 <p class="rp-small" style="margin-top:4px">Port = Left side of cockpit · Starboard = Right side of cockpit</p>
 
-${trollTimeRows?`<h3>Lane Telemetry — Every Leg, Read Off The Plan</h3>
+${trollTimeRows?`<h3>Lane Telemetry — Read Off The Plan</h3>
 <table><thead><tr style="background:#eef4fa"><th>Leg</th><th>What it is</th><th>Distance</th><th>Speed</th><th>Run Time</th><th>Battery</th></tr></thead>
 <tbody>${trollTimeRows}</tbody></table>
 <p class="rp-small">Every figure here is the plan's own — the same lengths, speeds and estimates the timeline shows. A troll leg's run time includes its cast stops. ${p.batteryCurve?esc(p.batteryCurve):''}</p>`:''}
@@ -2434,7 +2478,7 @@ ${(p.gpx?.waypoints || p.gpx?.tracks) ? `
 <p class="rp-small">Reserve 20% (${Math.round(battAh*0.2)}Ah) — never run below 20% on LiFePO4. Return when indicator hits 20%.</p>
 
 ${sonarRows?`<h2>📡 Set These On The ${esc(sonarUnit)}</h2>
-<p class="rp-small">Sonar Setup &gt; Alarms &gt; Contour, and Layers &gt; Chart &gt; Depth &gt; Depth Shading, if you use them. Nothing on the unit reminds you at a leg change.</p>
+<p class="rp-small">Sonar Setup &gt; Alarms &gt; Contour, and Layers &gt; Chart &gt; Depth &gt; Depth Shading, if you use them.${(p.trolling.bands || []).some((b) => /^Troll/.test(String(b.legId))) ? ' One troll is one row: set it once for the troll.' : ''}${(p.trolling.bands || []).length > 1 ? ' Nothing on the unit reminds you at a change of row.' : ''}</p>
 <table>
   <thead><tr style="background:#eef4fa"><th>Leg</th><th>Charted line</th><th>Contour alarm (shallow / deep)</th><th>Depth shading</th></tr></thead>
   <tbody>${sonarRows}</tbody>

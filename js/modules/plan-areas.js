@@ -105,6 +105,15 @@ const SWEEP_R_M = SWEEP_OUT_M + SWEEP_FARTHER_M + 500;
  * of its line's path plus half as much again (plan-held.js, HELD_ACROSS_M 300).
  */
 export const TURN_SPOT_REACH_M = 450;
+/**
+ * His turn spots are his sweeps' from his landing: they set the far ends of the area there (where his lines go in, or the
+ * area at the ramp itself) wherever they are; of another area only where its sweeps go out no farther than this from the
+ * spot, straight (mine: a sweep and Farther, SWEEP_OUT_M + SWEEP_FARTHER_M). 12/4, Ryan: "before i set the turn around
+ * and lines in spots the plan layed the loop much faster". His island spot, set for his sweeps from Clearwater (2.6 km),
+ * was also pulling the Wateree Dam area's way up the lake out to it, 5 km and past Clearwater, and laying that one sweep
+ * took 61 s of a 96 s day. Past this, another area's sweep turns SWEEP_OUT_M out, as before he set any.
+ */
+export const TURN_SPOT_FROM_M = SWEEP_OUT_M + SWEEP_FARTHER_M;
 /** The other side is read no farther than this straight out from the way out (mine). */
 export const CROSS_MAX_M = 2000;
 /** The other side's water is read off the way out every this many metres (mine; the held line's stations are 50 m). */
@@ -115,8 +124,13 @@ export const CROSS_STATION_M = 50;
  * channel is at least twice this across.
  */
 export const CROSS_EDGE_M = 15;
-/** The other side's water read off two stations is one stretch where the two are no farther apart than this (mine). */
+/**
+ * The other side's water read off two stations is one stretch where the two are no farther apart than this and the way
+ * out between the stations (mine); and points read off up to CROSS_SKIP_M of the way out that are not, between two that
+ * are, are passed over (mine).
+ */
 export const CROSS_JOIN_M = 250;
+export const CROSS_SKIP_M = 400;
 /** An Across is offered where the other side runs at least this, and at least 30% of the way out (mine). */
 export const CROSS_MIN_SIDE_M = 500;
 /**
@@ -655,7 +669,7 @@ export function layAreas(o) {
    * SWEEP_FARTHER_M on, where the line goes that far. A is the way the first one found goes; B any way more than a right
    * angle from it.
    */
-  const sweepCandidates = (E, exact = false) => {
+  const sweepCandidates = (E, exact = false, near = false) => {
     const out = [];
     const [ei, ej] = ijOf(E);
     let ref = null;
@@ -673,7 +687,10 @@ export function layAreas(o) {
       }
       if (s0 < 0) continue;
       const t = shortestFrom(G, cost, s0);
-      const maxM = Math.max(SWEEP_OUT_M, ...turnSpots.map((sp) => metresBetween(G.lonLat(s0), sp.at) * 1.6)) + SWEEP_FARTHER_M;
+      // his turn spots: all of them for the area at his landing, where his lines go in (`near`: the spots are his sweeps'
+      // from this landing); for another area, those in reach of where its sweeps go out (TURN_SPOT_FROM_M)
+      const spotsHere = near ? turnSpots : turnSpots.filter((sp) => metresBetween(G.lonLat(s0), sp.at) <= TURN_SPOT_FROM_M);
+      const maxM = Math.max(SWEEP_OUT_M, ...spotsHere.map((sp) => metresBetween(G.lonLat(s0), sp.at) * 1.6)) + SWEEP_FARTHER_M;
       const within = [];
       for (let k = 0; k < n(); k++) if (t.len[k] <= maxM) within.push(k);
       within.sort((a, b) => t.len[a] - t.len[b]);
@@ -693,7 +710,7 @@ export function layAreas(o) {
       const onLine = (path) => path && path.filter((k) => Math.abs(G.d[k] - L) <= steer).length >= 0.75 * path.length;
       // HIS TURN SPOTS FIRST: each one his sweeps reach sets where the sweep that goes its way turns (TURN_SPOT_REACH_M).
       const arms = [];
-      for (const sp of turnSpots) {
+      for (const sp of spotsHere) {
         let T = -1, bd = Infinity;
         for (const k of reach) {
           const d = metresBetween(G.lonLat(k), sp.at);
@@ -839,27 +856,40 @@ export function layAreas(o) {
       opp.push({ m: st.m, p: moveBy(st.p, b, (s + e) / 2), off: (s + e) / 2 });
     }
     if (opp.length < 2) return null;
-    // the longest run of them in reach of each other, from the far end back toward where the lines went in; a point
-    // out of reach of the one before when the next is in reach of it is a ray that found something else (a hump, a
-    // point's far side), and is passed over rather than breaking the run (12/4: on his island sweep one such point cut
-    // the other side across from the island off the rest, and the Across came back beside his way back for a kilometre)
+    // the longest run of them in reach of each other, from the far end back toward where the lines went in. In reach:
+    // no farther apart than CROSS_JOIN_M and the way out between their stations. A point out of reach of the last one
+    // kept, where one of the points read off the next CROSS_SKIP_M of the way out is in reach of it, is a line over the
+    // channel that found something else (a hump, a shoal, a point's far side) and is passed over, as many as there are
+    // there, rather than breaking the run (12/4: on his island sweep such points cut the other side across from the
+    // island off the rest, and the Across came back beside his way back for a kilometre; read off stations a few metres
+    // along, it did and did not, so a single point passed over was not enough)
     opp.reverse();
+    const reach = (a, b) => metresBetween(a.p, b.p) <= CROSS_JOIN_M + Math.abs(a.m - b.m);
     let best = [], run = [opp[0]];
     for (let k = 1; k <= opp.length; k++) {
       const last = run[run.length - 1];
-      if (k < opp.length && metresBetween(last.p, opp[k].p) <= CROSS_JOIN_M) { run.push(opp[k]); continue; }
-      if (k + 1 < opp.length && metresBetween(last.p, opp[k + 1].p) <= CROSS_JOIN_M) continue;
+      if (k < opp.length && reach(last, opp[k])) { run.push(opp[k]); continue; }
+      let skip = false;
+      for (let j = k + 1; j < opp.length && Math.abs(opp[j].m - last.m) <= CROSS_SKIP_M; j++) if (reach(last, opp[j])) { skip = true; break; }
+      if (skip) continue;
       if (run.length > best.length) best = run;
       if (k < opp.length) run = [opp[k]];
     }
     const sideM = best.length > 1 ? lineM(best.map((q) => q.p)) : 0;
     if (sideM < Math.max(CROSS_MIN_SIDE_M, 0.3 * total)) return null;
-    // a little steadier: each point the middle of it and its neighbours (the water's middle wanders station to station)
-    const other = best.map((q, k) => {
+    // a little steadier: each point the middle of it and its neighbours (the water's middle wanders station to station);
+    // and where points were passed over, the way between the two either side as a sweep's frame is laid (frameBetween()),
+    // so the frame keeps to water no shallower than the floor round what was there
+    const steady = best.map((q, k) => {
       if (k === 0 || k === best.length - 1) return q.p;
       const a = best[k - 1].p, b = best[k + 1].p;
       return [(a[0] + q.p[0] + b[0]) / 3, (a[1] + q.p[1] + b[1]) / 3];
     });
+    const other = [steady[0]];
+    for (let k = 1; k < steady.length; k++) {
+      if (metresBetween(steady[k - 1], steady[k]) > CROSS_JOIN_M) other.push(...frameBetween(steady[k - 1], steady[k]).slice(1, -1));
+      other.push(steady[k]);
+    }
     // the frame: over to it and back from it as a sweep's frame is laid, and along it
     const over1 = frameBetween(F, other[0]), over2 = frameBetween(other[other.length - 1], sp);
     const spine = [...over1, ...other.slice(1, -1), ...over2];
@@ -1085,9 +1115,9 @@ export function layAreas(o) {
     const coords = h.coords;
     return { [ca.arm]: piece(coords.slice(kv)), [cb.arm]: piece(coords.slice(0, kv + 1).reverse()) };
   };
-  const sweepsFrom = (E, exact = false) => {
+  const sweepsFrom = (E, exact = false, near = false) => {
     const laps = [];
-    const cands = sweepCandidates(E, exact);
+    const cands = sweepCandidates(E, exact, near);
     const ca = cands.find((x) => x.arm === 'A'), cb = cands.find((x) => x.arm === 'B');
     const thru = throughOuts(ca, cb);
     for (const c of cands) {
@@ -1404,7 +1434,7 @@ export function layAreas(o) {
     }
     area.runMin = Math.round(runMinutes(area.run));
     // SWEEPS FROM WHERE THE LINES GO IN (SWEEP_OUT_M); the old loops only where no sweep can be laid.
-    const sweeps = sweepsFrom(E, !!area.linesIn);
+    const sweeps = sweepsFrom(E, !!area.linesIn, !!area.near);
     area.sweeps = sweeps.length > 0;
     area.laps = area.sweeps ? sweeps : chooseLoops(loopCandidates(area, E), E).map(loopOf).filter(Boolean);
     if (!area.laps.length) { left.push({ ...area, left: `no loop on the ${lineSet.join(', ')} ft lines fits inside it` }); return; }

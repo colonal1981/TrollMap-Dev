@@ -148,6 +148,10 @@ test('built end to end, the troll carries one rig, one lead, no change inside it
   assert.match(troll.sweepsSaid, /^1 \w+ (out|to your turn spot|turned sooner) and back, \d+\.\d mi/);
   assert.equal(troll.lengthM, lapLegs.reduce((a, l) => a + l.lengthM, 0));
   assert.ok(trolls.filter((e) => e.trollCont).every((e) => e.trollCont === troll.legId && e.port === troll.port && e.starboard === troll.starboard));
+  // and the document's speed line is the troll's, not one a lap (12/4: "where are these legs? i thought we went to 1 leg")
+  const speeds = t.phaseRoutes.filter((x) => lapLegs.some((l) => l.id === x.legId));
+  assert.equal(speeds.length, 1, t.phaseRoutes.map((x) => x.phaseName).join(' | '));
+  assert.equal(speeds[0].phaseName, `Troll · ${troll.label}`);
   // 5. one track, and the phone says "Lines in" once along it
   const tracks = planTracks(plan).filter((x) => /^Troll/.test(x.name));
   assert.equal(tracks.length, 1);

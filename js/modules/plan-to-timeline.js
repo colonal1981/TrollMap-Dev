@@ -743,7 +743,7 @@ export function planToTimeline(plan, o = {}) {
     // band labels read it, and both want a RANGE. The species band stays here for them. What the
     // user reads -- the leg card and every export -- gets the contour, below.
     phaseRoutes.push({
-      phase: trollN, phaseName: card.label,
+      phase: trollN, phaseName: card.label, legId: leg.id,
       depthMin: band ? band[0] : leg.depthFt, depthMax: band ? band[1] : leg.depthFt,
       depthFt: leg.depthFt ?? null,
       speed: leg.speedMph, estWindow: leg.estStartTime ? `${leg.estStartTime}+` : '',
@@ -845,6 +845,14 @@ export function planToTimeline(plan, o = {}) {
     const c0 = cards.find((c) => c.key === e0.key);
     if (c0) Object.assign(c0, { label, shortLabel: 'Troll', longDesc: why, trollLegIds: span.trollLegIds, stats: span.stats,
                                 lengthM, estDurationMin: span.estDurationMin });
+    // and one speed line for it in the plan's document (Preview's "Target Trolling Speed"), not one a lap: 12/4, Ryan,
+    // of "Leg 1 — 2.1 mi: 2 mph · Leg 2 — 2.2 mi: 2 mph · ...", "where are these legs? i thought we went to 1 leg"
+    const pr = phaseRoutes.filter((x) => span.trollLegIds.includes(x.legId));
+    if (pr.length) {
+      Object.assign(pr[0], { phaseName: `Troll · ${label}`, depthMin: Math.min(...pr.map((x) => x.depthMin).filter(Number.isFinite)),
+                             depthMax: Math.max(...pr.map((x) => x.depthMax).filter(Number.isFinite)) });
+      for (const x of pr.slice(1)) x.trollCont = e0.legId;
+    }
     for (const e of es.slice(1)) {
       Object.assign(e, { trollCont: e0.legId, label: 'Troll', shortLabel: 'Troll', color: e0.color, phaseName: 'Troll' });
       const c = cards.find((x) => x.key === e.key);
@@ -962,7 +970,7 @@ export function planToTimeline(plan, o = {}) {
       ? `WHAT THE SONAR SHOULD SHOW\n${clean(notes.fishfinderNarrative)}` : '',
   ].filter(Boolean).join('\n\n');
 
-  return { timeline, routeRods, routeSpeeds, phaseRoutes, castRods, stopCandidates,
+  return { timeline, routeRods, routeSpeeds, phaseRoutes: phaseRoutes.filter((x) => !x.trollCont), castRods, stopCandidates,
            rationale, cards };
 }
 
