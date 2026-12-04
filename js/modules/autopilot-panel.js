@@ -38,6 +38,10 @@
  *     where the lines went in it asks: the other way, another pass the same way, or head in ("this allows me to come
  *     back by the ramp for a decision"); no answer is the other way. In the Android app each comes with buttons on the
  *     phone's notification, so it is answered with TrollMap off the screen (checkSweep()).
+ *   - SEND LOADS, FOLLOW STEERS (12/4): "i want a follow press no matter what after the send... what if it sends the
+ *     wrong plan". Send the plan, a piece picked from the list, a tapped route and an Option go in and wait, the panel
+ *     saying what is in the box and how far it is; the day's own next pieces and his answers to its cards still follow
+ *     at once (sendRoute()).
  *
  * The box's commands are its own one-letter set (the terminal app still works beside this): H hold, < > ten
  * degrees, + - a step of the rod by hand, S stop, C center, G follow, R rod in, Q clear the route, W<lat>,<lon>; a point, J make it a loop,
@@ -46,7 +50,7 @@
 import { state } from '../core/state.js';
 import { createLink } from './autopilot-ble.js';
 import { newStatus, applyLine, bowTrue, offLineText, distText, motorText } from '../utils/autopilot-status.js';
-import { dayPieces, thin, routeCommands, leaveRing } from '../utils/autopilot-route.js';
+import { dayPieces, thin, routeCommands, leaveRing, loadedText, planName } from '../utils/autopilot-route.js';
 import { sweepDue, sweepTurnRoute, windNow, chopSaid, turnHereRoute } from '../utils/sweep-day.js';
 import { keepLine, countLines, saveLogFile } from '../utils/autopilot-log.js';
 import { splitBoxClock, createBoxClock, LATE_MS } from '../utils/box-clock.js';
@@ -213,8 +217,20 @@ function onEvent(ev) {
 
 // ── ROUTES ───────────────────────────────────────────────────────────────────────────────────────
 
-/** Put a route in the box and start following it. Points go at most 8 ahead of the box's "WP n". */
-async function sendRoute(coords, { loop, label }) {
+/**
+ * Put a route in the box and, unless `follow` is false, start following it. Points go at most 8 ahead of the box's "WP n".
+ *
+ * SEND LOADS, FOLLOW STEERS (12/4), for what he starts himself: `follow: false` puts the route in and stops there. His
+ * garage test sent the plan 58 km from it and the box turned for sweep 1 at once ("it tried to get me to sweep 1 lol");
+ * then: "i want a follow press no matter what after the send... what if it sends the wrong plan or something... then does
+ * it try to steer me somewhere else?" So Send the plan, a piece picked from the list, a tapped route and an Option go in
+ * and wait, the panel saying what is in the box and how far it is; Follow steers. What the day does on its own once he is
+ * following (a lap carrying on into the next, a run into its loop, going round again) and his answers to its cards (Turn
+ * here, Across, Farther, Go, another pass, Head in) still follow at once: those come with lines out, the phone maybe in a
+ * pocket, and on 11/28 he chose "Carry on into the next lap" so the end of a lap does not leave him on a held heading.
+ * Sending clears the box's route first ("Q"); a box following something drops to holding its heading there, not a turn.
+ */
+async function sendRoute(coords, { loop, label, follow = true, of = '' }) {
   if (S.linkState !== 'on') throw new Error('not connected');
   const pts = thin(coords, { loop });
   if (pts.length < 2) throw new Error('a route needs two points or more');
@@ -245,6 +261,10 @@ async function sendRoute(coords, { loop, label }) {
     }
     S.boxRoute = { coords: pts, loop: !!loop, label };
     drawRoute();
+    if (!follow) {
+      say(loadedText(S.status, coords, label, of));
+      return;
+    }
     const go = waitFor((l) => l != null && (/^FOLLOW on:/.test(l) || /^NO: /.test(l)), 6000, 'follow');
     await send('G');
     const r = await go;
@@ -272,7 +292,7 @@ function startDay() {
   const pieces = dayPieces(window._planV2);
   if (!pieces.length) { say('No plan on the map to send. Build one, or tap a route.', true); return; }
   S.day = { pieces, i: 0 };
-  startPiece(0);
+  startPiece(0, { follow: false });
 }
 
 /**
@@ -294,7 +314,10 @@ async function resumeDay() {
 }
 if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('trollmap:plan-back', () => resumeDay());
 
-/** Put piece `i` of the day in the box: as laid, or `o.coords` (the way off a lap gone round again into this one). */
+/**
+ * Put piece `i` of the day in the box: as laid, or `o.coords` (the way off a lap gone round again into this one).
+ * `o.follow: false` (Send the plan, a piece picked from the list) puts it in without steering: Follow does that.
+ */
 async function startPiece(i, o = {}) {
   if (!S.day || !S.day.pieces[i]) return;
   S.day.i = i;
@@ -305,7 +328,10 @@ async function startPiece(i, o = {}) {
   keepDay(window._planV2, S.day);
   const p = S.day.pieces[i];
   render();
-  try { await sendRoute(o.coords || p.coords, { loop: p.kind === 'loop' && p.closed !== false, label: p.name }); } catch (e) { say(`${p.name} not sent: ${e.message}`, true); }
+  try {
+    await sendRoute(o.coords || p.coords, { loop: p.kind === 'loop' && p.closed !== false, label: p.name,
+                                            follow: o.follow !== false, of: o.follow === false ? planName(window._planV2) : '' });
+  } catch (e) { say(`${p.name} not sent: ${e.message}`, true); }
   if (p.sweep) offerTurnHere(i, p);
 }
 
@@ -385,7 +411,7 @@ async function sendTapped() {
   S.day = null;
   keepDay(window._planV2, null);
   try {
-    await sendRoute(S.tapPts, { loop: S.tapLoop, label: `the tapped route (${S.tapPts.length} points)` });
+    await sendRoute(S.tapPts, { loop: S.tapLoop, label: `The tapped route (${S.tapPts.length} points)`, follow: false });
     setTapping(false);
   } catch (e) { say(`Not sent: ${e.message}`, true); }
 }
@@ -401,7 +427,7 @@ async function sendOption(n) {
   S.day = null;
   keepDay(window._planV2, null);
   const coords = t.pts.map((p) => (Array.isArray(p) ? [p[1], p[0]] : [p.lon, p.lat]));
-  try { await sendRoute(coords, { loop: true, label: `Option ${n}` }); } catch (e) { say(`Option ${n} not sent: ${e.message}`, true); }
+  try { await sendRoute(coords, { loop: true, label: `Option ${n}`, follow: false }); } catch (e) { say(`Option ${n} not sent: ${e.message}`, true); }
 }
 
 // ── TAPPING A ROUTE ──────────────────────────────────────────────────────────────────────────────
@@ -892,7 +918,7 @@ async function onPanelClick(e) {
     send(c).catch((er) => say(er.message, true));
     return;
   }
-  if (a.hasAttribute('data-ap-piece')) { startPiece(Number(a.getAttribute('data-ap-piece'))); return; }
+  if (a.hasAttribute('data-ap-piece')) { startPiece(Number(a.getAttribute('data-ap-piece')), { follow: false }); return; }
   if (a.hasAttribute('data-ap-option')) { sendOption(Number(a.getAttribute('data-ap-option'))); return; }
   const what = a.getAttribute('data-ap');
   if (what === 'fold') { S.folded = !S.folded; render(); }
@@ -1007,7 +1033,7 @@ function draw() {
   const tapHtml = S.tapping ? `<div class="ap-muted" style="margin-top:5px">Tap the water for each point: ${S.tapPts.length} so far.</div>`
     + `<label style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" data-ap="loop" ${S.tapLoop ? 'checked' : ''}> A loop (back to point 1 and round again)</label>`
     + `<div class="ap-row"><button data-ap="undo" ${S.tapPts.length ? '' : 'disabled'}>Undo</button><button data-ap="clear" ${S.tapPts.length ? '' : 'disabled'}>Clear</button></div>`
-    + `<div class="ap-row"><button class="ap-go" data-ap="send-tap" ${on && !S.sending && S.tapPts.length > 1 ? '' : 'disabled'}>Send ${S.tapPts.length} points and follow</button></div>` : '';
+    + `<div class="ap-row"><button class="ap-go" data-ap="send-tap" ${on && !S.sending && S.tapPts.length > 1 ? '' : 'disabled'}>Send ${S.tapPts.length} points</button></div>` : '';
   const held = s.route.n ? `${s.route.n} points, ${s.route.loop ? 'loop' : 'one way'}${S.boxRoute ? ` (${esc(S.boxRoute.label)})` : ''}` : 'none';
 
   put('ask', askHtml);

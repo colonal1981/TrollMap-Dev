@@ -28,6 +28,7 @@
  * can feel.
  */
 import { loopOf } from '../modules/plan-to-timeline.js';
+import { distText } from './autopilot-status.js';
 
 /** route::MAX_POINTS in the firmware's route.h. A route with more is refused point by point ("WP full"). */
 export const MAX_POINTS = 300;
@@ -239,4 +240,29 @@ const ll = ([lon, lat]) => `${lat.toFixed(6)},${lon.toFixed(6)}`;
  */
 export function routeCommands(points, { loop = false } = {}) {
   return ['Q', ...points.map((p) => `W${ll(p)};`), ...(loop ? ['J'] : []), 'V'];
+}
+
+/**
+ * WHAT IS IN THE BOX, BEFORE FOLLOW (12/4). Send the plan, a piece picked from the list, a tapped route and an Option put
+ * the route in and stop; Follow steers (autopilot-panel.js sendRoute()). Ryan: "i want a follow press no matter what after
+ * the send... what if it sends the wrong plan or something... then does it try to steer me somewhere else?" So the panel
+ * says what went in, whose plan it is, and how far its nearest point is from the boat: a wrong plan reads miles off.
+ * `boat` is {lat, lon} (the box's GPS); without a fix the distance is left out.
+ */
+export function loadedText(boat, coords, label, of = '') {
+  let far = '';
+  if (boat && Number.isFinite(boat.lat) && Number.isFinite(boat.lon)) {
+    let m = Infinity;
+    for (const c of coords || []) {
+      if (Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1])) m = Math.min(m, metres([boat.lon, boat.lat], c));
+    }
+    if (Number.isFinite(m)) far = `, ${distText(m)} from the boat`;
+  }
+  return `${label}${of ? ` of ${of}` : ''} is in the box${far}. Not steering: press Follow when it is the right one.`;
+}
+
+/** The plan by its ramp and day, so a wrong one shows before Follow: "Clearwater Cove, 2026-12-05". */
+export function planName(plan) {
+  const m = (plan && plan.meta) || {};
+  return [m.ramp || m.water, m.date].filter(Boolean).join(', ') || 'the plan';
 }
