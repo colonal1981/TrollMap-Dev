@@ -254,7 +254,8 @@ test('the panel, the map, the Water tab and the sync carry the held sweeps, the 
   assert.match(panel, /function offerTurnHere\(i, p\)/);
   assert.match(panel, /turnHereRoute\(p, boat, \{ okAt: \(pt\) => C\.shallowAt\(pt\) >= floor \}\)/);
   const map = read('js/modules/loop-on-map.js');
-  assert.match(map, /what === 'spot-yes' \|\| what === 'spot-in' \|\| what === 'spot-off' \|\| what === 'spot-no'/);
+  // 12/5: and where he launches from the landing (after-the-dec-5-trip.test.js)
+  assert.match(map, /what === 'spot-yes' \|\| what === 'spot-in' \|\| what === 'spot-launch' \|\| what === 'spot-off' \|\| what === 'spot-no'/);
   assert.match(map, /S\.turnSpots = snap\.slug && snap\.rampName \? turnSpotsFor\(recs, snap\.slug, snap\.rampName\) : \[\];/);
   assert.match(map, /S\.linesIn = snap\.slug && snap\.rampName \? linesInRecordFor\(recs, snap\.slug, snap\.rampName\) : null;/);
   assert.match(map, /<button data-lom="spot-in" class="small">Lines go in here<\/button>/);

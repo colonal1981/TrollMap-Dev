@@ -37,7 +37,8 @@
  *     decide"), with the hour's wind and how much open water it has to build chop in; no answer is same side. Passing
  *     where the lines went in it asks: the other way, another pass the same way, or head in ("this allows me to come
  *     back by the ramp for a decision"); no answer is the other way. In the Android app each comes with buttons on the
- *     phone's notification, so it is answered with TrollMap off the screen (checkSweep()).
+ *     phone's notification, so it is answered with TrollMap off the screen (checkSweep()). From 12/5 the far end only
+ *     says it is turning back on this side: "Leave the routes as same side for ease and simplicity" (askFarEnd()).
  *   - SEND LOADS, FOLLOW STEERS (12/4): "i want a follow press no matter what after the send... what if it sends the
  *     wrong plan". Send the plan, a piece picked from the list, a tapped route and an Option go in and wait, the panel
  *     saying what is in the box and how far it is; the day's own next pieces and his answers to its cards still follow
@@ -58,6 +59,8 @@ import { GAINS, DAMPINGS, CAPS, nextP, nextD, nextCap, pressesTo, nudgeText } fr
 import { planPopups, popupsDue, nextAfter, setPopupsLive } from './plan-popups.js';
 import { keepDay, keptDay } from '../utils/kept-day.js';
 import { downloadGpx, gpxFileName } from '../utils/gpx-download.js';
+import { pairBattery, disconnectBattery, batteryState, batteryLine, BATTERY_STALE_MS } from './ble-motor.js';
+import { startGPS } from './gps.js';
 
 const S = {
   open: false, folded: false, built: false,
@@ -539,6 +542,49 @@ function drawBoat() {
   }
   L.circleMarker(at, { radius: 7, color: '#000', weight: 2.5, fillColor: '#ffeb3b', fillOpacity: 1, interactive: false }).addTo(boatLayer);
   boatLayer.addTo(m);
+  if (S.linkState === 'on') S.boxFixT = Date.now();   // a lost link's last place is not the boat's
+  followTo(at);
+}
+
+// ── THE MAP FOLLOWS THE BOAT (12/5) ──────────────────────────────────────────────────────────────
+//
+// Ryan on Wateree: "Can it follow the boat when I am moving... The boat moves on the map but I would like to not have
+// to move the map to find the boat". The ◎ button under the 🧭 one: on, the map keeps the box's boat (the yellow dot)
+// in its middle half, panning when it leaves; with no box, or the box quiet 10 s, the phone's own GPS (the cyan "You").
+// A drag by hand pauses it (the button turns amber) so he can look around; a tap brings it back to the boat. Pinching to
+// zoom does not pause it. Kept on or off on this phone.
+
+const FOLLOW_KEY = 'trollmap-follow-boat';
+
+function followTo(at) {
+  const m = map();
+  if (!m || !S.follow || S.followPaused || !at) return;
+  if (!m.getBounds().pad(-0.25).contains(at)) m.panTo(at, { animate: true });
+}
+
+function followPhone() {
+  if (!S.follow || S.followPaused || Date.now() - (S.boxFixT || 0) < 10000) return;
+  if (!state.GPS_WATCH && typeof navigator !== 'undefined' && navigator.geolocation) startGPS();
+  if (state.GPS_MARKER) followTo(state.GPS_MARKER.getLatLng());
+}
+
+function drawFollow() {
+  const a = S.followEl;
+  if (!a) return;
+  a.className = S.follow ? (S.followPaused ? 'paused' : 'on') : '';
+  a.title = S.follow ? (S.followPaused ? 'Paused: tap to follow the boat again' : 'Following the boat: tap to stop') : 'Follow the boat';
+}
+
+function toggleFollow() {
+  if (S.follow && !S.followPaused) S.follow = false;
+  else { S.follow = true; S.followPaused = false; }
+  try { localStorage.setItem(FOLLOW_KEY, S.follow ? '1' : '0'); } catch { /* private mode */ }
+  drawFollow();
+  if (!S.follow) return;
+  const s = S.status;
+  const m = map();
+  if (m && Date.now() - (S.boxFixT || 0) < 10000 && Number.isFinite(s.lat)) m.panTo([s.lat, s.lon], { animate: true });
+  else followPhone();
 }
 
 // ── KEEP THE SCREEN ON WHILE IT IS STEERING ──────────────────────────────────────────────────────
@@ -722,22 +768,16 @@ function askChoices(card) {
 }
 
 function askFarEnd(i, p, sw) {
+  // SAME SIDE ONLY (12/5, Wateree). The Across at 12:4x went the long way round and left him asking how to get back to
+  // the plain return: "We have made this too complicated... I don't know how we can make changes on the fly because of
+  // weather boats or conditions on the water". Then, after two clean same-side hand-offs: "So as long as I run same side
+  // things work fairly cleanly it looks like... If I want to run the other side I just use heading holds... Leave the
+  // routes as same side for ease and simplicity?" and "Ok that works for me". So the far end tells him, it no longer
+  // asks; the other bank is a heading hold by hand. sweepTurnRoute() and answerCard() still know Across and Farther.
   const back = Math.max(0, p.lengthM - (sw.outM || 0));
-  const lines = [`Same side: back beside it to where the lines went in, ${distText(back)}`];
-  const choices = [{ id: 'same', label: 'Same side' }];
-  if (sw.cross && Array.isArray(sw.cross.coords) && sw.cross.coords.length > 1) {
-    // the other side's own length where the plan says it (12/3: the Across is the sweep's way back on the other side)
-    const down = Number.isFinite(sw.cross.otherSideM) && sw.cross.otherSideM > 0 ? `${distText(sw.cross.otherSideM)} down the other side` : 'back down the other bank';
-    lines.push(`Across: ${distText(sw.cross.acrossM)} over, ${down} and over again, ${distText(sw.cross.lengthM)} in all`);
-    choices.push({ id: 'cross', label: 'Across' });
-  }
-  if (sw.farther && Array.isArray(sw.farther.coords) && sw.farther.coords.length > 1) {
-    lines.push(`Farther: ${distText(Math.max(0, (sw.farther.outM || 0) - (sw.outM || 0)))} more of this line before it turns`);
-    choices.push({ id: 'farther', label: 'Farther' });
-  }
-  askChoices({ kind: 'ask', id: `far-${i}-${Date.now().toString(36)}`, title: `Far end of ${p.name}`,
-               sub: choices.length > 1 ? 'Same side unless you say' : 'It turns back on this side', lines,
-               note: chopSaid(sw, windNow(window._planV2)), choices, piece: i, what: 'far' });
+  popNow({ kind: 'note', title: `Far end of ${p.name}`,
+           sub: `Turning back on this side: ${distText(back)} to where the lines went in`,
+           note: chopSaid(sw, windNow(window._planV2)) });
 }
 
 function askPass(i, p) {
@@ -865,7 +905,11 @@ const CSS = `
 .ap-ask{background:#263d55;border:2px solid #ffd54f;border-radius:8px;padding:8px;margin:6px 0}
 .ap-ask b{display:block;font-size:14px}.ap-ask p{margin:4px 0;color:#cfd8dc}
 .ap-muted{color:#9fb3c3}
+.ap-warn{color:#ffd54f}
+.ap-panel button.ap-small{min-height:34px;font-weight:500;flex:0 0 auto;padding:4px 10px}
+.ap-batt{display:flex;align-items:center;gap:6px;margin:2px 0 4px}.ap-batt-t{flex:1;font-size:11.5px;line-height:1.3}
 .ap-toggle a{display:block;width:30px;height:30px;line-height:30px;text-align:center;font-size:18px;background:#fff;color:#000;text-decoration:none}
+.ap-follow a.on{background:#2e7d32;color:#fff}.ap-follow a.paused{background:#ffd54f;color:#000}
 `;
 
 function build() {
@@ -887,6 +931,22 @@ function build() {
     },
   });
   new Toggle().addTo(m);
+  const Follow = L.Control.extend({
+    options: { position: 'topleft' },
+    onAdd() {
+      const d = L.DomUtil.create('div', 'leaflet-bar ap-toggle ap-follow');
+      d.innerHTML = '<a href="#" title="Follow the boat" role="button" aria-label="Follow the boat">◎</a>';
+      L.DomEvent.disableClickPropagation(d);
+      d.firstChild.addEventListener('click', (e) => { e.preventDefault(); toggleFollow(); });
+      S.followEl = d.firstChild;
+      return d;
+    },
+  });
+  new Follow().addTo(m);
+  try { S.follow = localStorage.getItem(FOLLOW_KEY) === '1'; } catch { S.follow = false; }
+  drawFollow();
+  m.on('dragstart', () => { if (S.follow && !S.followPaused) { S.followPaused = true; drawFollow(); } });
+  setInterval(followPhone, 3000);
 
   // THE BUTTONS ARE NOT REDRAWN WITH THE NUMBERS. Lines come two or three a second; a button whose
   // element is replaced between the finger going down and coming up gets no click, and Stop has to
@@ -916,6 +976,8 @@ function build() {
   setInterval(async () => { if (S.open) { S.logCount = await countLines(); render(); } }, 15000);
   // A plan built while the panel is open, with no line coming in, still lights "Send the plan".
   setInterval(() => { if (S.open) render(); }, 2000);
+  // The battery line (12/5): redrawn on each reading, and by the 2 s tick above when readings stop.
+  document.addEventListener('trollmap-battery', render);
 }
 
 function toggle() {
@@ -957,6 +1019,8 @@ async function onPanelClick(e) {
   else if (what === 'connect') {
     try { await link().connect(); } catch (er) { if (!/cancel/i.test(er.message)) say(`Not connected: ${er.message}`, true); }
   } else if (what === 'disconnect') link().disconnect();
+  else if (what === 'batt-pair') pairBattery();
+  else if (what === 'batt-off') disconnectBattery();
   else if (what === 'tap') setTapping(!S.tapping);
   else if (what === 'undo') { S.tapPts.pop(); drawTap(); render(); }
   else if (what === 'clear') { S.tapPts = []; drawTap(); render(); }
@@ -1008,7 +1072,7 @@ function render() {
   requestAnimationFrame(() => { S.renderQueued = false; draw(); });
 }
 
-const PARTS = ['ask', 'conn', 'nums', 'btns', 'adjust', 'route', 'compass', 'bow', 'log', 'msg'];
+const PARTS = ['ask', 'conn', 'nums', 'batt', 'btns', 'adjust', 'route', 'compass', 'bow', 'log', 'msg'];
 
 function put(name, html) {
   const el = S.parts && S.parts[name];
@@ -1073,6 +1137,19 @@ function draw() {
     + (following ? `<div><span>Next point</span><b>${s.wp}/${s.wpOf} · ${distText(s.toNextM)}</b></div>`
       + `<div><span>Off the line</span><b>${offLineText(s.xteM)}</b></div>` : '')
     + `</div>`);
+  // THE BATTERY (12/5), one line under the numbers: "moving this to the steering page or somewhere closer to the steering
+  // page now makes sense since that screen is always going to be open", and a Disconnect so the XZNY app can have it.
+  // The same battery as the Plan tab's card (ble-motor.js). The box is redrawn only when the state changes; the reading
+  // goes into its line in place, so a tap on the button is never lost to a redraw.
+  const b = batteryState();
+  const bOn = b.state === 'on';
+  const bWarn = (bOn && b.last && Date.now() - b.lastT >= BATTERY_STALE_MS) || (!bOn && b.state !== 'connecting' && !!b.why);
+  put('batt', '<div class="ap-batt"><span class="ap-batt-t"></span>'
+    + (bOn || b.state === 'connecting'
+      ? '<button class="ap-small" data-ap="batt-off">Disconnect</button>'
+      : `<button class="ap-small" data-ap="batt-pair" ${b.here ? '' : 'disabled'}>Pair</button>`) + '</div>');
+  const bt = S.parts.batt && S.parts.batt.querySelector('.ap-batt-t');
+  if (bt) { bt.textContent = `🔋 ${batteryLine(b)}`; bt.className = `ap-batt-t ${bWarn ? 'ap-warn' : ''}`; }
   put('btns', `<div class="ap-btns">`
     + `<button data-ap-cmd="H" class="${steering ? 'ap-on' : ''}" ${on && !steering ? '' : 'disabled'}>Hold</button>`
     + `<button data-ap-cmd="G" class="${following ? 'ap-on' : ''}" ${on && s.route.n > 1 && !following && !S.sending ? '' : 'disabled'}>Follow</button>`

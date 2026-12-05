@@ -35,7 +35,7 @@ import { turnsReached } from './plan-troll-loop.js';
 import { findWater, trollForMe, buildFromPicked, loopForMap, riverHere, optionShapeSaid, bandFromSaid, layAreaOption } from './plan-water-ui.js';
 import { optionLines, RUN_MPH, hm, landingSaid, areaCountSaid } from './plan-areas.js';
 import { optionColor, optionBadge } from './plan-tracks.js';
-import { turnSpotRecord, turnSpotsFor, linesInRecordFor, loadTurnSpots, saveTurnSpot, deleteTurnSpot, TURN_KIND, LINES_IN_KIND } from './turn-spots.js';
+import { turnSpotRecord, turnSpotsFor, linesInRecordFor, launchRecordFor, loadTurnSpots, saveTurnSpot, deleteTurnSpot, TURN_KIND, LINES_IN_KIND, LAUNCH_KIND } from './turn-spots.js';
 
 const MAX_TURNS = 4;           // a day is at most four loops (trollLoop's maxPetals)
 const S = {
@@ -249,12 +249,13 @@ async function loadSpots() {
   const recs = snap.slug && snap.rampName ? await loadTurnSpots() : [];
   S.turnSpots = snap.slug && snap.rampName ? turnSpotsFor(recs, snap.slug, snap.rampName) : [];
   S.linesIn = snap.slug && snap.rampName ? linesInRecordFor(recs, snap.slug, snap.rampName) : null;
+  S.launch = snap.slug && snap.rampName ? launchRecordFor(recs, snap.slug, snap.rampName) : null;
 }
 
 /** Each spot a small flag on the water, and where his lines go in another; a click on one asks to take it off. */
 function drawSpots() {
   if (S.spotMarks) { S.spotMarks.remove(); S.spotMarks = null; }
-  if (!S.areas || (!S.turnSpots.length && !S.linesIn)) return;
+  if (!S.areas || (!S.turnSpots.length && !S.linesIn && !S.launch)) return;
   const g = L.layerGroup();
   const flag = (sp, text, tip) => {
     const html = '<div style="transform:translate(-50%,-100%);white-space:nowrap;background:#ffffff;color:#0b1622;'
@@ -267,6 +268,7 @@ function drawSpots() {
   };
   for (const sp of S.turnSpots) flag(sp, '&#x27F2; turn', 'Your turn spot: the sweeps that go this way from here turn at it. Click to take it off.');
   if (S.linesIn) flag(S.linesIn, '&#x2193; lines in', 'Where your lines go in from this landing: the sweeps go out from here and pass by it. Click to take it off.');
+  if (S.launch) flag(S.launch, '&#x2693; you launch', 'Where you put in for this landing: the run out starts here and the run home ends here. Click to take it off.');
   g.addTo(state.MAP);
   S.spotMarks = g;
 }
@@ -288,16 +290,19 @@ function askInBar(html) {
 function askSpot() {
   const p = S.pendingSpot;
   if (!p) return;
-  askInBar(`From ${esc(p.landing)}: turn your sweeps here going this way, or put your lines in here? Either is kept for `
-    + 'this landing, and replaces the one you set before (a turn spot the same way).'
+  askInBar(`From ${esc(p.landing)}: turn your sweeps here going this way, put your lines in here, or is this where you launch? `
+    + 'Each is kept for this landing, and replaces the one you set before (a turn spot the same way).'
     + '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button data-lom="spot-yes" class="primary small">Turn here going this way</button>'
     + '<button data-lom="spot-in" class="small">Lines go in here</button>'
+    + '<button data-lom="spot-launch" class="small">You launch here</button>'
     + '<button data-lom="spot-no" class="small">Cancel</button></div>');
 }
 
 function askSpotOff(id) {
   const lin = S.linesIn && S.linesIn.id === id;
+  const lau = S.launch && S.launch.id === id;
   askInBar((lin ? 'Take where your lines go in off? The sweeps go out from the nearest water on the day\'s line again.'
+    : lau ? 'Take where you launch off? The run out and the run home use the landing\'s own point again.'
     : 'Take this turn spot off? The sweeps that way turn where the plan lays them again.')
     + `<div style="margin-top:6px;display:flex;gap:6px"><button data-lom="spot-off" data-id="${esc(id)}" class="small">Take it off</button>`
     + '<button data-lom="spot-no" class="small">Keep it</button></div>');
@@ -309,7 +314,8 @@ async function spotYes(kind = TURN_KIND) {
   if (!p) return;
   const rec = turnSpotRecord({ water: p.water, landing: p.landing, at: p.at, kind });
   if (!(await saveTurnSpot(rec, p.from))) {
-    setBar({ note: kind === LINES_IN_KIND ? 'Where your lines go in did not save on this device.' : 'The turn spot did not save on this device.' });
+    setBar({ note: kind === LINES_IN_KIND ? 'Where your lines go in did not save on this device.'
+      : kind === LAUNCH_KIND ? 'Where you launch did not save on this device.' : 'The turn spot did not save on this device.' });
     return;
   }
   await relay();
@@ -524,12 +530,13 @@ function showBar() {
           setTimeout(() => pickArea(i), 0);
         }
         else if (what === 'plan') document.querySelector('#bottomNav button[data-tab="plan"]')?.click();
-        else if (what === 'spot-yes' || what === 'spot-in' || what === 'spot-off' || what === 'spot-no') {
+        else if (what === 'spot-yes' || what === 'spot-in' || what === 'spot-launch' || what === 'spot-off' || what === 'spot-no') {
           // not a click on the water: the bar is redrawn by what follows (see area-opt)
           e.stopPropagation();
           const id = a.dataset.id;
           if (what === 'spot-no') { S.pendingSpot = null; a.closest('[data-lom-ask]')?.remove(); return; }
-          setTimeout(() => (what === 'spot-yes' ? spotYes(TURN_KIND) : what === 'spot-in' ? spotYes(LINES_IN_KIND) : spotOff(id)), 0);
+          setTimeout(() => (what === 'spot-yes' ? spotYes(TURN_KIND) : what === 'spot-in' ? spotYes(LINES_IN_KIND)
+            : what === 'spot-launch' ? spotYes(LAUNCH_KIND) : spotOff(id)), 0);
         }
         else if (what === 'close') { removeBar(); if (!S.building && !S.busy) endPreview(); }
       });

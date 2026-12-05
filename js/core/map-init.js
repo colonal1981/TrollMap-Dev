@@ -212,7 +212,7 @@ export function suggestName() {
 /**
  * Render every track and waypoint onto the map. Tracks get a black
  * halo + magenta core. Waypoints get a white halo + colored dot,
- * draggable in "view" mode and click-to-delete in "delete" mode.
+ * draggable in "move" mode and click-to-delete in "delete" mode.
  */
 export function renderMap() {
   if (!state.MAP_OK) return;
@@ -297,7 +297,10 @@ export function renderMap() {
     }
   }
 
-  const draggable = (editMode() === 'view');
+  // A WAYPOINT MOVES ONLY IN "Move" (12/5). It was draggable in View, the default, so a pan that started on one moved
+  // it. Ryan on Wateree: "When I am dragging on the map trying to zoom and get to where I am the waypoints are being drug
+  // around on the map... Will that cause issues". In View a drag is always the map.
+  const draggable = (editMode() === 'move');
   state.DATA.waypoints.forEach((w, i) => {
     const isStart = /T1$/i.test(w.name) || /P1$/i.test(w.name);
     const fill = isStart ? '#ff1744' : '#ffffff';

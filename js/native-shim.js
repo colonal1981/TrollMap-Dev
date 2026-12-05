@@ -53,8 +53,9 @@
         var ch = listeners[ev.device + '|' + ev.service + '|' + ev.characteristic];
         if (ch) ch._value(b64ToView(ev.value));
       } else if (ev.type === 'disconnected') {
+        // Once: a page that called disconnect() has already been told (12/5).
         var d = devices[ev.device];
-        if (d) { d.gatt.connected = false; d._fire('gattserverdisconnected'); }
+        if (d && d.gatt.connected) { d.gatt.connected = false; d._fire('gattserverdisconnected'); }
       } else if (ev.type === 'note-action') {
         // A button on a boat notification (NoteAction.java): the card it belongs to is answered (autopilot-panel.js).
         try { document.dispatchEvent(new CustomEvent('trollmap-note-action', { detail: { action: String(ev.action || '') } })); } catch (e) { /* none */ }
@@ -202,6 +203,13 @@
         });
         var req = { acceptAllDevices: !!o.acceptAllDevices, filters: filters, optionalServices: (o.optionalServices || []).map(canon) };
         return hub.call('bleRequestDevice', [JSON.stringify(req)]).then(function (d) { return device(d.id, d.name); });
+      },
+      // The links the app holds right now (app 1.3, 12/5): a page reloaded while the battery stayed connected finds it
+      // here and reads it again without a pair (ble-motor.js). An older app holds the same links but cannot say.
+      getDevices: function () {
+        var list = [];
+        try { list = typeof N.bleLinks === 'function' ? JSON.parse(N.bleLinks() || '[]') : []; } catch (e) { list = []; }
+        return Promise.resolve(list.map(function (l) { return device(l.id, l.name); }));
       },
     };
     try { Object.defineProperty(navigator, 'bluetooth', { value: bt, configurable: true }); } catch (e) { navigator.bluetooth = bt; }

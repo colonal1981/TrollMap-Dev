@@ -645,6 +645,7 @@
         </select>
         <select id="editMode" class="toolbar-select" style="width:80px;height:30px">
           <option value="view">View</option>
+          <option value="move">Move</option>
           <option value="add">+ WPT</option>
           <option value="delete">Del</option>
         </select>
@@ -1010,15 +1011,19 @@
           <div class="card" id="batteryCard">
             <div class="row" style="justify-content:space-between;align-items:center">
               <b style="font-size:13px">🔋 Battery</b>
-              <button id="btnEmbedPairBle" class="small"
-                      style="background:var(--accent2);color:#000;font-weight:700">⚡ Live Web Bluetooth Pair</button>
+              <div class="row" style="gap:6px">
+                <button id="btnBmsDisconnect" class="small ghost" style="display:none">Disconnect</button>
+                <button id="btnEmbedPairBle" class="small"
+                        style="background:var(--accent2);color:#000;font-weight:700">Pair the battery</button>
+              </div>
             </div>
             <p class="muted" style="font-size:11px;margin:6px 0 0">
-              Pairs an XZNY / JBD / Xiaoxiang-style BMS over Web Bluetooth and reads voltage,
-              current, state of charge and remaining amp-hours. Needs HTTPS; Safari on iOS does
-              not allow Web Bluetooth. Every reading is kept on this device while the page is
-              open, to join to the Garmin track's speed afterwards.
+              Pairs an XZNY / JBD / Xiaoxiang-style BMS over Bluetooth and reads voltage,
+              current, state of charge and remaining amp-hours. The same line is on the steering
+              panel. Disconnect lets the battery go, so the XZNY app can read it. Every reading is
+              kept on this device, to join to the Garmin track's speed afterwards.
             </p>
+            <div id="ebStatus" class="muted" style="font-size:11.5px;margin-top:6px"></div>
             <div class="row" style="gap:8px;margin-top:6px;align-items:center">
               <button id="btnBmsLogExport" class="small ghost" style="font-size:11px">Save battery log (CSV)</button>
               <span id="bmsLogCount" class="muted" style="font-size:11px"></span>

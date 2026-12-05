@@ -47,7 +47,8 @@ export const COLORS_BY_ID = {
   cb_hitstick_9: [['Shake and Bake', 1]],                // Berkley's name, his (11/22); read off his photo as red head, white w/ pink dots
   // Berkley's names, his (11/22): "i have the black gold, pink lemonade and the last one is slick tennessee shad". They
   // were 'gold/orange w/ black back' and 'green/black back' as read off his photos.
-  cb_hitstick_12: [['Black Gold', 3], ['Slick Tennessee Shad', 1], ['Pink Lemonade', 2]],
+  // One Pink Lemonade lost 12/5 on Wateree, snagged in the cove by Lakeside Marina: "subtract one from inventory".
+  cb_hitstick_12: [['Black Gold', 3], ['Slick Tennessee Shad', 1], ['Pink Lemonade', 1]],
   cb_bandit_wd: [['chartreuse back/silver', 1], ['purple/teal w/ chartreuse spots', 1], ['pearl', 1],
     ['orange, red throat', 1], ['orange head, perch w/ green spots', 1], ['chrome w/ blue back, orange belly', 1],
     ['chartreuse w/ black dot', 1], ['pink head, white', 1]],

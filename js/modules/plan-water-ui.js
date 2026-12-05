@@ -65,7 +65,8 @@ import { joinedPiece } from './plan-pieces.js';
 import { planFromWater } from './plan-from-water.js';
 import { trollShape, asTrolled } from './plan-troll-day.js';
 import { marksForPlan } from './garmin-marks.js';
-import { loadTurnSpots, turnSpotsFor, linesInFor } from './turn-spots.js';
+import { loadTurnSpots, turnSpotsFor, linesInFor, launchFor } from './turn-spots.js';
+import { soundingFeatures } from '../data/his-soundings.js';
 import { trollLoopAsync, loopPieces, loopSteps, loopLine, linesSaid, marksAlong, SAME_WATER_M } from './plan-troll-loop.js';
 import { ACROSS_M, MIN_ACROSS_M } from './plan-turns.js';
 import { hasPosition, oneFishEach } from '../utils/catch-pins.js';
@@ -849,7 +850,11 @@ export async function findWater() {
 
   const r2Key = resolveR2Key(inp.lakeName);
   if (!r2Key) return say(`No chartpack for ${inp.lakeName}`, true);
-  const ramp = rampCoords(inp.lakeName, inp.rampName);
+  // WHERE HE LAUNCHES, if he has set it for this landing (turn-spots.js, 12/5: the Shaw rec area beside Clearwater Cove,
+  // "It's not public", so it is his, not the pack's): the day runs out from there and home to there.
+  let launchAt = null;
+  try { launchAt = launchFor(await loadTurnSpots(), r2Key, inp.rampName); } catch (_) { launchAt = null; }
+  const ramp = launchAt || rampCoords(inp.lakeName, inp.rampName);
   if (!ramp) return say('Could not place that ramp', true);
 
   // ── PICK WATER IS A LAKE THING, AND ON A RIVER IT STOPS HERE ─────────────────────────────────
@@ -1147,7 +1152,9 @@ export async function findWater() {
                                (dkFc && dkFc.features) || [], poiSpotFeatures(poFc)),
     // THE CHART, KEPT RATHER THAN THROWN AWAY. Both were fetched above to measure with and were
     // dropped the moment the numbers came out of them -- which is why the map was a black box.
-    daFeatures: (daFc && daFc.features) || [],
+    // AND HIS OWN SOUNDER'S BOTTOM where it read shallower than the chart (his-soundings.js, 12/5: the humps the Deep Hit
+    // Sticks found at 17-19 ft where the chart said 21+), laid over it so the shallower wins and the sweeps keep off them.
+    daFeatures: [...((daFc && daFc.features) || []), ...soundingFeatures(r2Key)],
     shoreFeatures: (slFc && slFc.features) || [],
     // FOR trollForMe(): the sampler the joins used, the zones a hop may not enter, which lanes are
     // structure chords rather than contours, how often the pack sounded its lanes, and the water the
@@ -1463,6 +1470,17 @@ export async function trollForMe(opts = {}) {
     // AND WHERE HIS OWN FISH CAME FROM IN THESE WEEKS, as one more area, listed after the reports' (plan-areas.js,
     // areasFromCatches(); Ryan, 11/22: "how bout if there are catches in an area by me within 3 weeks?", and of the
     // reports staying first, "that last one seems to be the best"). The day still starts on a reports' area.
+    // WHERE HE TURNS HIS SWEEPS from this landing (turn-spots.js, 12/1): set on the map, kept with his data.
+    // and where his lines go in from it (the same, 12/1), and where he launches for it (12/5): set since the last Find,
+    // it moves the day's start and end here too.
+    let turnSpots = [], linesIn = null;
+    try {
+      const recs = await loadTurnSpots();
+      turnSpots = turnSpotsFor(recs, T.r2Key, T.rampName);
+      linesIn = linesInFor(recs, T.r2Key, T.rampName);
+      const launchAt = launchFor(recs, T.r2Key, T.rampName);
+      if (launchAt) T.ramp = launchAt;
+    } catch (_) { turnSpots = []; linesIn = null; }
     const rampPlace = [{ at: T.ramp, name: `From ${T.rampName || 'the ramp'}`, n: 0, why: 'where you launch' }];
     let places = RA ? RA.turns : rampPlace;
     try {
@@ -1470,14 +1488,6 @@ export async function trollForMe(opts = {}) {
                                                              radiusM: AREA_R_M, landings });
       places = withYourFish(RA ? RA.turns : rampPlace, yours, AREA_R_M);
     } catch (e) { console.warn('[pick-water] his fish as an area:', e && e.message); }
-    // WHERE HE TURNS HIS SWEEPS from this landing (turn-spots.js, 12/1): set on the map, kept with his data.
-    // and where his lines go in from it (the same, 12/1)
-    let turnSpots = [], linesIn = null;
-    try {
-      const recs = await loadTurnSpots();
-      turnSpots = turnSpotsFor(recs, T.r2Key, T.rampName);
-      linesIn = linesInFor(recs, T.r2Key, T.rampName);
-    } catch (_) { turnSpots = []; linesIn = null; }
     try {
       day = layAreas({
         ramp: T.ramp, daFeatures: T.daFeatures, koFeatures: T.koFeatures, shoreFeatures: T.shoreFeatures,

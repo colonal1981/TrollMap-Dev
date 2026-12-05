@@ -22,12 +22,20 @@
  * passing in front of this area 34.37579 -80.73744 would be fine and would avoid the shallow areas". One a landing on a
  * water (a new one replaces it), set on the map with "Lines go in here"; the planner runs lines up to it and lays the
  * sweeps out from it and past it (plan-areas.js).
+ *
+ * WHERE HE LAUNCHES from a landing (12/5): on Wateree he puts in at the Shaw AFB Recreation Area beside Clearwater Cove,
+ * about 220 m from the app's Clearwater Cove point, and the run home on 12/5 went to that point ("Head end wouldn't have
+ * got me to the landing", "I put in at Shaw AFB Recreation area ramp as it is easier to park and launch"). It is not a
+ * public ramp (*"It's not public"*), so it is never a landing in the pack or any shared list: it is his, a third kind of
+ * spot here, set on the map with "You launch here", kept and synced like the others. The planner starts the day's run
+ * out there and ends the run home there (plan-water-ui.js); his turn spots and lines-in spot stay on the landing's name.
  */
 
 import { getAll as dbGetAll, put as dbPut, del as dbDel } from '../utils/db.js';
 
 export const TURN_KIND = 'turn_spot';
 export const LINES_IN_KIND = 'lines_in_spot';
+export const LAUNCH_KIND = 'launch_spot';
 export const TURN_SYNC_TYPE = 'turn';
 
 const M_PER_DEG_LAT = 110540.0;
@@ -42,8 +50,9 @@ const fin = (v) => Number.isFinite(Number(v));
  */
 export function turnSpotRecord({ water, landing, at, kind = TURN_KIND, now = new Date() }) {
   if (!water || !landing || !Array.isArray(at) || !at.every(fin)) return null;
-  if (kind !== TURN_KIND && kind !== LINES_IN_KIND) return null;
-  const id = `${kind === TURN_KIND ? 'turn' : 'linesin'}-${water}-${landing}-${now.getTime()}`.replace(/\s+/g, '_');
+  if (kind !== TURN_KIND && kind !== LINES_IN_KIND && kind !== LAUNCH_KIND) return null;
+  const pre = kind === TURN_KIND ? 'turn' : kind === LINES_IN_KIND ? 'linesin' : 'launch';
+  const id = `${pre}-${water}-${landing}-${now.getTime()}`.replace(/\s+/g, '_');
   return { key: id, id, kind, water: String(water), landing: String(landing),
            lon: Number(at[0]), lat: Number(at[1]), savedAt: now.toISOString() };
 }
@@ -62,6 +71,24 @@ export function linesInFor(records, water, landing) {
   return r ? [Number(r.lon), Number(r.lat)] : null;
 }
 
+/** The newest record of one kind for this water and landing, or null. */
+function newestOf(records, kind, water, landing) {
+  return (records || []).filter((x) => x && x.kind === kind && x.water === water && x.landing === landing
+    && fin(x.lon) && fin(x.lat)).sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt)))[0] || null;
+}
+
+/** Where he launches from this landing on this water (his own put-in, 12/5): [lon, lat], or null for the landing's. */
+export function launchFor(records, water, landing) {
+  const r = newestOf(records, LAUNCH_KIND, water, landing);
+  return r ? [Number(r.lon), Number(r.lat)] : null;
+}
+
+/** Where he launches, as a record (for the map's flag and taking it off): {id, at} or null. */
+export function launchRecordFor(records, water, landing) {
+  const r = newestOf(records, LAUNCH_KIND, water, landing);
+  return r ? { id: r.id, at: [Number(r.lon), Number(r.lat)] } : null;
+}
+
 /** Where his lines go in, as a record (for the map's flag and taking it off): {id, at} or null. */
 export function linesInRecordFor(records, water, landing) {
   const r = (records || []).filter((x) => x && x.kind === LINES_IN_KIND && x.water === water && x.landing === landing
@@ -74,8 +101,8 @@ export function linesInRecordFor(records, water, landing) {
  * where his lines go in, any other such for the same water and landing.
  */
 export function spotsItReplaces(records, rec, from) {
-  if (rec && rec.kind === LINES_IN_KIND) {
-    return (records || []).filter((r) => r && r.kind === LINES_IN_KIND && r.id !== rec.id && r.water === rec.water && r.landing === rec.landing);
+  if (rec && (rec.kind === LINES_IN_KIND || rec.kind === LAUNCH_KIND)) {
+    return (records || []).filter((r) => r && r.kind === rec.kind && r.id !== rec.id && r.water === rec.water && r.landing === rec.landing);
   }
   if (!rec || !Array.isArray(from)) return [];
   const b = bearingOf(from, [rec.lon, rec.lat]);
@@ -86,11 +113,11 @@ export function spotsItReplaces(records, rec, from) {
 // ── the browser half ─────────────────────────────────────────────────────────────────────────
 // Nothing here runs at import, so the pure half above runs under node:test with no IndexedDB.
 
-/** Every turn spot and lines-in spot on this device. Never throws: no IndexedDB, or a failed read, is none. */
+/** Every turn spot, lines-in spot and launch on this device. Never throws: no IndexedDB, or a failed read, is none. */
 export async function loadTurnSpots() {
   if (typeof indexedDB === 'undefined') return [];
   try {
-    return ((await dbGetAll('settings')) || []).filter((r) => r && (r.kind === TURN_KIND || r.kind === LINES_IN_KIND));
+    return ((await dbGetAll('settings')) || []).filter((r) => r && (r.kind === TURN_KIND || r.kind === LINES_IN_KIND || r.kind === LAUNCH_KIND));
   } catch (_) {
     return [];
   }
