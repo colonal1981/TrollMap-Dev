@@ -161,7 +161,8 @@ export function turnHereRoute(p, boat, o = {}) {
       for (let k = 0; k < arc.length; k++) if (!straightOk(k ? arc[k - 1] : E, arc[k])) return null;
       if (!straightOk(end, back[j])) return null;
     }
-    return { coords: [...lead, ...arc, ...back.slice(j)], acrossM: Math.round(2 * r), checked: !!check };
+    // joinAt: the index of the point where it comes in onto the way back (12/5: sent in two parts, sweepHalves())
+    return { coords: [...lead, ...arc, ...back.slice(j)], acrossM: Math.round(2 * r), checked: !!check, joinAt: lead.length + arc.length };
   };
   if (okAt) {
     for (const r of TURN_RADII_M) for (const side of [sideBack, -sideBack]) {
@@ -171,3 +172,23 @@ export function turnHereRoute(p, boat, o = {}) {
   }
   return tryTurn(TURN_RADII_M[0], sideBack, false);
 }
+
+/**
+ * A SWEEP GOES TO THE BOX IN TWO PARTS: the way out to the far end, then the way back. 2026-12-05 on Wateree, the first day
+ * the box steered a day of sweeps: the box joins whichever line of a route is nearest the boat when it starts following
+ * (route.h nearestSeg()), and a sweep's way back runs 10-40 m beside its way out the whole way and ends 30 m past where the
+ * lines went in. So Sweep 1 joined at its own last point, ended in 35 s, and Sweep 2 the same: a circle. Ryan: "Sweep 1
+ * skipped right into sweep2 turned me in a big circle. How do I get this thing to go south on sweep1". With only the way
+ * out in the box there is no way back to join; at the far end the way back goes in. {out, back} or null.
+ */
+export function sweepHalves(p) {
+  const sw = p && p.sweep;
+  if (!sw || !Array.isArray(sw.farEnd) || !Array.isArray(p.coords) || p.coords.length < 3) return null;
+  const c = densify(p.coords, 10);
+  const f = nearestIdx(c, sw.farEnd);
+  const out = c.slice(0, f + 1), back = c.slice(f);
+  return out.length >= 2 && back.length >= 2 ? { out, back } : null;
+}
+
+/** The box ended its route within this of the sweep's far end: that was the way out's end, so the way back goes in. */
+export const FAR_END_DONE_M = 300;

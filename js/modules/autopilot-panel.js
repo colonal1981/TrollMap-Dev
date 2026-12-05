@@ -50,8 +50,8 @@
 import { state } from '../core/state.js';
 import { createLink } from './autopilot-ble.js';
 import { newStatus, applyLine, bowTrue, offLineText, distText, motorText } from '../utils/autopilot-status.js';
-import { dayPieces, thin, routeCommands, leaveRing, loadedText, planName } from '../utils/autopilot-route.js';
-import { sweepDue, sweepTurnRoute, windNow, chopSaid, turnHereRoute } from '../utils/sweep-day.js';
+import { dayPieces, thin, routeCommands, leaveRing, loadedText, planName, metres } from '../utils/autopilot-route.js';
+import { sweepDue, sweepTurnRoute, windNow, chopSaid, turnHereRoute, sweepHalves, FAR_END_DONE_M } from '../utils/sweep-day.js';
 import { keepLine, countLines, saveLogFile } from '../utils/autopilot-log.js';
 import { splitBoxClock, createBoxClock, LATE_MS } from '../utils/box-clock.js';
 import { GAINS, DAMPINGS, CAPS, nextP, nextD, nextCap, pressesTo, nudgeText } from '../utils/box-settings.js';
@@ -82,6 +82,7 @@ const S = {
   // THE SWEEP BEING FISHED (checkSweep()): which piece, whether its far end and the pass by the start were asked, and
   // what he picked for the pass ('again' or 'home'; nothing is the other way).
   sweep: null,
+  rest: null,                // the second part of a route sent in two ({i, coords, label}): it goes in at the first part's END
   cards: new Map(),          // the cards with choices, by id, so a button on the phone's notification can answer one
 };
 
@@ -179,6 +180,21 @@ function onEvent(ev) {
                yesLabel: 'Yes, go', yes: () => startPiece(day.i + 1, staying ? { coords: leaveRing(cur, next) } : {}) });
     } else say('Lap done. Going round again.');
   } else if (ev.type === 'end') {
+    // THE FIRST PART'S END: the way back goes in (a sweep's far end, or a turn come round onto the way back). After a
+    // reload nothing is kept, so a sweep that ends near its far end is taken as its way out ending (sweepHalves()).
+    let rest = S.rest && day && S.rest.i === day.i ? S.rest : null;
+    if (!rest && cur && cur.sweep && Number.isFinite(S.status.lat) && Number.isFinite(S.status.lon)
+        && metres([S.status.lon, S.status.lat], cur.sweep.farEnd) <= FAR_END_DONE_M) {
+      const h = sweepHalves(cur);
+      if (h) rest = { i: day.i, coords: h.back, label: `${cur.name}, the way back` };
+    }
+    if (rest) {
+      S.rest = null;
+      if (S.sweep && S.sweep.i === day.i) S.sweep.far = true;
+      say(`${cur.name}: on onto the way back.`);
+      sendRoute(rest.coords, { loop: false, label: rest.label }).catch((e) => say(`${rest.label} not sent: ${e.message}`, true));
+      return;
+    }
     const picked = cur && cur.sweep && S.sweep && S.sweep.i === day.i ? S.sweep.choice : null;
     if (picked === 'again') {
       say(`${cur.name} done. Another pass the same way, as you said.`);
@@ -235,6 +251,7 @@ async function sendRoute(coords, { loop, label, follow = true, of = '' }) {
   const pts = thin(coords, { loop });
   if (pts.length < 2) throw new Error('a route needs two points or more');
   S.sending = true;
+  S.rest = null;
   render();
   try {
     say(`Sending ${label}: ${pts.length} points…`);
@@ -328,9 +345,12 @@ async function startPiece(i, o = {}) {
   keepDay(window._planV2, S.day);
   const p = S.day.pieces[i];
   render();
+  // A sweep goes in as its way out; its way back goes in at the far end (sweepHalves(), 12/5).
+  const halves = !o.coords && p.sweep ? sweepHalves(p) : null;
   try {
-    await sendRoute(o.coords || p.coords, { loop: p.kind === 'loop' && p.closed !== false, label: p.name,
+    await sendRoute(o.coords || (halves ? halves.out : p.coords), { loop: p.kind === 'loop' && p.closed !== false, label: p.name,
                                             follow: o.follow !== false, of: o.follow === false ? planName(window._planV2) : '' });
+    if (halves) S.rest = { i, coords: halves.back, label: `${p.name}, the way back` };
   } catch (e) { say(`${p.name} not sent: ${e.message}`, true); }
   if (p.sweep) offerTurnHere(i, p);
 }
@@ -380,7 +400,10 @@ async function turnHere() {
     } catch (_) { /* no chart: the turn as laid, unchecked */ }
   }
   try {
-    await sendRoute(r.coords, { loop: false, label: `${p.name}, turned here` });
+    // the turn first, onto the way back; the rest of the way back at its end (the box would join the way back beside it)
+    const two = Number.isInteger(r.joinAt) && r.joinAt > 1 && r.joinAt < r.coords.length - 1;
+    await sendRoute(two ? r.coords.slice(0, r.joinAt + 1) : r.coords, { loop: false, label: `${p.name}, turned here` });
+    if (two) S.rest = { i: d.i, coords: r.coords.slice(r.joinAt), label: `${p.name}, the way back` };
     st.far = true;                 // the far end is behind it now: the pass by where the lines went in is asked next
     say(`${p.name}: turned here, ${r.acrossM} m across, back beside it.`
       + `${r.checked ? '' : ' No chart on the map here, so the turn\'s water was not checked: watch it.'}`);

@@ -70,6 +70,6 @@ test('3. what the day does by itself, and his answers to its cards, still follow
   assert.match(body('headIn'), /await startPiece\(k\);/);
   // going round again, Turn here, Across and Farther
   assert.match(body('stayOnPiece'), /sendRoute\(p\.again, \{ loop: true, label: `\$\{p\.name\}, round again` \}\)/);
-  assert.match(body('turnHere'), /sendRoute\(r\.coords, \{ loop: false, label: `\$\{p\.name\}, turned here` \}\)/);
+  assert.match(body('turnHere'), /await sendRoute\(two \? r\.coords\.slice\(0, r\.joinAt \+ 1\) : r\.coords, \{ loop: false, label: `\$\{p\.name\}, turned here` \}\);/);
   assert.match(body('answerCard'), /sendRoute\(coords, \{ loop: false, label: `\$\{p\.name\}, \$\{choice === 'cross' \? 'across and back' : 'farther'\}` \}\)/);
 });
