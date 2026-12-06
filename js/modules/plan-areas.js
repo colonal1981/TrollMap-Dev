@@ -44,6 +44,7 @@ import { TROLL_MPH, TRANSIT_MPH } from './plan-water.js';
 import { HAND_STEER_BAND_FT } from './plan-tracks.js';
 import { LURE_KNOWLEDGE, ratedDepthOf } from '../data/lure-knowledge.js';
 import { wideTurnsOnLegs, wideRing, sharedPoint, ringStartingAt, shallowestAlong } from './plan-turns.js';
+import { SAME_WAY_DEG } from './turn-spots.js';
 import { corridorOf, distanceFrom, heldLine, heldLineEased, heldEaseSteps, farTurns, turnSooner, rangeAlong, HELD_STEP_M, HELD_MAX_TURN_DEG, BESIDE_MAX_M } from './plan-held.js';
 
 /**
@@ -662,6 +663,7 @@ export function layAreas(o) {
     return c;
   };
   const angDiff = (a, b) => { const d = Math.abs(a - b) % (2 * Math.PI); return d > Math.PI ? 2 * Math.PI - d : d; };
+  const SAME_WAY = (SAME_WAY_DEG * Math.PI) / 180;
   const ijOf = (k) => [k % G.w, Math.floor(k / G.w)];
   /**
    * The sweeps from `E`, in the order they are fished: on each line, one way (A) then the other (B), the middle line
@@ -672,7 +674,6 @@ export function layAreas(o) {
   const sweepCandidates = (E, exact = false, near = false) => {
     const out = [];
     const [ei, ej] = ijOf(E);
-    let ref = null;
     // One line: the sweeps hold the range (heldRange), and the middle line is only the way their legs are laid along.
     for (const L of [lineA]) {
       const cost = sweepCost(L, G.lonLat(E));
@@ -722,21 +723,23 @@ export function layAreas(o) {
           if (d < bd) { bd = d; T = k; }
         }
         if (T < 0 || bd > TURN_SPOT_REACH_M || t.len[T] < LAP_MIN_OUT_M) continue;
-        if (arms.some((x) => angDiff(bearing(x.T), bearing(T)) <= Math.PI / 2)) continue;
+        if (arms.some((x) => angDiff(bearing(x.T), bearing(T)) <= SAME_WAY)) continue;
         arms.push({ T, alongM: t.len[T], spot: sp });
       }
       const a = arms[0] || farthest(() => true, SWEEP_OUT_M);
       if (!a || a.alongM < LAP_MIN_OUT_M) continue;
       const ba = bearing(a.T);
-      const b = arms.find((x) => angDiff(bearing(x.T), ba) > Math.PI / 2)
-        || farthest((k) => angDiff(bearing(k), ba) > Math.PI / 2, SWEEP_OUT_M);
+      // THE OTHER WAY: his other spot, or, where he has set one, anything more than SAME_WAY_DEG from it; with none set,
+      // more than a right angle, as before (12/5: from Short Stay his two ways are 80 degrees apart as the crow flies).
+      const b = arms.find((x) => x !== a && angDiff(bearing(x.T), ba) > SAME_WAY)
+        || farthest((k) => angDiff(bearing(k), ba) > (arms.length ? SAME_WAY : Math.PI / 2), SWEEP_OUT_M);
       for (const arm of [a, b]) {
         if (!arm || arm.alongM < LAP_MIN_OUT_M) continue;
         const path = pathTo(t.prev, s0, arm.T);
         if (!path) continue;
         const brg = bearing(arm.T);
-        if (ref == null) ref = brg;
-        const side = angDiff(brg, ref) <= Math.PI / 2 ? 'A' : 'B';
+        // the first way laid is A, the other B (a and b are already different ways)
+        const side = out.some((x) => x.lineFt === L && x.arm === 'A') ? 'B' : 'A';
         if (out.some((x) => x.lineFt === L && x.arm === side)) continue;
         const far = farthest((k) => angDiff(bearing(k), brg) < Math.PI / 4, arm.alongM + SWEEP_FARTHER_M);
         const fpath = far && far.alongM >= arm.alongM + 500 ? pathTo(t.prev, s0, far.T) : null;

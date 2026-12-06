@@ -10,7 +10,7 @@
  * -80.76093". A place he knows, per lake: his, so it lives with his data, not in a table in the app.
  *
  * He sets one on the map (loop-on-map.js): with a day of sweeps laid, a click on the water and "Turn here going this way".
- * A landing has at most one a way: a new one the same way (within a right angle, seen from the landing) replaces it. The
+ * A landing has at most one a way: a new one the same way (within SAME_WAY_DEG, seen from the landing) replaces it. The
  * planner turns the sweep that goes a spot's way at the water on its line nearest the spot (plan-areas.js,
  * TURN_SPOT_REACH_M); with none, SWEEP_OUT_M out as before.
  *
@@ -97,7 +97,16 @@ export function linesInRecordFor(records, water, landing) {
 }
 
 /**
- * The spots a new one replaces: a turn spot, the same water and landing the same way from `from` (within a right angle);
+ * TWO SPOTS ARE THE SAME WAY when they lie within this of each other, seen from the landing (12/5). It was a right angle.
+ * From Short Stay on Moultrie his two ways are 80 degrees apart as the crow flies: south-west along the dam and round to
+ * the west shelf (33.25155 -80.01045), and north up the wall (33.26923 -79.99482). So the second he set replaced the
+ * first, and the planner laid one way all day. Ryan: "I am trying to set turns but it keeps just messing it up and laying
+ * all kinds of craziness". Mine: 45 degrees.
+ */
+export const SAME_WAY_DEG = 45;
+
+/**
+ * The spots a new one replaces: a turn spot, the same water and landing the same way from `from` (within SAME_WAY_DEG);
  * where his lines go in, any other such for the same water and landing.
  */
 export function spotsItReplaces(records, rec, from) {
@@ -107,7 +116,7 @@ export function spotsItReplaces(records, rec, from) {
   if (!rec || !Array.isArray(from)) return [];
   const b = bearingOf(from, [rec.lon, rec.lat]);
   return (records || []).filter((r) => r && r.kind === TURN_KIND && r.id !== rec.id && r.water === rec.water
-    && r.landing === rec.landing && angDiff(bearingOf(from, [r.lon, r.lat]), b) <= Math.PI / 2);
+    && r.landing === rec.landing && angDiff(bearingOf(from, [r.lon, r.lat]), b) <= (SAME_WAY_DEG * Math.PI) / 180);
 }
 
 // ── the browser half ─────────────────────────────────────────────────────────────────────────
