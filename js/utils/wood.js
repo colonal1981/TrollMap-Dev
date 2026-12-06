@@ -155,3 +155,45 @@ export function kindText(piece) {
     && !(piece.what || '').includes(piece.hisMark) ? piece.hisMark : null].filter(Boolean);
   return extra.length ? `${base} (${extra.join('; ')})` : base;
 }
+
+/**
+ * THE WOOD AS WATER THE SWEEPS KEEP OFF (2026-12-06).
+ *
+ * Ryan, checking the 12/6 plan, which still ran its Lakeside way out over two brush piles beside the 0061 hump (tops 15.2
+ * and 17.8 ft, the plan saying "snag" for both rods): *"please... with knowing the bottom and all of this work i should be
+ * able to troll a lure without loosing it as long as our numbers for how deep it runs are right"*. Until now the wood was
+ * said on a leg (plan-wood.js) and the line stayed where it was.
+ *
+ * So each piece with a top goes to the planner as a small depth area, the way his soundings do (js/data/his-soundings.js):
+ * water as deep as its top today less his 5 ft, so the held line, which never goes over water shallower than its floor,
+ * keeps off any piece a lure running at the floor would not clear by his 5 ft. Its circle: his 10 ft either side of his
+ * track (the lures) and the 3 m the box held 90% of its 12/5 day within (20,342 FOLLOW lines). A piece with no top
+ * (no_height, unsure) is still only said on the leg: there is no height to keep off.
+ *
+ * @param {object} fc        the pack's wood.geojson
+ * @param {object} o
+ * @param {number|null} o.belowTodayFt  belowFullPoolTodayFt(): his reads are brought to today by it (topToday())
+ * @param {number} o.offsetFt  poolOffsetFt(), the lake below its chart: added back, because the planner takes the chart off
+ * @returns {object[]} Polygon features with `depth_max_ft`, for the planner's depth areas
+ */
+export const BOX_OFF_LINE_M = 3;
+const WOOD_SIDES = 12;
+export function woodAsDepth(fc, { belowTodayFt = null, offsetFt = 0 } = {}) {
+  const out = [];
+  const r = HIS_PASS_M + BOX_OFF_LINE_M;
+  for (const p of woodPieces(fc)) {
+    const top = topToday(p, belowTodayFt);
+    if (!top) continue;
+    const ft = Math.max(0.1, tenth(top.ft - HIS_CLEAR_FT + (Number(offsetFt) || 0)));
+    const [lon, lat] = p.at;
+    const kx = 111320.0 * Math.cos((lat * Math.PI) / 180), ky = 110540.0;
+    const ring = [];
+    for (let k = 0; k <= WOOD_SIDES; k++) {
+      const a = (2 * Math.PI * (k % WOOD_SIDES)) / WOOD_SIDES;
+      ring.push([lon + (Math.sin(a) * r) / kx, lat + (Math.cos(a) * r) / ky]);
+    }
+    out.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] },
+               properties: { depth_max_ft: ft, layer: 'wood_clearance', wood: p.id, top_today_ft: top.ft } });
+  }
+  return out;
+}

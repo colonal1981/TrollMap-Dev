@@ -46,7 +46,8 @@ import { packDerivedFacts } from '../utils/pack-facts.js';
 import { fetchForecast,
          fetchWaterState, fetchClarityAtRamp, regulationStateFor,
          detectCoastalZone, fogNote, fetchMovingWater, movingWaterNote } from './plan-preflight.js';
-import { lakeSurfaceTemp, poolOffsetFt } from '../utils/water-conditions.js';
+import { lakeSurfaceTemp, poolOffsetFt, belowFullPoolTodayFt } from '../utils/water-conditions.js';
+import { woodAsDepth } from '../utils/wood.js';
 import { landingsFor } from '../data/launch-reach.js';
 import { closureFor } from '../data/landing-closures.js';
 import { rampWater, poolsFor, sameWaterLandings, cutOffPool, poolOnlyState, cutOffNote } from '../data/lake-pools.js';
@@ -1153,8 +1154,11 @@ export async function findWater() {
     // THE CHART, KEPT RATHER THAN THROWN AWAY. Both were fetched above to measure with and were
     // dropped the moment the numbers came out of them -- which is why the map was a black box.
     // AND HIS OWN SOUNDER'S BOTTOM where it read shallower than the chart (his-soundings.js, 12/5: the humps the Deep Hit
-    // Sticks found at 17-19 ft where the chart said 21+), laid over it so the shallower wins and the sweeps keep off them.
-    daFeatures: [...((daFc && daFc.features) || []), ...soundingFeatures(r2Key)],
+    // Sticks found at 17-19 ft where the chart said 21+), laid over it so the shallower wins and the sweeps keep off them;
+    // and the wood, as deep as its top less his 5 ft (wood.js woodAsDepth(), 12/6: "i should be able to troll a lure
+    // without loosing it as long as our numbers for how deep it runs are right").
+    daFeatures: [...((daFc && daFc.features) || []), ...soundingFeatures(r2Key),
+                 ...woodAsDepth(woodFc, { belowTodayFt: belowFullPoolTodayFt(levelState), offsetFt: offsetFt || 0 })],
     shoreFeatures: (slFc && slFc.features) || [],
     // FOR trollForMe(): the sampler the joins used, the zones a hop may not enter, which lanes are
     // structure chords rather than contours, how often the pack sounded its lanes, and the water the
