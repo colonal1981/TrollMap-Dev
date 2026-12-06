@@ -704,9 +704,14 @@ export function layAreas(o) {
         for (const k of reach) if (t.len[k] <= cap && t.len[k] > bl && ok(k)) { bl = t.len[k]; T = k; }
         return T < 0 ? null : { T, alongM: bl };
       };
-      // A way out that leaves its line for long is a run across deep water, not a sweep along the line. Not asked of the
-      // way to one of his turn spots: he goes there, and the held line is laid over the range whatever the line does
-      // (12/01: toward the Lakeside cove on 20-33 ft water the line was 74% on, and the sweep he set was dropped).
+      // A WAY OUT NEED NOT KEEP TO ITS LINE (12/5). The line is only the way the held legs are laid along; the held line
+      // keeps them over the range and never over water shallower than the floor, whatever the line does. Asking 75% of
+      // the way out to sit on the line was the contour sweeps' rule (11/30). It dropped the Lakeside sweep at Wateree on
+      // 12/01 (74% on; lifted then for the way to one of his turn spots only), and on his first Moultrie day from Short
+      // Stay it dropped both (north along the wall 74%, south-west along the dam 53%), so the day fell back to loops with
+      // moves across the basin. Ryan, 12/5: "it looks like it runs all over the bottom end of the lake... with mostly
+      // transits in between... not sweeps like we made", and of dropping it for every sweep, "option 2". Farther still
+      // asks it (onLine), as before.
       const onLine = (path) => path && path.filter((k) => Math.abs(G.d[k] - L) <= steer).length >= 0.75 * path.length;
       // HIS TURN SPOTS FIRST: each one his sweeps reach sets where the sweep that goes its way turns (TURN_SPOT_REACH_M).
       const arms = [];
@@ -728,7 +733,7 @@ export function layAreas(o) {
       for (const arm of [a, b]) {
         if (!arm || arm.alongM < LAP_MIN_OUT_M) continue;
         const path = pathTo(t.prev, s0, arm.T);
-        if (!path || (!arm.spot && !onLine(path))) continue;
+        if (!path) continue;
         const brg = bearing(arm.T);
         if (ref == null) ref = brg;
         const side = angDiff(brg, ref) <= Math.PI / 2 ? 'A' : 'B';
