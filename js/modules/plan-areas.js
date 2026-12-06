@@ -664,6 +664,10 @@ export function layAreas(o) {
   };
   const angDiff = (a, b) => { const d = Math.abs(a - b) % (2 * Math.PI); return d > Math.PI ? 2 * Math.PI - d : d; };
   const SAME_WAY = (SAME_WAY_DEG * Math.PI) / 180;
+  /** The most of the other way's way out that may run along the way to his spot (12/5; mine). */
+  const OTHER_WAY_SHARED = 1 / 3;
+  /** Water this near the way out to his spot is that way (12/5; mine: the same stretch of shore). */
+  const OTHER_WAY_NEAR_M = 300;
   const ijOf = (k) => [k % G.w, Math.floor(k / G.w)];
   /**
    * The sweeps from `E`, in the order they are fished: on each line, one way (A) then the other (B), the middle line
@@ -729,10 +733,32 @@ export function layAreas(o) {
       const a = arms[0] || farthest(() => true, SWEEP_OUT_M);
       if (!a || a.alongM < LAP_MIN_OUT_M) continue;
       const ba = bearing(a.T);
-      // THE OTHER WAY: his other spot, or, where he has set one, anything more than SAME_WAY_DEG from it; with none set,
-      // more than a right angle, as before (12/5: from Short Stay his two ways are 80 degrees apart as the crow flies).
+      // THE OTHER WAY: his other spot, or, where he has set one, anything more than SAME_WAY_DEG from it that does not
+      // go out along the spot's own way (no more than OTHER_WAY_SHARED of its way out on it); with none set, more than a
+      // right angle, as before. 12/5, from Short Stay: his two ways are 80 degrees apart as the crow flies, and with only
+      // his west spot set the other way went down the dam the way to it and turned sooner ("as soon as i set the west it
+      // starts going crazy and just does a bunch of west ones at different turns").
+      let sharedM = null;
+      if (arms.length && a) {
+        // the water within OTHER_WAY_NEAR_M of the way out to his spot, and how much of each way out runs through it
+        const nearA = new Uint8Array(n()), rc = Math.ceil(OTHER_WAY_NEAR_M / cellM);
+        for (const k of pathTo(t.prev, s0, a.T) || []) {
+          const [ci, cj] = ijOf(k);
+          for (let dj = -rc; dj <= rc; dj++) for (let di = -rc; di <= rc; di++) {
+            const i = ci + di, j = cj + dj;
+            if (i >= 0 && j >= 0 && i < G.w && j < G.h && Math.hypot(di, dj) <= rc) nearA[j * G.w + i] = 1;
+          }
+        }
+        sharedM = new Float64Array(n()).fill(Infinity);
+        for (const k of within) {
+          const p = t.prev[k];
+          sharedM[k] = p < 0 ? 0 : sharedM[p] + (nearA[k] ? t.len[k] - t.len[p] : 0);
+        }
+      }
       const b = arms.find((x) => x !== a && angDiff(bearing(x.T), ba) > SAME_WAY)
-        || farthest((k) => angDiff(bearing(k), ba) > (arms.length ? SAME_WAY : Math.PI / 2), SWEEP_OUT_M);
+        || farthest(arms.length
+          ? (k) => angDiff(bearing(k), ba) > SAME_WAY && sharedM[k] <= OTHER_WAY_SHARED * t.len[k]
+          : (k) => angDiff(bearing(k), ba) > Math.PI / 2, SWEEP_OUT_M);
       for (const arm of [a, b]) {
         if (!arm || arm.alongM < LAP_MIN_OUT_M) continue;
         const path = pathTo(t.prev, s0, arm.T);
