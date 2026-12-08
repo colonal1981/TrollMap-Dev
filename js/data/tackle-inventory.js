@@ -407,6 +407,22 @@ const AS_BOUGHT = [
     type:'crankbait_mr', trollable:true, castable:true, weightOz:0.3125 },
   { id:'cb_rapala_jdhj12', name:'Rapala Jointed Deep Husky Jerk 12',
     type:'crankbait_mr', trollable:true, castable:true, weightOz:0.5, ratedDepthFt:{ min:8, max:13 } },
+
+  // ── Bought 2026-12-07 in Utah, read off the packages in his photos ─────────────────────────────────
+  // Ryan, of the lures he bought on a work trip: "Going with these 4", and of adding them, "Go ahead". Each depth is
+  // the one printed on its package. The type is mine: a crankbait_dd type, so a box with the trays set up puts each
+  // one in "Deep diver trays (both)" (STARTER_TRAYS in on-the-boat.js), where he can move it. The rated depth replaces
+  // the type's band either way.
+  // Rapala DHJ12, "Swimming depth: 8-19'", 12 cm 4-3/4", 15 g 1/2 oz. Rattlin', suspending.
+  { id:'cb_rapala_dhj12', name:'Rapala Down Deep Husky Jerk 12',
+    type:'crankbait_dd1', trollable:true, castable:true, weightOz:0.5, ratedDepthFt:{ min:8, max:19 } },
+  // Bandit BDTWS496, the WS4 box ticked on the card. The card's "Cranking depth" for the WS4 is 12-14 feet; 3/4 oz
+  // and 3-5/8" are Bandit's (Lurenet) and the tackle shops'. Suspending.
+  { id:'cb_bandit_ws4', name:'Bandit Walleye Shad WS4',
+    type:'crankbait_dd1', trollable:true, castable:true, weightOz:0.75, ratedDepthFt:{ min:12, max:14 } },
+  // Bass Pro DSS-25, the 2.5" (63.5 mm, 16 g = 9/16 oz), "Dive Depth: 12-16'" on the card.
+  { id:'cb_scuttle_shad_25', name:'Bass Pro Walleye Angler Scuttle Shad 2.5"',
+    type:'crankbait_dd1', trollable:true, castable:true, weightOz:0.5625, ratedDepthFt:{ min:12, max:16 } },
   { id:'cb_yozuri_cmdd130', name:'Yo-Zuri Crystal Minnow Deep Diver 130mm',
     type:'crankbait_dd2', trollable:true, castable:true, weightOz:0.875, ratedDepthFt:{ min:18, max:20 } },
   // No label showing; filed by the lip.
@@ -647,6 +663,25 @@ export function replaceShippedBuiltins(saved) {
 }
 
 /**
+ * A BUILT-IN'S COLOURS ARE THE SHIPPED LIST, IN A BOX SAVED ON A DEVICE TOO.
+ *
+ * A saved box keeps each entry as it went in, colours and all, and the tackle screen has no way to change a colour. So
+ * a colour added or a count changed in tackle-colors.js never reached a box saved before the change: the Pink Lemonade
+ * Hit Stick 12 lost on 12/5 (2 -> 1), and the two Flicker Minnow 11Ds he bought 12/7 ("Go ahead"). Each built-in in
+ * the saved box takes the shipped list; a lure he typed in himself has nothing shipped and is left as it is.
+ */
+export function refreshShippedColours(saved) {
+  let changed = 0;
+  const inventory = (saved || []).map((l) => {
+    const now = l && l.id ? TACKLE_INVENTORY.find((b) => b.id === l.id) : null;
+    if (!now || JSON.stringify(l.colors || []) === JSON.stringify(now.colors)) return l;
+    changed++;
+    return { ...l, colors: JSON.parse(JSON.stringify(now.colors)) };
+  });
+  return { inventory, changed };
+}
+
+/**
  * BUILT-INS HE DOES NOT HAVE, taken out of a saved box. Ryan, 2026-11-22: "i think the diamond jig and the marabou are at
  * the bottom of a lake and i dont think i ever had the haruki jigs". Only the shipped entry goes: a lure he typed in
  * under another id is his.
@@ -672,11 +707,13 @@ export async function getInventory() {
       console.log(`[tackle-inventory] took ${gone.dropped} lure(s) he no longer has out of the saved box`);
     }
     const r = replaceShippedBuiltins(await mergeNewBuiltins(gone.inventory));
-    if (r.changed) {
-      await saveInventory(r.inventory);
-      console.log(`[tackle-inventory] brought ${r.changed} built-in(s) in the saved box over to their new names`);
+    const c = refreshShippedColours(r.inventory);
+    if (r.changed || c.changed) {
+      await saveInventory(c.inventory);
+      if (r.changed) console.log(`[tackle-inventory] brought ${r.changed} built-in(s) in the saved box over to their new names`);
+      if (c.changed) console.log(`[tackle-inventory] brought the colours of ${c.changed} built-in(s) in the saved box up to date`);
     }
-    _inventory = r.inventory;
+    _inventory = c.inventory;
     return _inventory;
   }
   _inventory = JSON.parse(JSON.stringify(TACKLE_INVENTORY));

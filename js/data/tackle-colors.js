@@ -43,7 +43,9 @@ export const COLORS_BY_ID = {
     ['rainbow trout', 2], ['silver, red throat', 1], ['pearl w/ green back', 1], ['Pink Lemonade', 2],
     ['pearl/purple', 1], ['silver w/ blue back, red eye', 1]],
   cb_flicker_9d: [['orange throat, silver/green back', 1]],
-  cb_flicker_11d: [['silver w/ dark back', 1], ['firetiger', 1], ['purple head, silver', 1]],
+  // Pink Lemonade (FFMN11D-PL) and Slick Purple Bengal (FFMN11D-SLPB), Berkley's names off the cards, bought 12/7.
+  cb_flicker_11d: [['silver w/ dark back', 1], ['firetiger', 1], ['purple head, silver', 1], ['Pink Lemonade', 1],
+    ['Slick Purple Bengal', 1]],
   cb_hitstick_9: [['Shake and Bake', 1]],                // Berkley's name, his (11/22); read off his photo as red head, white w/ pink dots
   // Berkley's names, his (11/22): "i have the black gold, pink lemonade and the last one is slick tennessee shad". They
   // were 'gold/orange w/ black back' and 'green/black back' as read off his photos.
@@ -60,6 +62,10 @@ export const COLORS_BY_ID = {
   cb_ultradiver_65: [['orange/purple clear', 1]],
   cb_ultradiver_50: [['green back, pink belly', 1]],
   cb_rapala_jdhj12: [['firetiger', 1]],
+  // Bought 12/7, each by the maker's name on its package: DHJ12 G and DHJ12 PCH; BDTWS496; DSS-25-212.
+  cb_rapala_dhj12: [['Gold', 1], ['Pure Chrome', 1]],
+  cb_bandit_ws4: [['Sick Monkey', 1]],
+  cb_scuttle_shad_25: [['Purplez Glow', 1]],
   cb_yozuri_cmdd130: [['black back, clear crystal sides', 1]],
   cb_deep_minnow: [['chartreuse/blue tiger', 1], ['clear ghost', 1]],
   cb_jointed_minnow: [['gold/bone', 1]],
