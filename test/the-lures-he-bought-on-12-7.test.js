@@ -95,3 +95,17 @@ test('the two he bought 12/9: the Octane MinnowZ on the 3.8" swimbait, in its ow
   assert.deepEqual(bandit.colors.at(-1), { name: 'Chartreuse Orange Belly', n: 1 });
   assert.equal(colorInBox('Bandit Walleye Deep', 'chartreuse orange belly').name, 'Chartreuse Orange Belly');
 });
+
+test('the Thin Swims on the 4" swimbait and the CullShads on the 5", bought 12/9', () => {
+  // "All done add them and push" (12/9, Sportsman's Warehouse, Midvale and South Jordan).
+  const four = byId('swimbait_4_0in').colors;
+  for (const name of ['Chartreuse/Blue', 'Pearl White']) {
+    assert.deepEqual(four.find((c) => c.name === name), { name, n: 5, bag: 'g-Ratt Thin Swim 4" (thin body)' });
+  }
+  assert.equal(colorInBox('Swimbait 4" – Jighead', 'pearl white').name, 'Pearl White');
+  const five = byId('swimbait_5in').colors;
+  for (const name of ['Hitch', 'HD Gizzard Shad']) {
+    assert.deepEqual(five.find((c) => c.name === name), { name, n: 3, bag: 'Berkley PowerBait Unrigged CullShad 5"' });
+  }
+  assert.equal(colorInBox('Swimbait 5" – Jighead', 'gizzard shad').name, 'HD Gizzard Shad');
+});

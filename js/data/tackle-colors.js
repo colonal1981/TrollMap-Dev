@@ -140,7 +140,11 @@ export const COLORS_BY_ID = {
     ['Bloody Mary Sunday', 5, 'Z-Man DieZel MinnowZ 4"'], ['Green Pumpkin Disco', 6, 'Rapala CrushCity The Mayor 4"'],
     ['Sight Flash', 5, 'Berkley PowerBait PowerStinger 4.25"'],
     // Bought 11/27, read off the front of the package: PBBRS4-GC, 4 in / 10 cm, 5 count, "Hook to use: swimbait jighead".
-    ['Glow/Chartreuse', 5, 'Berkley PowerBait Ripple Shad 4"'], ['chartreuse/yellow', 1, 'loose'],
+    ['Glow/Chartreuse', 5, 'Berkley PowerBait Ripple Shad 4"'],
+    // Bought 12/9 at Sportsman's Warehouse, Midvale: g-Ratt Baits Thin Swim 4", scented, 5 a pack (TS-001, TS-006). His:
+    // "I like this thin profile I don't think I have any with that profile". Plain bodies, for a jighead or the A-rig.
+    ['Chartreuse/Blue', 5, 'g-Ratt Thin Swim 4" (thin body)'], ['Pearl White', 5, 'g-Ratt Thin Swim 4" (thin body)'],
+    ['chartreuse/yellow', 1, 'loose'],
     ['brown/green pumpkin flake', 5, 'loose (segmented)'], ['tan/gold flake', 2, 'loose (ribbed)'], ['brown/gold scale', 1, 'loose'],
     ['pearl/black flake (on a jighead)', 1, 'loose'], ['smoke/purple', null, 'in the swimbait box'], ['pearl', null, 'in the swimbait box'],
     ['perch bars', null, 'in the swimbait box'],
@@ -156,7 +160,10 @@ export const COLORS_BY_ID = {
     ['dark green pumpkin/gold', null, 'in the swimbait box']],
   swimbait_5in: [['Purple Demon', 4, 'Z-Man DieZel MinnowZ 5"'], ['Mulletron', 4, 'Z-Man DieZel MinnowZ 5"'],
     ['Plum/Chart Tail', 8, 'Saltwater Assassin Sea Shad 5"'], ['Houdini', 6, 'Reaction Innovations Skinny Dipper'],
-    ['Plum Chartreuse', 16, 'Down South Lures 5" (model not read), 2 packs'], ['black/blue flake', null, 'in the swimbait box']],
+    ['Plum Chartreuse', 16, 'Down South Lures 5" (model not read), 2 packs'], ['black/blue flake', null, 'in the swimbait box'],
+    // Bought 12/9 at Sportsman's Warehouse, South Jordan: Berkley PowerBait Unrigged CullShad 5", 3 a pack, made for a 6/0
+    // weighted swimbait hook (BPBURCLSH5-HCH, BPBURCLSH5-HDGZS). His: "Going to buy the hitch and gizzard shad".
+    ['Hitch', 3, 'Berkley PowerBait Unrigged CullShad 5"'], ['HD Gizzard Shad', 3, 'Berkley PowerBait Unrigged CullShad 5"']],
   swimbait_6in: [['Smoky Shad', 4, 'BioBait Shadow Swimmer 6"'], ['pearl/gold flake (pre-rigged)', 1, 'loose (belly treble)'],
     ['yellow perch, pink glitter tail', 1, 'loose'], ['black/silver flake', 1, 'loose (on a 1 oz head he set up)'],
     ['green pumpkin, orange belly', null, 'in the swimbait box']],
