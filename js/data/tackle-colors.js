@@ -53,7 +53,9 @@ export const COLORS_BY_ID = {
   cb_hitstick_12: [['Black Gold', 3], ['Slick Tennessee Shad', 1], ['Pink Lemonade', 1]],
   cb_bandit_wd: [['chartreuse back/silver', 1], ['purple/teal w/ chartreuse spots', 1], ['pearl', 1],
     ['orange, red throat', 1], ['orange head, perch w/ green spots', 1], ['chrome w/ blue back, orange belly', 1],
-    ['chartreuse w/ black dot', 1], ['pink head, white', 1]],
+    ['chartreuse w/ black dot', 1], ['pink head, white', 1],
+    // Bandit's name off the card (BDTWBD204), bought 12/9 at Sportsman's Warehouse: "it has an orange belly".
+    ['Chartreuse Orange Belly', 1]],
   cb_reef_runner_800: [['Chrome Joker', 1]],
   cb_bomber_b24a: [['white w/ black-red spots', 2], ['purple w/ white spots', 1], ['orange/ghost', 1],
     ['chartreuse w/ pink flowers', 1]],
@@ -111,6 +113,9 @@ export const COLORS_BY_ID = {
     ['Orange Pearl', 2, 'Berkley PowerBait Ripple Shad 3.5"'], ['green/chartreuse flake', 6, 'LunkerHunt Hive Seeker Swimbait 3.5"'],
     ['dark w/ gold flake', 3, '"Flable Shad" 3.5" (Japanese pack)'], ['blue-purple back, pearl belly', 4, 'Big Bite Baits Suicide Shad 3.5"'],
     ['clear/silver', 4, 'LunkerHunt Hive Versa Fish 3.5"'], ['white/pearl', 5, 'Missile Baits Bomb Shad 3.5" (label faded)'],
+    // Bought 12/9 at Sportsman's Warehouse (his "I'm buying the zman"): OM38-399PK5, a 5-pack, one A-rig's worth. ElaZtech:
+    // Z-Man's card says it cannot be stored with any other kind of plastic bait, so it stays in its own pack.
+    ['Sexy Shad', 5, 'Z-Man Octane MinnowZ 3.8" (ElaZtech, own pack)'],
     ['rootbeer/orange tail (rigged on 3/8 oz)', 2, 'Bass Pro Crappie Maxx Paddle-Tail Minnow'],
     ['chartreuse/black bars (rigged)', 2, 'Bass Pro Crappie Maxx Paddle-Tail Minnow'],
     ['blue/chartreuse bars (rigged)', 2, 'Bass Pro Crappie Maxx Paddle-Tail Minnow'],

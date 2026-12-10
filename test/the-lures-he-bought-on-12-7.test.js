@@ -84,3 +84,14 @@ test('a box saved before a colour change takes the shipped colours; his own lure
   assert.deepEqual(r.inventory[4].colors.map((c) => c.name), ['Shake and Bake']);
   assert.equal(refreshShippedColours(r.inventory).changed, 0);
 });
+
+test('the two he bought 12/9: the Octane MinnowZ on the 3.8" swimbait, in its own pack, and a Bandit in Chartreuse Orange Belly', () => {
+  // "I'm buying the zman and the bandit" (12/9, Sportsman's Warehouse).
+  const z = byId('swimbait_3in').colors.find((c) => c.name === 'Sexy Shad');
+  assert.deepEqual(z, { name: 'Sexy Shad', n: 5, bag: 'Z-Man Octane MinnowZ 3.8" (ElaZtech, own pack)' });
+  assert.equal(colorInBox('Swimbait 3.8" – Jighead', 'sexy shad').name, 'Sexy Shad');
+  const bandit = byId('cb_bandit_wd');
+  assert.equal(bandit.colors.length, 9);
+  assert.deepEqual(bandit.colors.at(-1), { name: 'Chartreuse Orange Belly', n: 1 });
+  assert.equal(colorInBox('Bandit Walleye Deep', 'chartreuse orange belly').name, 'Chartreuse Orange Belly');
+});
