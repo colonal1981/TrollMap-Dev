@@ -53,7 +53,8 @@ export const BOAT_SYNC_TYPE = 'boat';
 export const STARTER_TRAYS = Object.freeze([
   { id: 'deep', name: 'Deep diver trays (both)', types: [/^crankbait_dd/] },
   { id: 'striper', name: 'Striper box',   // his: "the spoons, jigs, bucktails, jig heads weights and spreader rigs"
-    types: [/^flutter_spoon$/, /^spoon_casting$/, /^bucktail$/, /^jighead$/, /^trolling_weight$/, /^spreader$/] },
+    // The diver (12/10) rides with the weights and spreaders, mine: it rigs the same way, on a snap rod.
+    types: [/^flutter_spoon$/, /^spoon_casting$/, /^bucktail$/, /^jighead$/, /^trolling_weight$/, /^spreader$/, /^diver$/] },
   { id: 'arig', name: 'A-rig boxes', types: [/^umbrella_rig$/] },
   { id: 'plastics', name: 'Soft plastics bag', types: [/^swimbait_paddle$/, /^cast_only$/] },
   { id: 'other', name: 'Other boxes', types: [/./] },

@@ -206,6 +206,18 @@ const AS_BOUGHT = [
   { id:'spreader_tbead', name:'G. Pucci T-Bead Spreader 3"x5"',
     type:'spreader', trollable:false, castable:false, weightOz:null },
 
+  // HIS DIVER, hardware like the weights and the spreader: a Luhr-Jensen Jet Diver 20 (5540-020-0091, Pink Crystal), bought
+  // 2026-12-10 in Utah: "I bought it since I haven't seen anything like it in SC". It goes on a snap rod "just like I do the
+  // trolling weights", his snap clipped to the front fin, the bait on a 4-5 ft leader off the snap underneath. It floats when
+  // the boat stops, which is why he got it for the brush.
+  //
+  // The maker's numbers, not his and not measured (Luhr-Jensen's tech sheet): 20 ft with 100 ft of 17 lb line out at
+  // 1.5-2.5 mph; thinner line or more line goes deeper. A bait behind it adds only what a 4-5 ft leader lets it, so the
+  // diver sets the depth. NOTHING IN THE PLAN READS ANY OF THIS YET -- it is in the box so the app knows he has it, and the
+  // numbers stay here in prose until the plan has a reader for them, as the spreader's did.
+  { id:'diver_jet_20', name:'Luhr-Jensen Jet Diver 20',
+    type:'diver', trollable:false, castable:false, weightOz:null },
+
   // ── Vertical / Knife Jigs ────────────────────────────────────
   // None. The two P-Line Haruki jigs that stood here were never his (2026-11-22, above). The type stays in
   // lure-knowledge.js for the day one is bought.

@@ -91,8 +91,7 @@ test('the two he bought 12/9: the Octane MinnowZ on the 3.8" swimbait, in its ow
   assert.deepEqual(z, { name: 'Sexy Shad', n: 5, bag: 'Z-Man Octane MinnowZ 3.8" (ElaZtech, own pack)' });
   assert.equal(colorInBox('Swimbait 3.8" – Jighead', 'sexy shad').name, 'Sexy Shad');
   const bandit = byId('cb_bandit_wd');
-  assert.equal(bandit.colors.length, 9);
-  assert.deepEqual(bandit.colors.at(-1), { name: 'Chartreuse Orange Belly', n: 1 });
+  assert.deepEqual(bandit.colors.find((c) => c.name === 'Chartreuse Orange Belly'), { name: 'Chartreuse Orange Belly', n: 1 });
   assert.equal(colorInBox('Bandit Walleye Deep', 'chartreuse orange belly').name, 'Chartreuse Orange Belly');
 });
 

@@ -55,7 +55,10 @@ export const COLORS_BY_ID = {
     ['orange, red throat', 1], ['orange head, perch w/ green spots', 1], ['chrome w/ blue back, orange belly', 1],
     ['chartreuse w/ black dot', 1], ['pink head, white', 1],
     // Bandit's name off the card (BDTWBD204), bought 12/9 at Sportsman's Warehouse: "it has an orange belly".
-    ['Chartreuse Orange Belly', 1]],
+    ['Chartreuse Orange Belly', 1],
+    // Bandit's name off the card (BDTWBD272), bought 12/10, pink back and pearl sides, in for the lost Pink Lemonade Hit
+    // Stick 12: "Not a hit stick but color is close".
+    ['Purple Shad', 1]],
   cb_reef_runner_800: [['Chrome Joker', 1]],
   cb_bomber_b24a: [['white w/ black-red spots', 2], ['purple w/ white spots', 1], ['orange/ghost', 1],
     ['chartreuse w/ pink flowers', 1]],
@@ -163,7 +166,9 @@ export const COLORS_BY_ID = {
     ['Plum Chartreuse', 16, 'Down South Lures 5" (model not read), 2 packs'], ['black/blue flake', null, 'in the swimbait box'],
     // Bought 12/9 at Sportsman's Warehouse, South Jordan: Berkley PowerBait Unrigged CullShad 5", 3 a pack, made for a 6/0
     // weighted swimbait hook (BPBURCLSH5-HCH, BPBURCLSH5-HDGZS). His: "Going to buy the hitch and gizzard shad".
-    ['Hitch', 3, 'Berkley PowerBait Unrigged CullShad 5"'], ['HD Gizzard Shad', 3, 'Berkley PowerBait Unrigged CullShad 5"']],
+    ['Hitch', 3, 'Berkley PowerBait Unrigged CullShad 5"'], ['HD Gizzard Shad', 3, 'Berkley PowerBait Unrigged CullShad 5"'],
+    // Bought 12/10, the same CullShad in Sight Flash (BPBURCLSH5-SiFL), 3 a pack: his first white/pearl 5".
+    ['Sight Flash', 3, 'Berkley PowerBait Unrigged CullShad 5"']],
   swimbait_6in: [['Smoky Shad', 4, 'BioBait Shadow Swimmer 6"'], ['pearl/gold flake (pre-rigged)', 1, 'loose (belly treble)'],
     ['yellow perch, pink glitter tail', 1, 'loose'], ['black/silver flake', 1, 'loose (on a 1 oz head he set up)'],
     ['green pumpkin, orange belly', null, 'in the swimbait box']],
@@ -284,6 +289,8 @@ export const COLORS_BY_ID = {
     ['gold, red bead', 1], ['gold (Kastmaster)', 1]],
   // His two spreaders (hardware; the count is how many he has).
   spreader_tbead: [['chartreuse', 2]],
+  // His diver (hardware; the count is how many he has). Luhr-Jensen's name off the card, 5540-020-0091, bought 12/10.
+  diver_jet_20: [['Pink Crystal', 1]],
   // Three of the "small spoons" were these jigs (Ryan, 11/22, with the maker's picture): "I see 3 on the board they are all
   // together 1 below the 2 above".
   jig_metal_116: [['silver/blue', 1], ['red head/silver', 1], ['yellow/black', 1]],
