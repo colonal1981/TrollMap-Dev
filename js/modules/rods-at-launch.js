@@ -206,6 +206,7 @@ export function rodsAtLaunch(p) {
     let weight = row ? [
       row.arigWeight ? `Frame: ${str(row.arigWeight)}` : '',
       row.inlineWeight ? (row.spreader ? `Spreader: ${str(row.inlineWeight)} weight` : `Weight: ${str(row.inlineWeight)} inline`) : '',
+      row.diver ? `Diver: ${str(row.diver)}` : '',
       row.jigWeight ? `Head: ${str(row.jigWeight)}` : '',
       row.trailerSize ? `Trailer: ${str(row.trailerSize)}` : '',
     ].filter(Boolean).join(' · ') : (str(castRow && castRow.jigheadWeight) ? `Head: ${str(castRow.jigheadWeight)}` : '');
@@ -216,6 +217,8 @@ export function rodsAtLaunch(p) {
       const Said = `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
       // A spreader's sentence says its weight already, so it leads, and a paddle tail's head follows it (11/22).
       if (/^on a spreader/.test(said)) weight = [Said, row && row.jigWeight ? `Head: ${str(row.jigWeight)}` : ''].filter(Boolean).join(' · ');
+      // So does the diver's (12/10): his snap to its fin and the leader to the bait, then a paddle tail's head.
+      else if (/^on the [^:]*Diver/.test(said)) weight = [Said, row && row.jigWeight ? `Head: ${str(row.jigWeight)}` : ''].filter(Boolean).join(' · ');
       else weight = row && row.inlineWeight
         ? `${weight} · ${said.replace(/^behind the [^,]*inline weight on the swivel snap, /, 'on the swivel snap, ')}`
         : Said;

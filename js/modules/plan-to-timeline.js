@@ -68,7 +68,11 @@ import { HIS_CLEAR_FT } from '../utils/wood.js';
 import { ozLabel } from '../utils/oz.js';
 import { lightLabel } from '../utils/light-state.js';
 import { castHeadOz } from '../utils/cast-head.js';
+import { DIVER } from '../data/tackle-inventory.js';
 import { trollGroups, sweepsOf, sweepsSaid } from '../utils/one-troll.js';
+
+/** His diver as the cards name it (12/10): "Jet Diver 20". */
+const DIVER_SHORT = DIVER ? DIVER.name.replace(/^Luhr-Jensen /, '') : 'diver';
 
 // THE MAP AND THE CARD SHARE ONE PALETTE, and this is where it lives.
 //
@@ -355,6 +359,8 @@ function rodView(rod, side, over, leg) {
     trailerSize: trailersSaid(rod.trailers), arigWeight: '', jigWeight: head, inlineWeight: inline,
     // A BAIT ON A SPREADER (11/22): the weight is on the spreader's short arm, not inline ahead of the bait.
     ...((over && over.spreader) || rod.spreader ? { spreader: true } : {}),
+    // A BAIT BEHIND HIS DIVER (12/10): the card says what is ahead of it, as it does a weight.
+    ...((over && over.diver) || rod.diver ? { diver: DIVER_SHORT } : {}),
     notes: clean(rod.why),
     // Where it sits against the bottom, which is the part he can act on. Null when the leg has no
     // depth profile or the bait has no running depth — absent, never guessed at.
@@ -468,7 +474,7 @@ function headAt(id, leg, legs) {
   const upto = legs.slice(0, Math.max(0, legs.indexOf(leg)) + 1).reverse();
   for (const l of upto) {
     const over = l && l.rodPlan && l.rodPlan[id];
-    if (over && (over.jigheadOz != null || over.inlineWeightOz != null)) return over;
+    if (over && (over.jigheadOz != null || over.inlineWeightOz != null || over.diver)) return over;
   }
   return null;
 }
@@ -498,7 +504,10 @@ export function stopRodLine(r, leg, legs) {
   if (!r || !r.lure) return '';
   const over = leg && Array.isArray(legs) ? headAt(r.id, leg, legs) : null;
   const castOz = !over && r.role === 'cast' ? castHeadOz(r.lure) : null;
-  const weight = over && over.jigheadOz != null ? `on the ${ozLabel(over.jigheadOz)} head`
+  const diverSaid = (over && over.diver) || r.diver ? `behind the ${DIVER_SHORT}` : '';
+  const weight = diverSaid && over && over.jigheadOz != null ? `on the ${ozLabel(over.jigheadOz)} head ${diverSaid}`
+    : diverSaid ? diverSaid
+    : over && over.jigheadOz != null ? `on the ${ozLabel(over.jigheadOz)} head`
     : over && over.inlineWeightOz != null ? (over.spreader || r.spreader ? `on the spreader with the ${ozLabel(over.inlineWeightOz)} weight`
       : `behind the ${ozLabel(over.inlineWeightOz)} inline weight`)
     : castOz != null ? `on the ${ozLabel(castOz)} head` : '';

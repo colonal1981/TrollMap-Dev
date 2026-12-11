@@ -415,6 +415,7 @@ export function collectPlan(){
               // it on the row and this capture dropped it, so the rigging list could not say it.
               inlineWeight: r.inlineWeight,
               ...(r.spreader ? { spreader: true } : {}),
+              ...(r.diver ? { diver: r.diver } : {}),
               // How this bait sits against the bottom he will feel. Carried rather than
               // recomputed: the report and the on-screen card must not be able to disagree.
               clearance: r.clearance,

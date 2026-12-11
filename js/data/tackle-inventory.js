@@ -209,14 +209,17 @@ const AS_BOUGHT = [
   // HIS DIVER, hardware like the weights and the spreader: a Luhr-Jensen Jet Diver 20 (5540-020-0091, Pink Crystal), bought
   // 2026-12-10 in Utah: "I bought it since I haven't seen anything like it in SC". It goes on a snap rod "just like I do the
   // trolling weights", his snap clipped to the front fin, the bait on a 4-5 ft leader off the snap underneath. It floats when
-  // the boat stops, which is why he got it for the brush.
+  // the boat stops, so it hangs up in brush less than a weight does.
   //
-  // The maker's numbers, not his and not measured (Luhr-Jensen's tech sheet): 20 ft with 100 ft of 17 lb line out at
-  // 1.5-2.5 mph; thinner line or more line goes deeper. A bait behind it adds only what a 4-5 ft leader lets it, so the
-  // diver sets the depth. NOTHING IN THE PLAN READS ANY OF THIS YET -- it is in the box so the app knows he has it, and the
-  // numbers stay here in prose until the plan has a reader for them, as the spreader's did.
+  // The maker's numbers, not his and not measured: 20 ft is molded on the diver and printed on its card, and Luhr-Jensen's
+  // tech sheet says it is reached on 100 ft of 17 lb line at 1.5-2.5 mph; thinner line or more line goes deeper. A bait
+  // behind it adds only what a 4-5 ft leader lets it, so the diver sets the depth. The plan reads them since 12/10, his:
+  // "Yeah go ahead and do that, it will be interesting to see if Claude will rig it on a plan and what he pairs it with".
+  // What depth that makes on other leads is lure-knowledge.js's business (depthWindow(), BAIT_BELOW_DIVER_FT); what goes
+  // behind one is diverCarries() below.
   { id:'diver_jet_20', name:'Luhr-Jensen Jet Diver 20',
-    type:'diver', trollable:false, castable:false, weightOz:null },
+    type:'diver', trollable:false, castable:false, weightOz:null,
+    divesToFt:20, atLeadFt:100, lineLb:17, mph:[1.5, 2.5] },
 
   // ── Vertical / Knife Jigs ────────────────────────────────────
   // None. The two P-Line Haruki jigs that stood here were never his (2026-11-22, above). The type stays in
@@ -887,6 +890,36 @@ export const SPREADER_NAME = (TACKLE_INVENTORY.find((l) => l.type === 'spreader'
 export function spreaderCarries(lure) {
   if (!lure || !lure.trollable) return false;
   return ['flutter_spoon', 'spoon_casting', 'bucktail'].includes(lure.type) || isTrailerId(lure.id);
+}
+
+/**
+ * HIS DIVER (12/10): how many, which one, and what goes behind it. The count is the colour count, as for the spreaders.
+ *
+ * WHAT GOES BEHIND ONE IS MINE, from what he and I talked over in the store and the maker's sheet ("small lures and
+ * spoons", a Kwikfish; the larger Jets pull larger plugs): a spoon, a bucktail or a paddle tail, or a squarebill or
+ * shallow crank -- his, "So I could run a small squarebill or a frittside behind it and get the same result of a deep
+ * diver?", and mine back, run the 12-16 ft cranks on their own line. Not a deep diver (it gets there by itself), not an
+ * A-rig. And nothing over DIVER_MAX_BAIT_OZ, also mine: a 2 or 3 oz spoon behind a diver that floats is a sinker on it.
+ */
+export const DIVERS_OWNED = TACKLE_INVENTORY.filter((l) => l.type === 'diver')
+  .reduce((n, l) => n + (Array.isArray(l.colors) && l.colors.length
+    ? l.colors.reduce((a, c) => a + (Number(c.n) > 0 ? Number(c.n) : 1), 0) : 1), 0);
+export const DIVER = TACKLE_INVENTORY.find((l) => l.type === 'diver') || null;
+export const DIVER_MAX_BAIT_OZ = 1;
+const DIVER_CARRIES_TYPES = ['flutter_spoon', 'spoon_casting', 'bucktail', 'crankbait_squarebill', 'crankbait_sr'];
+export function diverCarries(lure) {
+  if (!DIVER || !lure || !lure.trollable) return false;
+  if (!(DIVER_CARRIES_TYPES.includes(lure.type) || isTrailerId(lure.id))) return false;
+  // A paddle tail weighs what its head does, and the head starts where its length says (jigheadRangeOz()).
+  const head = isTrailerId(lure.id) ? jigheadRangeOz(lure.lengthIn) : null;
+  const oz = head ? head.startOz : Number(lure.weightOz);
+  return !(Number.isFinite(oz) && oz > DIVER_MAX_BAIT_OZ);
+}
+/** The bait with his diver ahead of it, as the depth maths reads it (depthWindow() in lure-knowledge.js). */
+export function withDiver(lure) {
+  if (!DIVER || !lure) return lure;
+  return { ...lure, diver: { name: DIVER.name, divesToFt: DIVER.divesToFt, atLeadFt: DIVER.atLeadFt,
+                             mph: DIVER.mph, lineLb: DIVER.lineLb } };
 }
 
 /** The spoon tied behind the rigged weight now, or null. Null since 2026-11-22: he rigs whichever the plan names. */

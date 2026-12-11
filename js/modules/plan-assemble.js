@@ -25,12 +25,12 @@
 
 import { ampHours, ampHoursAlong, minutesFor, metresBetween, cumulative, pointAt,
          travelOrder, trimReach, riverPassFlipped, historyForModel } from './plan-candidates.js';
-import { depthWindow, lightWindowFor, leadForDepth, jigheadForSwimbait,
+import { depthWindow, lightWindowFor, leadForDepth, jigheadForSwimbait, diverSpeedOutside,
          requiresInlineWeight, changeCostFor, presentationDelta,
          LURE_KNOWLEDGE, ratedDepthOf, gpsWindowFor, sharedSpeedWindow, CRANK_MAX_MPH } from '../data/lure-knowledge.js';
 import { castHeadOz } from '../utils/cast-head.js';
 import { JIGHEADS_OWNED_OZ, TROLLING_WEIGHTS_OWNED_OZ,
-         RIGGED_TROLLING_WEIGHT_OZ } from '../data/tackle-inventory.js';
+         RIGGED_TROLLING_WEIGHT_OZ, DIVER, withDiver } from '../data/tackle-inventory.js';
 import { FISHING_STYLE } from '../data/fishing-style-profile.js';
 import { ozLabel } from '../utils/oz.js';
 import { legLightFor, lightAgrees } from '../utils/light-state.js';
@@ -154,6 +154,8 @@ function fitJighead(lure, rod, speedMph, ceilingFt, id, runId, warnings) {
  * job. When the heavier weight IS what the depth needs, it is asked for out loud, once.
  */
 function fitInlineWeight(lure, rod, speedMph, ceilingFt, id, runId, warnings) {
+  // A BAIT BEHIND THE DIVER (12/10) has no weight ahead of it, a flutter spoon included: the diver takes it down.
+  if (rod && rod.diver) return null;
   // A BAIT ON A SPREADER fishes behind the spreader's weight, which the plan named when it read the rods (spreaderRig()
   // in plan-prompt.js): the weight and the bait sink together, as behind his inline weight (Ryan, 11/22).
   if (rod && rod.spreader) {
@@ -358,12 +360,54 @@ function capBaitDepth(rods, deploy, ceilingFt, speedMph, lureByName, runId, warn
     // THE WEIGHT GOES ON BEFORE THE HEAD IS PRICED. `fitJighead` leads for the head it picks, and
     // a head picked against a bare bait is a head picked for a rig that is not on the line.
     const inlineOz = fitInlineWeight(lureAsBought, rod, speedMph, ceilingFt, id, runId, warnings);
-    const rigged = inlineOz ? { ...lureAsBought, inlineWeightOz: inlineOz } : lureAsBought;
+    // AND THE DIVER GOES ON BEFORE ANYTHING IS PRICED (12/10): behind it, it is the diver that sets the depth, and a head
+    // on a paddle tail is the one for its length, not one for depth (jigheadForSwimbait() reads the diver too).
+    const onDiver = !!(rod.diver && DIVER);
+    const rigged = onDiver ? withDiver(lureAsBought)
+      : inlineOz ? { ...lureAsBought, inlineWeightOz: inlineOz } : lureAsBought;
+    // How the rig is said in every sentence below about this rod.
+    const rigWords = onDiver ? ` behind the ${DIVER.name.replace(/^Luhr-Jensen /, '')}`
+      : inlineOz ? ` behind the ${ozLabel(inlineOz)} inline weight` : '';
 
     const fit = fitJighead(rigged, rod, speedMph, ceilingFt, id, runId, warnings);
     const lure = fit ? { ...rigged, weightOz: fit.weightOz } : rigged;
     let leadFt = fit ? fit.leadFt : rod.leadFt;
     if (inlineOz) forThisLeg[id] = { ...(forThisLeg[id] || {}), inlineWeightOz: inlineOz, ...(rod.spreader ? { spreader: true } : {}) };
+    if (onDiver) {
+      forThisLeg[id] = { ...(forThisLeg[id] || {}), diver: true };
+      // THE LINE OUT IS THE APP'S, AS A WEIGHTED BAIT'S IS: the depth asked for, or the maker's own line when none was,
+      // and never past it (more line is not counted as deeper). Said once for the day, like the weight's fit below.
+      const asked = Array.isArray(rod.runsDepthFt) && rod.runsDepthFt.length === 2
+        && rod.runsDepthFt.every(Number.isFinite) ? rod.runsDepthFt : null;
+      const want = Math.min(Number(DIVER.atLeadFt),
+        (asked ? leadWithin(rigged, (asked[0] + asked[1]) / 2, Infinity, speedMph) : null) || Number(DIVER.atLeadFt));
+      if (Number.isFinite(want) && want > 0) {
+        const at = depthWindow(lure, { speedMph, leadFt: want });
+        const key = `${id}|${rod.lure}|diver|${want}|${speedMph}`;
+        const saidFits = legDepth && legDepth.fitsSaid;
+        if (!(saidFits && saidFits.has(key))) {
+          if (saidFits) saidFits.add(key);
+          decisions.push(`${id} on ${runId}${saidFits ? ' and every leg after it at this speed' : ''}: `
+                      + `a ${rod.lure}${rigWords} goes on ${want} ft of line`
+                      + `${asked ? ` for the ${asked[0]}-${asked[1]} ft the plan asked for` : ''}, and runs `
+                      + `${at.min}-${at.max} ft on it — the maker's ${DIVER.divesToFt} ft on ${DIVER.atLeadFt} ft, `
+                      + `the bait up to a leader under it (the app's number, not measured).`);
+        }
+        leadFt = want;
+        forThisLeg[id] = { ...(forThisLeg[id] || {}), leadFt };
+      }
+      if (diverSpeedOutside(rigged.diver, speedMph)) {
+        const key = `${id}|diver-speed|${speedMph}`;
+        const saidFits = legDepth && legDepth.fitsSaid;
+        if (!(saidFits && saidFits.has(key))) {
+          if (saidFits) saidFits.add(key);
+          warnings.push(`${id} on ${runId}: the ${DIVER.name} is rated to its depth at ${DIVER.mph[0]}-${DIVER.mph[1]} mph, `
+                      + `and this leg is fished at ${speedMph} mph — ${speedMph < DIVER.mph[0]
+                        ? 'slower, it dives less than the card says' : 'faster, the maker says it dives deeper'}, `
+                      + 'by how much nobody has measured.');
+        }
+      }
+    }
 
     // ── A BAIT BEHIND A TROLLING WEIGHT IS LEADED TO THE DEPTH ASKED FOR, NOT THE LEAD ASKED FOR ──
     //
@@ -459,7 +503,7 @@ function capBaitDepth(rods, deploy, ceilingFt, speedMph, lureByName, runId, warn
     // A fitted head is reported whether or not anything else about this leg had to move. It is
     // the number Ryan asked for and could not find: `jigWeight` was an empty string on every row
     // of every plan, because nothing had ever chosen one.
-    if (fit) forThisLeg[id] = { jigheadOz: fit.weightOz, leadFt };
+    if (fit) forThisLeg[id] = { ...(onDiver ? { diver: true } : {}), jigheadOz: fit.weightOz, leadFt };
 
     // ── AND NEVER UNDER THE ANOXIC LINE ──────────────────────────────────────────────────────────
     //
@@ -483,7 +527,7 @@ function capBaitDepth(rods, deploy, ceilingFt, speedMph, lureByName, runId, warn
           underOxygenFrom = { leadFt, max: at.max };
           const nw = depthWindow(lure, { speedMph, leadFt: up });
           decisions.push(`${id} on ${runId}: a ${rod.lure}`
-                      + `${inlineOz ? ` behind the ${ozLabel(inlineOz)} inline weight` : ''}`
+                      + rigWords
                       + `${fit ? ` on a ${ozLabel(fit.weightOz)} head` : ''} on ${leadFt} ft of `
                       + `lead would run to ${at.max} ft, under the ${oxy} ft anoxic line measured `
                       + `on this water — nothing lives down there. Shortened to ${up} ft, which `
@@ -552,7 +596,7 @@ function capBaitDepth(rods, deploy, ceilingFt, speedMph, lureByName, runId, warn
       // in it for him to do, and there were three of these on his 2026-09-21 plan.
       decisions.push(`${id} on ${runId} says it runs to ${rod.runsDepthFt[1]} ft, but `
                   + `${leadFt} ft of lead at ${speedMph} mph`
-                  + `${inlineOz ? ` behind the ${ozLabel(inlineOz)} inline weight` : ''}`
+                  + rigWords
                   + `${fit ? ` on a ${ozLabel(fit.weightOz)} head` : ''} puts a ${rod.lure} at `
                   + `${w.max} ft — going with the app's number, worked from ${w.controlledBy}`);
       forThisLeg[id] = { ...(forThisLeg[id] || {}), runsDepthFt: [w.min, w.max] };
@@ -753,7 +797,7 @@ function capBaitDepth(rods, deploy, ceilingFt, speedMph, lureByName, runId, warn
       // whole-pass rule this is the ordinary case rather than the exception, and the leg card
       // prints the shortened lead; there is nothing in it for him to act on.
       decisions.push(`${id} on ${runId}: a ${rod.lure}`
-                  + `${inlineOz ? ` behind the ${ozLabel(inlineOz)} inline weight` : ''}`
+                  + rigWords
                   + `${fit ? ` on a ${ozLabel(fit.weightOz)} head` : ''} `
                   + `on ${leadFt} ft of lead at ${speedMph} mph runs to ${w.max} ft, and this leg `
                   + `comes up to ${ceilingFt} ft${today} with a median of `
@@ -776,6 +820,7 @@ function capBaitDepth(rods, deploy, ceilingFt, speedMph, lureByName, runId, warn
       const toMedian = leadClearing(medianFt);
       const nw = depthWindow(lure, { speedMph, leadFt: toMedian });
       warnings.push(`${id} on ${runId}: a ${rod.lure}`
+                  + rigWords
                   + `${fit ? ` on a ${ozLabel(fit.weightOz)} head` : ''} `
                   + `runs to ${w.max} ft on ${leadFt} ft of lead at ${speedMph} mph, and this leg `
                   + `comes up to ${ceilingFt} ft${today} with a median of ${medianFt} ft. No lead `
@@ -827,13 +872,14 @@ export function rodWindowOnLeg(rod, rodPlan, speedMph, lureByName) {
   if (!lure) return null;
   const planned = rodPlan && rodPlan[rod.id] ? rodPlan[rod.id] : null;
   const leadFt = (planned && planned.leadFt) ?? rod.leadFt;
-  const w = depthWindow(planned && planned.jigheadOz
-    ? { ...lure, weightOz: planned.jigheadOz } : lure, { speedMph, leadFt });
+  const headed = planned && planned.jigheadOz ? { ...lure, weightOz: planned.jigheadOz } : lure;
+  const w = depthWindow(rod.diver && DIVER ? withDiver(headed) : headed, { speedMph, leadFt });
   const pair = planned && Array.isArray(planned.runsDepthFt)
                && planned.runsDepthFt.every((v) => Number.isFinite(v))
     ? planned.runsDepthFt : (Number.isFinite(w.min) && Number.isFinite(w.max) ? [w.min, w.max]
                                                                              : null);
-  return pair ? { min: pair[0], max: pair[1], mode: w.mode } : null;
+  // Behind the diver on all the line it is counted for, more line does not go deeper (depthWindow()), so it is said.
+  return pair ? { min: pair[0], max: pair[1], mode: w.mode, ...(w.diver && w.atCeiling ? { diverAtLine: true } : {}) } : null;
 }
 
 /**
@@ -896,7 +942,8 @@ function sonarContingency(rods, deploy, rodPlan, speedMph, lureByName) {
   for (const id of out) {
     const rod = rods.find((r) => r.id === id);
     const w = rod && windowFor(rod);
-    if (w) inWater.push({ rodId: id, lure: rod.lure, runsDepthFt: [w.min, w.max], mode: w.mode });
+    if (w) inWater.push({ rodId: id, lure: rod.lure, runsDepthFt: [w.min, w.max], mode: w.mode,
+                          ...(w.diverAtLine ? { diverAtLine: true } : {}) });
   }
   if (!inWater.length) return undefined;
 
@@ -911,7 +958,7 @@ function sonarContingency(rods, deploy, rodPlan, speedMph, lureByName) {
     if (!w || !(w.max > floorFt)) continue;
     bench.push({ rodId: rod.id, lure: rod.lure, runsDepthFt: [w.min, w.max],
                  // The one fact that decides whether he swaps a rod or just lets line out.
-                 leadWillGoDeeper: w.mode === 'lead' });
+                 leadWillGoDeeper: w.mode === 'lead' && !w.diverAtLine });
   }
   bench.sort((a, b) => a.runsDepthFt[1] - b.runsDepthFt[1]);
 
@@ -921,7 +968,7 @@ function sonarContingency(rods, deploy, rodPlan, speedMph, lureByName) {
     // "check your sonar if fish are deeper than x" -- x, and it is the pair's own floor.
     ifDeeperThanFt: floorFt,
     // Can the pair itself be sent deeper on more line, before any rod comes out of the holder?
-    pairLeadWillGoDeeper: inWater.some((r) => r.mode === 'lead'),
+    pairLeadWillGoDeeper: inWater.some((r) => r.mode === 'lead' && !r.diverAtLine),
     // BOTH RODS WORKED ON TOP, which makes "if the sounder puts fish below 1 ft" a sentence about
     // nothing -- they are always below 1 ft. depthWindow() calls this mode 'surface' itself, so the
     // case is read off the bait and not off a depth anybody chose to call shallow.
@@ -972,11 +1019,13 @@ export function depthLadder(rods, deploy, rodPlan, legMph, lureByName, ceilingFt
     const k = lure && LURE_KNOWLEDGE[lure.type];
     if (!k || k.depthMode === 'none' || k.depthMode === 'surface') continue;
     const planned = rodPlan && rodPlan[rod.id] ? rodPlan[rod.id] : null;
+    const onDiver = !!(rod.diver && DIVER);
     const lead = Math.min(maxLead, Number((planned && planned.leadFt) ?? rod.leadFt) || 0);
-    const rated = k.depthMode !== 'lead';
+    // Behind the diver a crankbait is not rated: the diver and the line set its depth (12/10).
+    const rated = !onDiver && k.depthMode !== 'lead';
     if (!rated && !(lead > 0)) continue;
-    let rigged = lure;
-    if (!rated) {
+    let rigged = onDiver ? withDiver(lure) : lure;
+    if (!rated && !onDiver) {
       const head = planned && planned.jigheadOz != null ? planned.jigheadOz
         : (k.jigheadOzByLengthIn && lure.weightOz == null ? castHeadOz(lure.name) : null);
       if (head != null) rigged = { ...rigged, weightOz: head };
@@ -985,10 +1034,14 @@ export function depthLadder(rods, deploy, rodPlan, legMph, lureByName, ceilingFt
         : (requiresInlineWeight(lure.type) && !(Number(lure.inlineWeightOz) > 0) ? RIGGED_TROLLING_WEIGHT_OZ : null);
       if (inline != null) rigged = { ...rigged, inlineWeightOz: inline };
     }
-    const deep = DEEP_TYPES.includes(lure.type);
-    const spMin = rated ? (k.speed && k.speed.min) || MOTOR_MIN_MPH
+    if (onDiver && planned && planned.jigheadOz != null) rigged = { ...rigged, weightOz: planned.jigheadOz };
+    // A bait behind the diver is not one of his four slowed for 25 ft and down; it fishes the diver's own speeds.
+    const deep = !onDiver && DEEP_TYPES.includes(lure.type);
+    const spMin = onDiver ? Math.max(MOTOR_MIN_MPH, Number(DIVER.mph && DIVER.mph[0]) || MOTOR_MIN_MPH)
+      : rated ? (k.speed && k.speed.min) || MOTOR_MIN_MPH
       : deep ? MOTOR_MIN_MPH : Math.max(MOTOR_MIN_MPH, (k.speed && k.speed.min) || MOTOR_MIN_MPH);
-    const spMax = Math.min(CRANK_MAX_MPH, (k.speed && k.speed.max) || CRANK_MAX_MPH);
+    const spMax = Math.min(CRANK_MAX_MPH, (k.speed && k.speed.max) || CRANK_MAX_MPH,
+                           onDiver ? Number(DIVER.mph && DIVER.mph[1]) || CRANK_MAX_MPH : CRANK_MAX_MPH);
     const at = new Map();
     for (const v of LADDER_SPEEDS) {
       if (v < spMin - 1e-9 || v > spMax + 1e-9) continue;

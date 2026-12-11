@@ -65,7 +65,8 @@ import { depthWindow, jigheadRangeOz, trollableBaits, describeBait, LURE_KNOWLED
          gpsWindowFor, leadForDepth, requiresInlineWeight, levelsOffFt } from '../data/lure-knowledge.js';
 import { RIGGED_TROLLING_WEIGHT_OZ, JIGHEADS_OWNED_OZ, TROLLING_WEIGHTS_OWNED_OZ, TACKLE_INVENTORY, colorsOf, colorInBox,
          arigHeadsOz, trailerFits, trailersFor, colorFitsHead, ownHeadOz, TRAILER_COUNT,
-         SPREADERS_OWNED, SPREADER_NAME, spreaderCarries } from '../data/tackle-inventory.js';
+         SPREADERS_OWNED, SPREADER_NAME, spreaderCarries,
+         DIVERS_OWNED, DIVER, DIVER_MAX_BAIT_OZ, diverCarries } from '../data/tackle-inventory.js';
 import { ozLabel } from '../utils/oz.js';
 import { promptSafeTackleName } from '../utils/tackle-name.js';
 import { sameBait, baitSaid } from '../utils/tied-on.js';
@@ -2542,7 +2543,7 @@ of his deepest diver, "the dd4 doesn't get as low as it says". Where any water y
 weight; a paddle-tail swimbait on a jighead; a bucktail), so that whatever the sounder shows below
 25 ft, two rigged rods can be slowed down to it. Each leg's card carries a ladder the app works out
 from the rods you rig: for each 5 ft of fish depth, which two rods and what speed.
-${spreaderBlock()}
+${spreaderBlock()}${diverBlock()}
 Use ONLY these exact lure names:
 ${gate ? gate.names : ((o.tackle || []).map(promptSafeTackleName).join(', ') || '(inventory unavailable)')}
 ${gate ? gate.block : ''}${colourLines.length ? `
@@ -2895,7 +2896,8 @@ RETURN EXACTLY THIS SHAPE
       // On a soft-plastic rod add "backupColor": "another of its colours"; on an A-rig rod add
       // "trailers": { "outside": { "lure": "a swimbait from its list", "color": "..." }, "middle": { ... } }.
       // An A-rig in \`tryInstead\` names its "trailers" the same way; the same rig with other trailers is a fair answer.${SPREADERS_OWNED > 0 ? `
-      // On a spoon, bucktail or paddle-tail troll rod you may add "spreader": true (HIS SPREADERS, above).` : ''}
+      // On a spoon, bucktail or paddle-tail troll rod you may add "spreader": true (HIS SPREADERS, above).` : ''}${DIVERS_OWNED > 0 ? `
+      // On a troll rod with a bait that goes behind his diver you may add "diver": true (HIS DIVER, above).` : ''}
       // Only the rods this plan uses — two is a complete answer. Put tie-only lures on
       // ${FLUORO_RODS.join('/')} and snap-friendly ones on ${SNAP_RODS.join('/')} where you can.${o.isRiver ? `
       // EVERY ROD IS "troll" ON THIS DAY. There are no stops on a river (rule 4), so a rod set to
@@ -3446,14 +3448,49 @@ export function spreaderRig(rod) {
   return { weightOz, said: said.replace('the  weight', 'a weight') };
 }
 
+/**
+ * HIS DIVER, told to the model (12/10). Ryan, the night he bought it: "it will be interesting to see if Claude will rig it
+ * on a plan and what he pairs it with". So it is described and offered, never asked for: whether it goes out, and with
+ * what, is the plan's call. The depth sentence is the app's (depthWindow() in lure-knowledge.js): the maker's 20 ft on
+ * 100 ft, and the bait up to a leader under it, mine.
+ */
+export function diverBlock() {
+  if (!(DIVERS_OWNED > 0) || !DIVER) return '';
+  const mph = Array.isArray(DIVER.mph) ? `${DIVER.mph[0]}-${DIVER.mph[1]} mph` : 'trolling speed';
+  return `
+**HIS DIVER.** He has ${DIVERS_OWNED === 1 ? 'one' : DIVERS_OWNED} (${promptSafeTackleName(DIVER.name)}), bought 12/10 and not yet fished.
+His swivel snap clips to its front fin and the bait trails 4-5 ft of leader off its bottom snap. On ${DIVER.atLeadFt} ft of line at
+${mph} the maker puts the diver at ${DIVER.divesToFt} ft, so the bait runs about ${DIVER.divesToFt}-${DIVER.divesToFt + 4} ft (the app's
+number: the maker's depth to a leader under it). On less line it runs shallower, and the app shortens the line to keep
+it off the bottom; more line is not counted as deeper. It floats: when the boat slows or stops it rises instead of
+sinking, so it hangs up in brush and wood less than a weight does. It carries a spoon, a bucktail or a paddle-tail
+swimbait up to ${ozLabel(DIVER_MAX_BAIT_OZ)}, or a squarebill or shallow crank -- not a deep diver, which gets there by itself, and
+not an A-rig. To run it, add \`"diver": true\` to that troll rod, say in \`runsDepthFt\` where you want the bait, and
+leave the line out to the app. At most ${DIVERS_OWNED} rod${DIVERS_OWNED === 1 ? '' : 's'}, not on a spreader, and on legs fished at ${mph}.
+`;
+}
+
+/** HOW A BAIT BEHIND THE DIVER IS RIGGED, named so he can rig it: his snap to the front fin, the leader to the bait. */
+export function diverRig(rod) {
+  const lure = TACKLE_INVENTORY.find((l) => l.name === rod.lure) || null;
+  const what = !lure ? 'the bait' : lure.type === 'bucktail' ? 'the bucktail'
+    : (lure.type === 'flutter_spoon' || lure.type === 'spoon_casting') ? 'the spoon'
+    : /^crankbait/.test(lure.type) ? 'the crankbait' : 'the swimbait';
+  const name = DIVER ? DIVER.name.replace(/^Luhr-Jensen /, '') : 'diver';
+  return { said: `on the ${name}: the swivel snap to its front fin, 4-5 ft of leader from its bottom snap to ${what}` };
+}
+
 export function seatRods(rods, connOf, firstOf = null, weightOf = null, stayOf = null, closed = null) {
   const problems = [];
   // Only rods the plan actually rigs get seated. The rest keep whatever is already on them and
   // are not the plan's business.
   const need = (rods || []).filter((r) => r && r.lure).map((r) => {
-    const c = connOf ? connOf(r.lure) : null;
-    return { rod: r, tie: c === 'tie', first: c !== 'tie' && !!(firstOf && firstOf(r.lure)),
-             weight: c !== 'tie' && !!(weightOf && weightOf(r.lure)),
+    // A BAIT BEHIND THE DIVER (12/10) is seated by the diver, not by itself: his swivel snap clips to the diver's front fin
+    // and the bait, a crankbait included, is tied to the leader behind it -- "I already have 2 swivel snap rods so it
+    // could just attach to one of them", "just like I do the trolling weights". So it ranks with a weight rig.
+    const c = r.diver ? 'snap' : (connOf ? connOf(r.lure) : null);
+    return { rod: r, tie: c === 'tie', first: c !== 'tie' && !r.diver && !!(firstOf && firstOf(r.lure)),
+             weight: c !== 'tie' && (!!r.diver || !!(weightOf && weightOf(r.lure))),
              stay: stayOf ? stayOf(r) : null };
   });
 
@@ -3502,8 +3539,9 @@ export function seatRods(rods, connOf, firstOf = null, weightOf = null, stayOf =
       problems.push(`${n.rod.lure} is on a leader rod (${n.seat}): there are more A-rigs than snap rods, and he `
                   + 'runs an A-rig on a swivel snap');
     } else if (n.weight && n.seat && ROD_RIG[n.seat] !== 'snap') {
-      problems.push(`${n.rod.lure} is on a leader rod (${n.seat}): its inline weight rides a swivel snap, and both `
-                  + 'snap rods are taken');
+      problems.push(`${n.rod.lure} is on a leader rod (${n.seat}): ${n.rod.diver ? 'the diver ahead of it clips to'
+                                                                              : 'its inline weight rides'} a swivel `
+                  + 'snap, and both snap rods are taken');
     }
   }
 
@@ -3694,7 +3732,7 @@ export function planArgsFrom(res, candidates, ctx = {}) {
   }
   // A plan that rigs two rods is a complete plan. Rods it does not name keep whatever is on them
   // and are added back by seatRods() as staged — their absence is not a problem to report.
-  let spreadersUsed = 0;
+  let spreadersUsed = 0, diversUsed = 0;
   const claimed = ROD_IDS.filter((id) => given.has(id)).map((id) => {
     const r = given.get(id);
     const asked = str(r.lure);
@@ -3746,11 +3784,26 @@ export function planArgsFrom(res, candidates, ctx = {}) {
         problems.push(`${id}: he has ${SPREADERS_OWNED} spreader${SPREADERS_OWNED === 1 ? '' : 's'}, and ${SPREADERS_OWNED === 1 ? 'it is' : 'both are'} on other rods — no spreader`);
       } else { spreader = true; spreadersUsed += 1; }
     }
+    // HIS DIVER (12/10): only on a troll rod, only behind a bait it carries (diverCarries()), not on a spreader too, and no
+    // more of them than he has. One asked for anywhere else is said and left off; the bait still fishes, on its own.
+    let diver = false;
+    if (r.diver === true) {
+      const bait = TACKLE_INVENTORY.find((l) => l.name === lure) || null;
+      if (!(DIVERS_OWNED > 0)) problems.push(`${id}: he has no diver — no diver`);
+      else if (r.role === 'cast') problems.push(`${id}: a diver is for trolling, and ${id} is a cast rod — no diver`);
+      else if (spreader) problems.push(`${id}: a bait goes on the spreader or behind the diver, not both — on the spreader, no diver`);
+      else if (!bait || !diverCarries(bait)) {
+        problems.push(`${id}: a ${lure || 'bait'} does not go behind the diver (a spoon, a bucktail or a paddle tail up to `
+                    + `${ozLabel(DIVER_MAX_BAIT_OZ)}, or a squarebill or shallow crank, does) — no diver`);
+      } else if (diversUsed >= DIVERS_OWNED) {
+        problems.push(`${id}: he has ${DIVERS_OWNED} diver${DIVERS_OWNED === 1 ? '' : 's'}, and ${DIVERS_OWNED === 1 ? 'it is' : 'both are'} on another rod — no diver`);
+      } else { diver = true; diversUsed += 1; }
+    }
     return {
       id, role: r.role === 'cast' ? 'cast' : 'troll',
       lure, color: inBox ? inBox.name : '', why: str(r.why),
       ...(bag ? { bag } : {}), ...(backup ? { backup } : {}), ...(trailers ? { trailers } : {}),
-      ...(spreader ? { spreader: true } : {}),
+      ...(spreader ? { spreader: true } : {}), ...(diver ? { diver: true } : {}),
       // WHAT TO RE-TIE IF IT IS NOT PRODUCING, and, on a re-run, why it is not what is tied on (2026-11-28).
       tryInstead: tryInsteadFor(id, { ...r, role: r.role === 'cast' ? 'cast' : 'troll' }, tackleNames, problems),
       ...(str(r.changed) ? { changedWhy: str(r.changed) } : {}),
@@ -3779,6 +3832,8 @@ export function planArgsFrom(res, candidates, ctx = {}) {
     // A bait on a spreader is rigged on the spreader, a flutter spoon included: the spreader's weight is the one it fishes
     // behind (spreaderRig()).
     if (r.spreader) { const rig = spreaderRig(r); return { ...r, inlineWeightOz: rig.weightOz, rigSaid: rig.said }; }
+    // A bait behind the diver needs no weight, a flutter spoon included: the diver takes it down (diverRig()).
+    if (r.diver) return { ...r, rigSaid: diverRig(r).said };
     if (!needsInlineWeightByName(r.lure)) return r;
     const rig = spoonRig(r);
     return { ...r, inlineWeightOz: rig.weightOz, rigSaid: rig.said };

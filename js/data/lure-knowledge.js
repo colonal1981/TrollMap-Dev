@@ -653,6 +653,39 @@ function speedFactor(speedMph) {
 const WEIGHT_EXPONENT = 0.4;
 
 /**
+ * A BAIT BEHIND HIS DIVER. Ryan bought a Luhr-Jensen Jet Diver 20 on 2026-12-10 ("I bought it since I haven't seen anything
+ * like it in SC") and asked the same night for the plan to be able to rig it: "it will be interesting to see if Claude
+ * will rig it on a plan and what he pairs it with".
+ *
+ * The diver rides on the lure object as `diver` ({ name, divesToFt, atLeadFt, mph: [lo, hi] }), the way an inline weight
+ * rides as `inlineWeightOz`, so every caller of leadForDepth()/depthWindow() gets it the moment the rig is attached.
+ * When it is there IT sets the depth, ahead of anything the bait's own type says: a squarebill rated 2-5 ft runs where
+ * the diver takes it.
+ *
+ * THE MAKER'S ONE POINT, AND MINE AROUND IT. Luhr-Jensen's tech sheet: the Jet 20 reaches 20 ft on 100 ft of 17 lb line
+ * at 1.5-2.5 mph, the bait 4-5 ft back; deeper on thinner line, more line or 2.5-3 mph, by how much it does not say.
+ * Everything else here is mine, not measured:
+ *   - on less line it dives in proportion (50 ft, 10 ft), so a lead can be shortened to keep it off the bottom;
+ *   - on more line it is held at the maker's depth, because nothing says how much deeper it goes;
+ *   - the bait runs from the diver's depth to BAIT_BELOW_DIVER_FT under it, the most a 4-5 ft leader lets it hang.
+ */
+export const BAIT_BELOW_DIVER_FT = 4;
+function diverOf(lure) {
+  const d = lure && lure.diver;
+  return d && Number(d.divesToFt) > 0 && Number(d.atLeadFt) > 0 ? d : null;
+}
+/** How deep the diver itself is on this much line (mine below the maker's lead, the maker's at and past it). */
+export function diverDepthFt(diver, leadFt) {
+  const lead = Math.max(0, Math.min(Number(leadFt) || 0, Number(diver.atLeadFt)));
+  return (Number(diver.divesToFt) * lead) / Number(diver.atLeadFt);
+}
+/** True when the speed is outside the range the maker rates the diver's depth at. */
+export function diverSpeedOutside(diver, speedMph) {
+  const v = Number(speedMph), mph = Array.isArray(diver && diver.mph) ? diver.mph : null;
+  return !!(mph && Number.isFinite(v) && v > 0 && (v < mph[0] - 1e-9 || v > mph[1] + 1e-9));
+}
+
+/**
  * THE DEEPEST A BAIT THAT LEVELS OFF GOES, at any lead: `levelsOff.ft` at `levelsOff.refOz` and 2.0 mph, other weights
  * (the bait and any weight ahead of it, systemWeightOz()) by WEIGHT_EXPONENT. Null for a bait with no such limit.
  *
@@ -759,6 +792,12 @@ export function ratedDepthOf(lure) {
 }
 
 export function leadForDepth(lure, targetDepthFt, speedMph) {
+  // Behind the diver the window is centred on the target like every lead bait's: the diver half a leader above it.
+  const diver = diverOf(lure);
+  if (diver) {
+    const want = Math.max(0, Math.min(Number(targetDepthFt) - BAIT_BELOW_DIVER_FT / 2, Number(diver.divesToFt)));
+    return Math.round((Number(diver.atLeadFt) * want) / Number(diver.divesToFt));
+  }
   const k = LURE_KNOWLEDGE[lure?.type];
   if (!k) return Math.round(targetDepthFt * 4.0);
   // No amount of line puts a planing bait at a depth. null, so a caller cannot round it into a
@@ -785,6 +824,19 @@ export function leadForDepth(lure, targetDepthFt, speedMph) {
  * Returns { min, max, mode, controlledBy }.
  */
 export function depthWindow(lure, { speedMph, leadFt } = {}) {
+  // BEHIND THE DIVER, the diver sets the depth whatever the bait is (see BAIT_BELOW_DIVER_FT). Read first, so a rated bait's
+  // box and a flutter spoon's missing weight never answer for a bait the diver is carrying.
+  const diver = diverOf(lure);
+  if (diver) {
+    const by = `the ${diver.name || 'diver'} on the line out (the maker's ${diver.divesToFt} ft on ${diver.atLeadFt} ft`
+      + `${Array.isArray(diver.mph) ? ` at ${diver.mph[0]}-${diver.mph[1]} mph` : ''})`;
+    if (leadFt == null) return { min: null, max: null, mode: 'lead', claimed: false, controlledBy: by };
+    const d = diverDepthFt(diver, leadFt);
+    return { min: Math.round(d), max: Math.round(d + BAIT_BELOW_DIVER_FT), mode: 'lead', claimed: false,
+             diver: diver.name || 'diver', atCeiling: Number(leadFt) >= Number(diver.atLeadFt),
+             ...(diverSpeedOutside(diver, speedMph) ? { outsideMakerSpeed: true } : {}),
+             inlineWeightOz: null, controlledBy: by };
+  }
   const k = LURE_KNOWLEDGE[lure?.type];
   if (!k) return { min: null, max: null, mode: 'unknown', claimed: false, controlledBy: 'unknown' };
   // A bait that planes has no running depth to report, at any lead. Saying null is the answer;
@@ -931,7 +983,9 @@ export function jigheadForSwimbait(swimbait, targetDepthFt, speedMph, opts = {})
   // 2oz weight; pricing the head against a bare bait picks a heavier head than the rig needs and
   // asks for a longer lead than the rig needs to reach the same depth.
   const lead = (w) => leadForDepth({ type: swimbait.type, weightOz: w,
-                                     inlineWeightOz: swimbait.inlineWeightOz },
+                                     inlineWeightOz: swimbait.inlineWeightOz,
+                                     // and the diver: behind it the head is for the bait's action, not its depth
+                                     ...(swimbait.diver ? { diver: swimbait.diver } : {}) },
                                    targetDepthFt, speedMph);
 
   const usable = heads.filter((w) => w >= range.startOz && w <= range.maxOz);
