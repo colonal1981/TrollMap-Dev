@@ -52,6 +52,8 @@
  *     and "Speed off" hand the throttle back to his lever. A lost link stops it while he steers by hand and not while
  *     the box holds a heading or follows a route ("Keep going, like a route"). Under Adjust: the most throttle it uses,
  *     and his rule against full steering with full throttle ("50% throttle, half steering" to start).
+ *   - FOLLOW SETS THE STEERING AND THE SPEED (12/13): "Plan gets loaded checked then follow is pressed and it takes me to
+ *     the start of leg 1 or sweep 1... and the speed for the plan is used" (planSpeedNow(), plan-speed.js).
  *
  * The box's commands are its own one-letter set (the terminal app still works beside this): H hold, < > ten
  * degrees, + - a step of the rod by hand, S stop, C center, G follow, R rod in, Q clear the route, W<lat>,<lon>; a point, J make it a loop,
@@ -71,6 +73,7 @@ import { planPopups, popupsDue, nextAfter, setPopupsLive } from './plan-popups.j
 import { keepDay, keptDay } from '../utils/kept-day.js';
 import { downloadGpx, gpxFileName } from '../utils/gpx-download.js';
 import { pairBattery, disconnectBattery, batteryState, batteryLine, BATTERY_STALE_MS } from './ble-motor.js';
+import { legSpeedNear } from '../utils/plan-speed.js';
 import { startGPS } from './gps.js';
 
 const S = {
@@ -98,6 +101,9 @@ const S = {
   sweep: null,
   rest: null,                // the second part of a route sent in two ({i, coords, label}): it goes in at the first part's END
   cards: new Map(),          // the cards with choices, by id, so a button on the phone's notification can answer one
+  // THE PLAN'S SPEED (12/13): on from Follow with a plan's day in, off at Speed off; and the last speed it sent the box.
+  planSpeed: false,
+  planSpeedSent: null,
 };
 
 const $q = (sel) => (S.el ? S.el.querySelector(sel) : null);
@@ -165,7 +171,7 @@ function onLine(raw) {
     }
   }
   if (ev) onEvent(ev);
-  if (/^HDG /.test(String(line || '')) && S.status.fix && !late) { checkPops(); checkSweep(); boatToApp(t); }
+  if (/^HDG /.test(String(line || '')) && S.status.fix && !late) { checkPops(); checkSweep(); boatToApp(t); planSpeedNow(false); }
   render();
 }
 
@@ -179,6 +185,26 @@ function boatToApp(t) {
 }
 
 function buzz() { try { navigator.vibrate && navigator.vibrate([250, 120, 250]); } catch { /* none */ } }
+
+/**
+ * THE PLAN'S SPEED (12/13). Ryan: "just have the follow button set speed and steering. Plan gets loaded checked then
+ * follow is pressed and it takes me to the start of leg 1 or sweep 1... and the speed for the plan is used." Follow
+ * with the day in turns it on; each start of following (Follow, the pause pressed again, the day's next piece) sends the
+ * box the speed of the leg it steers, and while the box holds a speed, coming onto a leg with another speed sends that
+ * one (plan-speed.js). Between the plan's changes a - or + of his stays. "Speed off" turns it off until Follow again.
+ */
+function planSpeedNow(start) {
+  if (!S.planSpeed || !S.day || S.linkState !== 'on') return;
+  const s = S.status;
+  if (!start && s.mode !== 'following') return;
+  const cur = S.day.pieces[S.day.i];
+  const mph = legSpeedNear(S.day.plan || window._planV2, cur && cur.legIds,
+                           { lat: s.lat, lon: s.lon, courseDeg: s.courseDeg });
+  if (mph == null) return;
+  if (!start && (!(s.speed && s.speed.cruise) || mph === S.planSpeedSent)) return;
+  S.planSpeedSent = mph;
+  send(`Us${mph.toFixed(1)};`).catch((er) => say(`The plan's speed was not sent: ${er.message}`, true));
+}
 
 function onEvent(ev) {
   const day = S.day;
@@ -242,6 +268,7 @@ function onEvent(ev) {
     popNow({ kind: 'bad', title: 'Steering fault', sub: `${ev.text} -- check the rod's wiring` }, { first: true });
   }
   else if (ev.type === 'wp-bad') say(`The box refused a point (${ev.text}).`, true);
+  else if (ev.type === 'follow-on') planSpeedNow(true);
   else if (ev.type === 'cruise-on') say(`Holding ${S.status.speed && S.status.speed.setMph != null ? S.status.speed.setMph.toFixed(1) : '--'} mph. The box has the throttle while your lever is a little forward.`);
   else if (ev.type === 'cruise-off') { say(ev.text.replace(/^CRUISE off: /, 'Speed off: ')); buzz(); }
   else if (ev.type === 'cruise') say(ev.text.replace(/^CRUISE /, 'Speed: '), /^CRUISE (waiting|no GPS)/.test(ev.text));
@@ -326,7 +353,7 @@ function saveGpxForUnit() {
 function startDay() {
   const pieces = dayPieces(window._planV2);
   if (!pieces.length) { say('No plan on the map to send. Build one, or tap a route.', true); return; }
-  S.day = { pieces, i: 0 };
+  S.day = { pieces, i: 0, plan: window._planV2 };
   startPiece(0, { follow: false });
 }
 
@@ -343,7 +370,7 @@ async function resumeDay() {
   if (!k || S.day || window._planV2 !== plan) return;
   const pieces = dayPieces(plan);
   if (!pieces[k.i]) return;
-  S.day = { pieces, i: k.i, stay: k.stay === k.i ? k.i : null };
+  S.day = { pieces, i: k.i, stay: k.stay === k.i ? k.i : null, plan };
   say(`Back on ${pieces[k.i].name} of the plan${S.day.stay != null ? ', going round it' : ''}. It carries on from there.`);
   render();
 }
@@ -1014,7 +1041,8 @@ async function onPanelClick(e) {
             yesLabel: 'Park', yes: () => send('R').catch((er) => say(er.message, true)) });
       return;
     }
-    if (c === 'G' && S.day) { S.ask = null; dropPopAsks(); }
+    if (c === 'G' && S.day) { S.ask = null; dropPopAsks(); S.planSpeed = true; S.planSpeedSent = null; }
+    if (c === 'Uo;') S.planSpeed = false;
     send(c).catch((er) => say(er.message, true));
     return;
   }

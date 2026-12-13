@@ -11,12 +11,17 @@
 //
 // What these hold:
 //   1. the box's speed lines fill in what the panel shows, and its news comes back as events;
-//   2. the panel has the speed section, a typed speed, and the speed's settings under Adjust, sent as U commands.
+//   2. the panel has the speed section, a typed speed, and the speed's settings under Adjust, sent as U commands;
+//   3. Follow sets the steering and the speed: "Plan gets loaded checked then follow is pressed and it takes me to the
+//      start of leg 1 or sweep 1 whatever you want to call it and the speed for the plan is used" -- the speed of the
+//      leg the boat is on, the piece's first leg on the way to it, and a river's way up and way back told apart by
+//      the way the boat is going.
 
 import { describe, it } from './expect-shim.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { newStatus, applyLine } from '../js/utils/autopilot-status.js';
+import { legSpeedNear, ON_LEG_M } from '../js/utils/plan-speed.js';
 
 describe('the box holds a speed', () => {
   it("reads the box's speed lines", () => {
@@ -71,5 +76,51 @@ describe('the box holds a speed', () => {
     assert.match(panel, /seg\('tmax', MAXES/);
     assert.match(panel, /seg\('ilk', LIMITS/);
     assert.match(panel, /seg\('ilkf', HALVES/);
+  });
+});
+
+// About 111 m a thousandth of a degree north, near Sumter.
+const N = (m) => m / 111195;
+const at = (dLatM, dLonM = 0) => ({ lat: 33.9 + N(dLatM), lon: -80.4 + N(dLonM) / Math.cos(33.9 * Math.PI / 180) });
+const pt = (dLatM, dLonM = 0) => { const p = at(dLatM, dLonM); return [p.lon, p.lat]; };
+
+describe('Follow sets the steering and the speed', () => {
+  const plan = { legs: [
+    { id: 'a', type: 'troll', speedMph: 2.3, coordinates: [pt(0), pt(500)] },
+    { id: 'b', type: 'troll', speedMph: 2.6, coordinates: [pt(500), pt(500, 600)] },
+    { id: 'up', type: 'troll', speedMph: 1.6, coordinates: [pt(0, 2000), pt(800, 2000)] },
+    { id: 'down', type: 'troll', speedMph: 3.1, coordinates: [pt(800, 2000), pt(0, 2000)] },
+    { id: 'x', type: 'troll', speedMph: 2.0, coordinates: [pt(0, 5000), pt(100, 5000)] },
+  ] };
+
+  it("is the speed of the leg the boat is on", () => {
+    assert.equal(legSpeedNear(plan, ['a', 'b'], at(200, 5)), 2.3);
+    assert.equal(legSpeedNear(plan, ['a', 'b'], at(505, 300)), 2.6);
+  });
+
+  it("is the piece's first leg's on the way to it", () => {
+    assert.equal(legSpeedNear(plan, ['a', 'b'], at(-400)), 2.3);
+    assert.equal(legSpeedNear(plan, ['b', 'a'], at(-400)), 2.6);   // the piece's own order, not the plan's
+    assert.equal(legSpeedNear(plan, ['a', 'b'], null), 2.3);
+    assert.ok(ON_LEG_M < 400);
+  });
+
+  it("tells a river's way up from its way back by the way the boat is going", () => {
+    assert.equal(legSpeedNear(plan, ['up', 'down'], { ...at(400, 2003), courseDeg: 2 }), 1.6);
+    assert.equal(legSpeedNear(plan, ['up', 'down'], { ...at(400, 2003), courseDeg: 181 }), 3.1);
+  });
+
+  it('is nothing when none of the legs carries a speed', () => {
+    assert.equal(legSpeedNear(plan, ['nope'], at(0)), null);
+    assert.equal(legSpeedNear({ legs: [{ id: 'z', coordinates: [pt(0), pt(10)] }] }, ['z'], at(0)), null);
+    assert.equal(legSpeedNear(null, ['a'], at(0)), null);
+  });
+
+  it('is turned on by Follow with a plan in, and off by Speed off', () => {
+    const panel = readFileSync(new URL('../js/modules/autopilot-panel.js', import.meta.url), 'utf8');
+    assert.match(panel, /c === 'G' && S\.day\) \{[^}]*S\.planSpeed = true/);
+    assert.match(panel, /if \(c === 'Uo;'\) S\.planSpeed = false/);
+    assert.match(panel, /ev\.type === 'follow-on'\) planSpeedNow\(true\)/);
+    assert.match(panel, /send\(`Us\$\{mph\.toFixed\(1\)\};`\)/);
   });
 });
