@@ -16,6 +16,16 @@
  *   SET P1.0 D0.8 cap 15 center 2003 z2003 nudge +0.0    (firmware 11/30) the hold's settings and the center, on
  *                                       connecting and after each change; the adjustments read them
  *
+ * THE SPEED (firmware 12/13p, the box in his throttle cable holding a GPS speed):
+ *   CRUISE 2.3 gps 2.2 thr 27% go running    every second while it holds a speed: the speed held, the GPS speed, the
+ *                                       throttle it uses, go (it has the throttle) or wait (his lever is not a little
+ *                                       forward, or his power is off: his lever drives), the motor
+ *   THR lever +12% motor ready          every 2 s otherwise: his lever and the motor
+ *   TSET max 50 limit 50 half 50 k 12.0 its settings: the most throttle it uses, the throttle above which the steering
+ *                                       is held to `half` percent of its travel (his rule, 11/29), throttle % per mph
+ *   and events: CRUISE on / CRUISE off: why / CRUISE go / CRUISE waiting / CRUISE no GPS / CRUISE GPS back /
+ *   CRUISE set / LIMIT steering held / LIMIT off
+ *
  * From the 11/30 firmware every line comes with the box's clock in front ("@1234 "); the panel takes it off
  * (box-clock.js) before a line reaches here.
  *
@@ -49,6 +59,8 @@ export function newStatus() {
     flatTurned: 0,          // degrees of that circle turned through so far
     trim: null,             // B: the box's saved heading trim, degrees
     set: null,              // the hold's settings and the center: {p, d, cap, centerMv, zMv, nudge} as far as known
+    // THE SPEED (12/13): {cruise, setMph, gpsMph, thrPct, go, motor, leverPct, maxPct, limitPct, half, k, limitOn}
+    speed: null,
   };
 }
 
@@ -82,6 +94,34 @@ export function applyLine(s, line, now = Date.now()) {
     return null;
   }
   if ((m = /^(\d+)mV IS\d+ /.exec(t))) { s.potMv = Number(m[1]); return null; }
+  // THE SPEED (12/13).
+  if ((m = /^CRUISE ([\d.]+) gps (--|[\d.]+) thr (\d+)% (go|wait) (\S+)/.exec(t))) {
+    s.speed = { ...(s.speed || {}), cruise: true, setMph: Number(m[1]), gpsMph: m[2] === '--' ? null : Number(m[2]),
+                thrPct: Number(m[3]), go: m[4] === 'go', motor: m[5] };
+    return null;
+  }
+  if ((m = /^THR lever ([+-]?\d+)% motor (\S+)/.exec(t))) {
+    s.speed = { ...(s.speed || {}), cruise: false, go: false, leverPct: Number(m[1]), motor: m[2] };
+    return null;
+  }
+  if ((m = /^TSET max (\d+) limit (\d+) half (\d+) k ([\d.]+)/.exec(t))) {
+    s.speed = { ...(s.speed || {}), maxPct: Number(m[1]), limitPct: Number(m[2]), half: Number(m[3]), k: Number(m[4]) };
+    return null;
+  }
+  if ((m = /^CRUISE on ([\d.]+) mph, max (\d+)%/.exec(t))) {
+    s.speed = { ...(s.speed || {}), cruise: true, setMph: Number(m[1]), maxPct: Number(m[2]) };
+    return { type: 'cruise-on', text: t };
+  }
+  if ((m = /^CRUISE set ([\d.]+) mph/.exec(t))) { s.speed = { ...(s.speed || {}), setMph: Number(m[1]) }; return null; }
+  if (/^CRUISE off:/.test(t)) {
+    s.speed = { ...(s.speed || {}), cruise: false, go: false };
+    return { type: 'cruise-off', text: t };
+  }
+  if (/^CRUISE go\b/.test(t)) { s.speed = { ...(s.speed || {}), go: true }; return { type: 'cruise', text: t }; }
+  if (/^CRUISE waiting\b/.test(t)) { s.speed = { ...(s.speed || {}), go: false }; return { type: 'cruise', text: t }; }
+  if (/^CRUISE (no GPS|GPS back)/.test(t)) return { type: 'cruise', text: t };
+  if (/^LIMIT steering held/.test(t)) { s.speed = { ...(s.speed || {}), limitOn: true }; return { type: 'limit', text: t }; }
+  if (/^LIMIT off/.test(t)) { s.speed = { ...(s.speed || {}), limitOn: false }; return { type: 'limit', text: t }; }
   if ((m = /^HOLD on (\d+)/.exec(t))) {
     s.mode = 'holding'; s.targetBox = Number(m[1]);
     const k = /\(P([\d.]+) D([\d.]+) cap (\d+)\)/.exec(t);

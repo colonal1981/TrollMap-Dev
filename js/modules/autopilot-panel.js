@@ -44,9 +44,20 @@
  *     saying what is in the box and how far it is; the day's own next pieces and his answers to its cards still follow
  *     at once (sendRoute()).
  *
+ *   - THE BOX HOLDS A GPS SPEED (12/13, firmware 12/13p): the box sits in his throttle cable, and asked how it should
+ *     set his speed: "Hold a GPS speed (mph)" -- cruise control. "Hold this speed" takes the speed the boat is doing;
+ *     a speed can be typed; - and + a tenth of a mph. The box has the throttle only while his lever is a little forward
+ *     and his power is on, so the lever back, the key out or his power off stops the motor as always ("When the key is
+ *     removed and put back on the throttle has to go back to 0 to reset before it will work again"). The pause button
+ *     and "Speed off" hand the throttle back to his lever. A lost link stops it while he steers by hand and not while
+ *     the box holds a heading or follows a route ("Keep going, like a route"). Under Adjust: the most throttle it uses,
+ *     and his rule against full steering with full throttle ("50% throttle, half steering" to start).
+ *
  * The box's commands are its own one-letter set (the terminal app still works beside this): H hold, < > ten
  * degrees, + - a step of the rod by hand, S stop, C center, G follow, R rod in, Q clear the route, W<lat>,<lon>; a point, J make it a loop,
- * V say what route it holds. Nothing here steers: the box does, on its own GPS and compass.
+ * V say what route it holds; and the speed, U<what><value>; (Uh; hold this speed, Us2.3; hold 2.3 mph, U+; U-; a tenth,
+ * Uo; off, Um50; Ui50; Uf50; the most throttle and the steering limit). Nothing here steers: the box does, on its own
+ * GPS and compass.
  */
 import { state } from '../core/state.js';
 import { createLink } from './autopilot-ble.js';
@@ -231,6 +242,10 @@ function onEvent(ev) {
     popNow({ kind: 'bad', title: 'Steering fault', sub: `${ev.text} -- check the rod's wiring` }, { first: true });
   }
   else if (ev.type === 'wp-bad') say(`The box refused a point (${ev.text}).`, true);
+  else if (ev.type === 'cruise-on') say(`Holding ${S.status.speed && S.status.speed.setMph != null ? S.status.speed.setMph.toFixed(1) : '--'} mph. The box has the throttle while your lever is a little forward.`);
+  else if (ev.type === 'cruise-off') { say(ev.text.replace(/^CRUISE off: /, 'Speed off: ')); buzz(); }
+  else if (ev.type === 'cruise') say(ev.text.replace(/^CRUISE /, 'Speed: '), /^CRUISE (waiting|no GPS)/.test(ev.text));
+  else if (ev.type === 'limit') say(ev.text.replace(/^LIMIT /, 'Steering limit: '));
   else if (ev.type === 'compass') say(ev.text, /^(not a full|fit |BOW bad|[KL] is learning)/.test(ev.text));
 }
 
@@ -1031,6 +1046,12 @@ async function onPanelClick(e) {
   else if (what === 'yes') { const f = S.ask && S.ask.yes; S.ask = null; render(); if (f) f(); }
   else if (what === 'no') { S.ask = null; render(); }
   else if (what === 'log') { const n = await saveLogFile(); say(n ? `Saved ${n} lines from the day.` : 'Nothing kept yet.'); }
+  else if (what === 'speed-set') {
+    const v = Number((S.el.querySelector('[data-ap="mph"]') || {}).value);
+    if (S.linkState !== 'on') say('Not connected.', true);
+    else if (!Number.isFinite(v) || v < 0.5 || v > 6) say('Type a speed, 0.5 to 6 mph.', true);
+    else send(`Us${v.toFixed(1)};`).catch((er) => say(er.message, true));
+  }
   else if (what === 'set-bow') {
     const v = Number((S.el.querySelector('[data-ap="bow"]') || {}).value);
     if (S.linkState !== 'on') say('Not connected.', true);
@@ -1047,6 +1068,9 @@ function setOnBox(what) {
   if (S.linkState !== 'on') { say('Not connected.', true); return; }
   if (what === '[' || what === ']') { send(what).catch((er) => say(er.message, true)); return; }
   const [k, v] = what.split(':');
+  // The speed's settings (12/13) go as one command with the number in it.
+  const u = { tmax: 'm', ilk: 'i', ilkf: 'f' }[k];
+  if (u) { send(`U${u}${Number(v)};`).catch((er) => say(er.message, true)); return; }
   const set = S.status.set || {};
   const keys = k === 'p' ? pressesTo('P', nextP, set.p, Number(v))
     : k === 'd' ? pressesTo('D', nextD, set.d, Number(v))
@@ -1072,7 +1096,12 @@ function render() {
   requestAnimationFrame(() => { S.renderQueued = false; draw(); });
 }
 
-const PARTS = ['ask', 'conn', 'nums', 'batt', 'btns', 'adjust', 'route', 'compass', 'bow', 'log', 'msg'];
+const PARTS = ['ask', 'conn', 'nums', 'batt', 'speed', 'mph', 'btns', 'adjust', 'route', 'compass', 'bow', 'log', 'msg'];
+// The speed's settings under Adjust (12/13): the most throttle the box uses; and his rule against full steering with full
+// throttle, the throttle above which the steering is held in, and to how much of its travel.
+const MAXES = [30, 40, 50, 60, 80, 100];
+const LIMITS = [30, 40, 50, 60, 75];
+const HALVES = [33, 50, 67];
 
 function put(name, html) {
   const el = S.parts && S.parts[name];
@@ -1150,6 +1179,29 @@ function draw() {
       : `<button class="ap-small" data-ap="batt-pair" ${b.here ? '' : 'disabled'}>Pair</button>`) + '</div>');
   const bt = S.parts.batt && S.parts.batt.querySelector('.ap-batt-t');
   if (bt) { bt.textContent = `🔋 ${batteryLine(b)}`; bt.className = `ap-batt-t ${bWarn ? 'ap-warn' : ''}`; }
+  // THE SPEED (12/13): the box holding a GPS speed through his throttle (see the top).
+  const sp = s.speed || {};
+  const cruise = !!sp.cruise;
+  const n1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : '--');
+  const speedSub = cruise
+    ? `holding ${n1(sp.setMph)} mph · GPS ${n1(sp.gpsMph)} · throttle ${Number.isFinite(sp.thrPct) ? sp.thrPct : '--'}%`
+      + (sp.go ? '' : ' · waiting: your lever a little forward, power on')
+    : (Number.isFinite(sp.leverPct) ? `off · your lever ${sp.leverPct > 0 ? '+' : ''}${sp.leverPct}% · motor ${sp.motor || '--'}`
+      : (on ? "the box hasn't heard your throttle" : '--'));
+  put('speed', `<div class="ap-sec"><b>Speed</b> <span class="ap-muted ${cruise && !sp.go ? 'ap-warn' : ''}">${esc(speedSub)}`
+    + `${sp.limitOn ? ' · steering held in' : ''}</span>`
+    + (cruise
+      ? `<div class="ap-row"><button data-ap-cmd="U-;" ${on ? '' : 'disabled'}>− 0.1</button>`
+        + `<button class="ap-on" disabled>${n1(sp.setMph)} mph</button>`
+        + `<button data-ap-cmd="U+;" ${on ? '' : 'disabled'}>+ 0.1</button></div>`
+        + `<div class="ap-row"><button class="ap-stop" data-ap-cmd="Uo;" ${on ? '' : 'disabled'}>Speed off (your lever drives)</button></div>`
+      : `<div class="ap-row"><button class="ap-go" data-ap-cmd="Uh;" ${on ? '' : 'disabled'}>Hold this speed</button></div>`)
+    + `</div>`);
+  // The typed speed is drawn once, so a number being typed is never redrawn away (as the bow's).
+  put('mph', '<div class="ap-row"><input data-ap="mph" type="number" inputmode="decimal" step="0.1" min="0.5" max="6" placeholder="mph" '
+    + 'style="width:84px;min-height:40px;border-radius:7px;border:1px solid rgba(232,239,244,.28);background:#0b1623;'
+    + 'color:#e8eff4;font:600 15px system-ui,sans-serif;padding:0 8px">'
+    + '<button data-ap="speed-set">Hold this mph</button></div>');
   put('btns', `<div class="ap-btns">`
     + `<button data-ap-cmd="H" class="${steering ? 'ap-on' : ''}" ${on && !steering ? '' : 'disabled'}>Hold</button>`
     + `<button data-ap-cmd="G" class="${following ? 'ap-on' : ''}" ${on && s.route.n > 1 && !following && !S.sending ? '' : 'disabled'}>Follow</button>`
@@ -1172,13 +1224,17 @@ function draw() {
     + `${on && Number.isFinite(cur) ? '' : 'disabled'}>${fmt(v)}</button>`).join('');
   const num = (v, f) => (Number.isFinite(v) ? f(v) : '--');
   put('adjust', `<div class="ap-sec"><button class="ap-wide" data-ap="adjust">${S.adjustOpen ? '▾' : '▸'} Adjust`
-    + `<span class="ap-muted"> · gain ${num(set.p, (v) => v.toFixed(1))} · damping ${num(set.d, (v) => v.toFixed(1))} · limit ${num(set.cap, (v) => `${v}°`)}</span></button>`
+    + `<span class="ap-muted"> · gain ${num(set.p, (v) => v.toFixed(1))} · damping ${num(set.d, (v) => v.toFixed(1))} · limit ${num(set.cap, (v) => `${v}°`)}`
+    + ` · throttle max ${num(sp.maxPct, (v) => `${v}%`)}</span></button>`
     + (S.adjustOpen
       ? `<div class="ap-muted" style="margin-top:6px">Gain: how hard it steers back for each degree off</div><div class="ap-row">${seg('p', GAINS, set.p, (v) => v.toFixed(1))}</div>`
         + `<div class="ap-muted" style="margin-top:6px">Damping: how much it eases off while the bow is already swinging back</div><div class="ap-row">${seg('d', DAMPINGS, set.d, (v) => v.toFixed(1))}</div>`
         + `<div class="ap-muted" style="margin-top:6px">Turn limit: the most motor it uses</div><div class="ap-row">${seg('cap', CAPS, set.cap, (v) => `${v}°`)}</div>`
         + `<div class="ap-muted" style="margin-top:6px">Center: ${set.nudge != null ? esc(nudgeText(set.nudge)) : '--'}</div>`
         + `<div class="ap-row"><button data-ap-set="[" ${on ? '' : 'disabled'}>◀ ½° left</button><button data-ap-set="]" ${on ? '' : 'disabled'}>½° right ▶</button></div>`
+        + `<div class="ap-muted" style="margin-top:6px">Speed: the most throttle the box uses</div><div class="ap-row">${seg('tmax', MAXES, sp.maxPct, (v) => `${v}%`)}</div>`
+        + `<div class="ap-muted" style="margin-top:6px">Steering held in above this much throttle (your lever or the box)</div><div class="ap-row">${seg('ilk', LIMITS, sp.limitPct, (v) => `${v}%`)}</div>`
+        + `<div class="ap-muted" style="margin-top:6px">... to this much of its travel each way</div><div class="ap-row">${seg('ilkf', HALVES, sp.half, (v) => `${v}%`)}</div>`
         + `<div class="ap-row"><button data-ap="save-center" ${on && !steering ? '' : 'disabled'}>Save the rod's spot as center</button></div>`
         + `<div class="ap-row"><button data-ap="clear-route" ${on && s.route.n && !S.sending ? '' : 'disabled'}>Clear the route in the box</button></div>`
         + (on && !s.set ? '<div class="ap-muted" style="margin-top:4px">Waiting for the box to say its settings (it does when it connects, from the 11/30 upload on).</div>' : '')
