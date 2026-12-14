@@ -26,6 +26,15 @@
  *   and events: CRUISE on / CRUISE off: why / CRUISE go / CRUISE waiting / CRUISE no GPS / CRUISE GPS back /
  *   CRUISE set / LIMIT steering held / LIMIT off
  *
+ * BACKING STRAIGHT (firmware 12/13q): with Hold or Follow on and his lever pulled into reverse, the box backs the boat
+ * at its own speed and keeps the bow where it pointed when he pulled back:
+ *   HOLD 214 h213 e+1 r+0 m+2 g1.0 REV 1.0 gps 0.8 thr 12% i+5 rod 1890    the HOLD line, and: the speed it backs at,
+ *                                       the GPS speed with the stern leading, the reverse throttle, the steering's slow
+ *                                       part (degrees of motor), the rod's pot
+ *   TSET ... k 12.0 rev 1.0             the speed it backs at
+ *   and events: REV on / REV off: why / REV stopped: (the hold ended with his lever still in reverse: the motor stays
+ *   stopped until it leaves reverse) / REV your lever drives again / REV no GPS / REV GPS back
+ *
  * From the 11/30 firmware every line comes with the box's clock in front ("@1234 "); the panel takes it off
  * (box-clock.js) before a line reaches here.
  *
@@ -61,12 +70,15 @@ export function newStatus() {
     set: null,              // the hold's settings and the center: {p, d, cap, centerMv, zMv, nudge} as far as known
     // THE SPEED (12/13): {cruise, setMph, gpsMph, thrPct, go, motor, leverPct, maxPct, limitPct, half, k, limitOn}
     speed: null,
+    // BACKING STRAIGHT (12/13q): {on, setMph, gpsMph, thrPct, slowDeg, zero}
+    reverse: null,
   };
 }
 
 /**
  * Read one line into `s` (changed in place). Returns an event for the lines that are news, else null:
- * {type: 'lap'|'end'|'no'|'hold-on'|'hold-off'|'paused'|'follow-on'|'follow-off'|'route'|'cleared'|'wp'|'wp-bad'|'fault', text}
+ * {type: 'lap'|'end'|'no'|'hold-on'|'hold-off'|'paused'|'follow-on'|'follow-off'|'route'|'cleared'|'wp'|'wp-bad'|'fault'
+ *  |'cruise-on'|'cruise-off'|'cruise'|'limit'|'rev-on'|'rev-off'|'rev-stopped'|'rev', text}
  */
 export function applyLine(s, line, now = Date.now()) {
   const t = String(line || '').trim();
@@ -85,6 +97,11 @@ export function applyLine(s, line, now = Date.now()) {
   if ((m = /^HOLD (\d+) h(\d+) e([+-]?\d+) r([+-]?\d+) m([+-]?\d+)/.exec(t))) {
     s.targetBox = Number(m[1]); s.headingBox = Number(m[2]); s.motorDeg = Number(m[5]);
     if (s.mode !== 'following' || now - s.lastFollowAt > 3000) s.mode = 'holding';
+    const r = / REV ([\d.]+) gps (--|-?[\d.]+) thr (\d+)% i([+-]?\d+)/.exec(t);
+    if (r) {
+      s.reverse = { ...(s.reverse || {}), on: true, setMph: Number(r[1]), gpsMph: r[2] === '--' ? null : Number(r[2]),
+                    thrPct: Number(r[3]), slowDeg: Number(r[4]) };
+    }
     return null;
   }
   if ((m = /^FOLLOW wp (\d+)\/(\d+) d(\d+) x([+-]?\d+) aim (\d+)/.exec(t))) {
@@ -104,8 +121,9 @@ export function applyLine(s, line, now = Date.now()) {
     s.speed = { ...(s.speed || {}), cruise: false, go: false, leverPct: Number(m[1]), motor: m[2] };
     return null;
   }
-  if ((m = /^TSET max (\d+) limit (\d+) half (\d+) k ([\d.]+)/.exec(t))) {
+  if ((m = /^TSET max (\d+) limit (\d+) half (\d+) k ([\d.]+)(?: rev ([\d.]+))?/.exec(t))) {
     s.speed = { ...(s.speed || {}), maxPct: Number(m[1]), limitPct: Number(m[2]), half: Number(m[3]), k: Number(m[4]) };
+    if (m[5] != null) s.speed.revMph = Number(m[5]);
     return null;
   }
   if ((m = /^CRUISE on ([\d.]+) mph, max (\d+)%/.exec(t))) {
@@ -122,6 +140,16 @@ export function applyLine(s, line, now = Date.now()) {
   if (/^CRUISE (no GPS|GPS back)/.test(t)) return { type: 'cruise', text: t };
   if (/^LIMIT steering held/.test(t)) { s.speed = { ...(s.speed || {}), limitOn: true }; return { type: 'limit', text: t }; }
   if (/^LIMIT off/.test(t)) { s.speed = { ...(s.speed || {}), limitOn: false }; return { type: 'limit', text: t }; }
+  // BACKING STRAIGHT (12/13q).
+  if ((m = /^REV on: backing straight on (\d+), ([\d.]+) mph/.exec(t))) {
+    s.reverse = { ...(s.reverse || {}), on: true, zero: false, setMph: Number(m[2]), gpsMph: null, thrPct: null, slowDeg: 0 };
+    s.targetBox = Number(m[1]);
+    return { type: 'rev-on', text: t };
+  }
+  if (/^REV off:/.test(t)) { s.reverse = { ...(s.reverse || {}), on: false }; return { type: 'rev-off', text: t }; }
+  if (/^REV stopped:/.test(t)) { s.reverse = { ...(s.reverse || {}), on: false, zero: true }; return { type: 'rev-stopped', text: t }; }
+  if (/^REV your lever drives again/.test(t)) { s.reverse = { ...(s.reverse || {}), zero: false }; return { type: 'rev', text: t }; }
+  if (/^REV (no GPS|GPS back)/.test(t)) return { type: 'rev', text: t };
   if ((m = /^HOLD on (\d+)/.exec(t))) {
     s.mode = 'holding'; s.targetBox = Number(m[1]);
     const k = /\(P([\d.]+) D([\d.]+) cap (\d+)\)/.exec(t);
