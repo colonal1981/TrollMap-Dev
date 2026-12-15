@@ -42,7 +42,7 @@ test('no two lures share a name, and the names a plan resolves are his', () => {
   const names = TACKLE_INVENTORY.map((l) => l.name);
   assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), []);
   for (const n of ['Berkley Flicker Minnow 9D', 'Bandit Walleye Deep', 'Reef Runner Deep Diver 800',
-                   'Yo-Zuri Crystal Minnow Deep Diver 130mm', 'Tail Spinner 1/2oz', 'Jitterbug']) {
+                   'Yo-Zuri Crystal 3D Minnow Deep Diver 150mm', 'Tail Spinner 1/2oz', 'Jitterbug']) {
     assert.ok(lureByName(n), n);
   }
 });

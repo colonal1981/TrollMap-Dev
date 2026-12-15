@@ -71,7 +71,7 @@ export const COLORS_BY_ID = {
   cb_rapala_dhj12: [['Gold', 1], ['Pure Chrome', 1]],
   cb_bandit_ws4: [['Sick Monkey', 1]],
   cb_scuttle_shad_25: [['Purplez Glow', 1]],
-  cb_yozuri_cmdd130: [['black back, clear crystal sides', 1]],
+  cb_yozuri_cmdd130: [['Silver Black', 1]],
   cb_deep_minnow: [['chartreuse/blue tiger', 1], ['clear ghost', 1]],
   cb_jointed_minnow: [['gold/bone', 1]],
   cb_jerkbait: [['firetiger', 1]],

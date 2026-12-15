@@ -438,8 +438,13 @@ const AS_BOUGHT = [
   // Bass Pro DSS-25, the 2.5" (63.5 mm, 16 g = 9/16 oz), "Dive Depth: 12-16'" on the card.
   { id:'cb_scuttle_shad_25', name:'Bass Pro Walleye Angler Scuttle Shad 2.5"',
     type:'crankbait_dd1', trollable:true, castable:true, weightOz:0.5625, ratedDepthFt:{ min:12, max:16 } },
-  { id:'cb_yozuri_cmdd130', name:'Yo-Zuri Crystal Minnow Deep Diver 130mm',
-    type:'crankbait_dd2', trollable:true, castable:true, weightOz:0.875, ratedDepthFt:{ min:18, max:20 } },
+  // Yo-Zuri F1154-C4, Crystal 3D Minnow Deep Diver (F), Silver Black: "150mm 6\" 40g 1-3/8oz" and "Range 6m / 20ft" on
+  // his own package (his photos, 2026-12-15: "It's that exact color and size"). Yo-Zuri's page gives no depth, only a
+  // trolling speed of 3-6 knots, so at his ~2 mph it runs shallower than 20. It was listed as the 130 mm (5-1/4", 7/8 oz)
+  // at 18-20 ft, my misread of board 13. The top of 16 is the 4 ft above a maker's bottom depth, as for the others (mine).
+  // The id stays, so a box saved on a device keeps it; the old name is an alias (LURE_ALIASES) and SHIPPED_BEFORE.
+  { id:'cb_yozuri_cmdd130', name:'Yo-Zuri Crystal 3D Minnow Deep Diver 150mm',
+    type:'crankbait_dd2', trollable:true, castable:true, weightOz:1.375, ratedDepthFt:{ min:16, max:20 } },
   // No label showing; filed by the lip.
   { id:'cb_deep_minnow', name:'Deep Minnow Crankbait ~4.5" (no label)',
     type:'crankbait_dd1', trollable:true, castable:true, weightOz:0.5 },
@@ -534,6 +539,7 @@ const AS_BOUGHT = [
 export const LURE_ALIASES = Object.freeze({
   'dd1 crankbait (14-18ft)': 'cb_dd1',
   'dd1 crankbait': 'cb_dd1',
+  'yo-zuri crystal minnow deep diver 130mm': 'cb_yozuri_cmdd130',
 });
 
 export function lureByName(name) {
@@ -653,7 +659,7 @@ async function mergeNewBuiltins(saved) {
  *
  * mergeNewBuiltins() adds ids the box has never had and never touches one it has, so on
  * 2026-11-04 his saved box would have kept the three A-rigs he does not run. An entry whose name
- * and weight are still exactly what shipped takes the new name and weight (and loses the old
+ * and weight are still exactly what shipped takes the new name, weight and box depth (and loses the old
  * swimbait size); anything else on it is kept. An entry he edited is left as he left it.
  */
 const SHIPPED_BEFORE = {
@@ -662,6 +668,8 @@ const SHIPPED_BEFORE = {
   arig_heavy:  { name: 'A-Rig Heavy (~3.5oz) – 5" Swimbait', weightOz: 3.5 },
   // the placeholder name, 2026-11-22 (see the entry)
   cb_dd1:      { name: 'DD1 Crankbait (14-18ft)', weightOz: 0.75 },
+  // the 130 mm it was listed as until 2026-12-15 (see the entry)
+  cb_yozuri_cmdd130: { name: 'Yo-Zuri Crystal Minnow Deep Diver 130mm', weightOz: 0.875 },
 };
 
 export function replaceShippedBuiltins(saved) {
@@ -672,7 +680,9 @@ export function replaceShippedBuiltins(saved) {
     if (!now || l.name !== was.name || l.weightOz !== was.weightOz) return l;
     changed++;
     const { sizes, ...kept } = l;
-    return { ...kept, name: now.name, weightOz: now.weightOz };
+    // and the depth on its box, where the shipped entry has one (the Yo-Zuri, 2026-12-15)
+    return { ...kept, name: now.name, weightOz: now.weightOz,
+             ...(now.ratedDepthFt ? { ratedDepthFt: { ...now.ratedDepthFt } } : {}) };
   });
   return { inventory, changed };
 }
