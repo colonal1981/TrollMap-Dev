@@ -59,6 +59,9 @@
       } else if (ev.type === 'note-action') {
         // A button on a boat notification (NoteAction.java): the card it belongs to is answered (autopilot-panel.js).
         try { document.dispatchEvent(new CustomEvent('trollmap-note-action', { detail: { action: String(ev.action || '') } })); } catch (e) { /* none */ }
+      } else if (ev.type === 'echomap') {
+        // The ECHOMAP's depth and water temperature over its Wi-Fi (app 1.4, EchomapLink.java): echomap-depth.js.
+        try { document.dispatchEvent(new CustomEvent('trollmap-echomap', { detail: ev })); } catch (e) { /* none */ }
       } else if (ev.type === 'foreground') {
         hub.foreground = !!ev.on;
         try { document.dispatchEvent(new Event('trollmap-foreground')); } catch (e) { /* none */ }

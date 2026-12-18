@@ -106,7 +106,10 @@ import { initTackleInventoryPanel } from './modules/tackle-inventory-ui.js'
 import { initOnTheBoat } from './modules/on-the-boat-ui.js';
 // The Android app (11/30): the Worker's address and token for its background weather watch. Nothing in Chrome.
 import { tellNativeApp } from './utils/native-app.js';
+import { startEchomapDepth } from './modules/echomap-depth.js';
 tellNativeApp();
+// The ECHOMAP's depth in the Android app (12/18): logged with the box's lines whether or not the panel is open.
+startEchomapDepth();
 
 // ── Plan-tab dropdown helpers are exposed on `window` so the ──
 //    tab switcher in core/tabs.js can invoke them by name.        ──

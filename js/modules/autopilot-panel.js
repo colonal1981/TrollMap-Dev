@@ -79,6 +79,7 @@ import { planPopups, popupsDue, nextAfter, setPopupsLive } from './plan-popups.j
 import { keepDay, keptDay } from '../utils/kept-day.js';
 import { downloadGpx, gpxFileName } from '../utils/gpx-download.js';
 import { pairBattery, disconnectBattery, batteryState, batteryLine, BATTERY_STALE_MS } from './ble-motor.js';
+import { echomapState, echomapLine, echomapWarn, setEchomapEnabled } from './echomap-depth.js';
 import { legSpeedNear } from '../utils/plan-speed.js';
 import { startGPS } from './gps.js';
 
@@ -1030,6 +1031,8 @@ function build() {
   setInterval(() => { if (S.open) render(); }, 2000);
   // The battery line (12/5): redrawn on each reading, and by the 2 s tick above when readings stop.
   document.addEventListener('trollmap-battery', render);
+  // The ECHOMAP's depth line (12/18, app 1.4): redrawn on each reading and change, and by the 2 s tick when they stop.
+  document.addEventListener('trollmap-echomap-state', render);
 }
 
 function toggle() {
@@ -1074,6 +1077,8 @@ async function onPanelClick(e) {
   } else if (what === 'disconnect') link().disconnect();
   else if (what === 'batt-pair') pairBattery();
   else if (what === 'batt-off') disconnectBattery();
+  else if (what === 'echo-on') setEchomapEnabled(true);
+  else if (what === 'echo-off') setEchomapEnabled(false);
   else if (what === 'tap') setTapping(!S.tapping);
   else if (what === 'undo') { S.tapPts.pop(); drawTap(); render(); }
   else if (what === 'clear') { S.tapPts = []; drawTap(); render(); }
@@ -1135,7 +1140,7 @@ function render() {
   requestAnimationFrame(() => { S.renderQueued = false; draw(); });
 }
 
-const PARTS = ['ask', 'conn', 'nums', 'batt', 'speed', 'mph', 'btns', 'adjust', 'route', 'compass', 'bow', 'log', 'msg'];
+const PARTS = ['ask', 'conn', 'nums', 'batt', 'echo', 'speed', 'mph', 'btns', 'adjust', 'route', 'compass', 'bow', 'log', 'msg'];
 // The speed's settings under Adjust (12/13): the most throttle the box uses; and his rule against full steering with full
 // throttle, the throttle above which the steering is held in, and to how much of its travel.
 const MAXES = [30, 40, 50, 60, 80, 100];
@@ -1220,6 +1225,16 @@ function draw() {
       : `<button class="ap-small" data-ap="batt-pair" ${b.here ? '' : 'disabled'}>Pair</button>`) + '</div>');
   const bt = S.parts.batt && S.parts.batt.querySelector('.ap-batt-t');
   if (bt) { bt.textContent = `🔋 ${batteryLine(b)}`; bt.className = `ap-batt-t ${bWarn ? 'ap-warn' : ''}`; }
+  // THE ECHOMAP'S DEPTH (12/18), one line under the battery, only in the Android app (1.4): the app takes it over the
+  // ECHOMAP's own Wi-Fi whenever the phone is on it (echomap-depth.js). "Off" stops it; it stays off until "On".
+  const ec = echomapState();
+  if (ec.here) {
+    put('echo', '<div class="ap-batt"><span class="ap-batt-t ap-echo-t"></span>'
+      + (ec.enabled ? '<button class="ap-small" data-ap="echo-off">Off</button>' : '<button class="ap-small" data-ap="echo-on">On</button>')
+      + '</div>');
+    const et = S.parts.echo && S.parts.echo.querySelector('.ap-echo-t');
+    if (et) { et.textContent = `🌊 ECHOMAP ${echomapLine(ec)}`; et.className = `ap-batt-t ap-echo-t ${echomapWarn(ec) ? 'ap-warn' : ''}`; }
+  } else put('echo', '');
   // THE SPEED (12/13): the box holding a GPS speed through his throttle (see the top).
   const sp = s.speed || {};
   const cruise = !!sp.cruise;
