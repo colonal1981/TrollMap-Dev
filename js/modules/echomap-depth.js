@@ -14,11 +14,18 @@
  * the day's log (autopilot-log.js) beside the box's lines, as
  *     ECHO depth 12.4 ft temp 64.5 F at 33.919495,-80.423531
  * so a saved log carries depth and position together. In Chrome there is no app and this does nothing.
+ *
+ * THE PICTURE (app 1.5, 12/18). Ryan: "lets test as much as we can of the sonar data along side the throttle and
+ * steering tests". The app also records the sonar picture of the channels the ECHOMAP's screen shows, to
+ * Downloads/TrollMap on the phone, and once a minute sends what came in. That goes into the day's log as
+ *     ECHO picture 4 channels 8.4/s each, 0 missed, 12.3 MB in echomap_cols_20261219_160512.bin
+ * and onto the panel's line as " · picture 8.4/s", so the water test shows whether the phone keeps up.
  */
 import { keepLine } from '../utils/autopilot-log.js';
 
 export const ECHO_STALE_MS = 10000;
-const E = { here: false, enabled: false, state: 'off', why: '', depthM: NaN, tempC: NaN, lat: NaN, lon: NaN, t: 0, depthT: 0 };
+const E = { here: false, enabled: false, state: 'off', why: '', depthM: NaN, tempC: NaN, lat: NaN, lon: NaN, t: 0, depthT: 0, pic: null };
+export const PICTURE_STALE_MS = 150000;
 let started = false;
 
 const native = (w) => (w && w.TrollMapNative && typeof w.TrollMapNative.echomapStatus === 'function' ? w.TrollMapNative : null);
@@ -36,7 +43,18 @@ export function echoLogLine(r) {
   return `ECHO ${parts.join(' ')}`;
 }
 
-/** One event from the app ({type: 'echomap', kind: 'state' | 'reading', ...}, native-shim.js). */
+/** The day's log line for the picture's minute summary. */
+export function echoPictureLine(p) {
+  if (!p) return null;
+  const n = Number(p.channels) || 0;
+  if (!n) return `ECHO picture: ${p.note || 'nothing yet'}`;
+  const mb = Number.isFinite(p.mb) ? `, ${p.mb} MB` : '';
+  const file = p.file ? ` in ${p.file}` : '';
+  const note = p.note ? `; ${p.note}` : '';
+  return `ECHO picture ${n} channel${n === 1 ? '' : 's'} ${Number(p.perSecond || 0).toFixed(1)}/s each, ${Number(p.missed) || 0} missed${mb}${file}${note}`;
+}
+
+/** One event from the app ({type: 'echomap', kind: 'state' | 'reading' | 'picture', ...}, native-shim.js). */
 export function onEchomapEvent(ev, keep = keepLine) {
   if (!ev || ev.type !== 'echomap') return;
   if (ev.kind === 'state') {
@@ -51,11 +69,17 @@ export function onEchomapEvent(ev, keep = keepLine) {
     if (E.state !== 'on') E.state = 'on';
     const line = echoLogLine(ev);
     if (line) keep(line, 'in', t);
+  } else if (ev.kind === 'picture') {
+    const t = Number.isFinite(ev.t) ? ev.t : Date.now();
+    E.pic = { channels: Number(ev.channels) || 0, perSecond: Number(ev.perSecond) || 0, missed: Number(ev.missed) || 0,
+      mb: Number(ev.mb), file: String(ev.file || ''), note: String(ev.note || ''), t };
+    const line = echoPictureLine(E.pic);
+    if (line) keep(line, 'in', t);
   }
   try { document.dispatchEvent(new CustomEvent('trollmap-echomap-state')); } catch (e) { /* no DOM */ }
 }
 
-export function echomapState() { return { ...E }; }
+export function echomapState() { return { ...E, pic: E.pic ? { ...E.pic } : null }; }
 
 /** The panel's words after "ECHOMAP": "depth 12.4 ft · water 64.5°F", or what it is doing. */
 export function echomapLine(s = echomapState(), now = Date.now()) {
@@ -65,7 +89,8 @@ export function echomapLine(s = echomapState(), now = Date.now()) {
   if (s.t && age < ECHO_STALE_MS) {
     const d = Number.isFinite(s.depthM) && now - s.depthT < ECHO_STALE_MS ? `depth ${feet(s.depthM).toFixed(1)} ft` : 'no depth (lost the bottom, or out of the water)';
     const t = Number.isFinite(s.tempC) ? ` · water ${fahrenheit(s.tempC).toFixed(1)}°F` : '';
-    return d + t;
+    const p = s.pic && s.pic.channels > 0 && now - s.pic.t < PICTURE_STALE_MS ? ` · picture ${s.pic.perSecond.toFixed(1)}/s` : '';
+    return d + t + p;
   }
   if (s.state === 'looking' || s.state === 'off') return 'waiting: the phone on its Wi-Fi (Garmin-…)';
   if (s.state === 'connecting') return s.t ? 'reconnecting…' : 'connecting…';
@@ -113,6 +138,6 @@ export function startEchomapDepth(w = typeof window !== 'undefined' ? window : n
 
 /** For tests: back to the start. */
 export function _resetEchomapForTest() {
-  Object.assign(E, { here: false, enabled: false, state: 'off', why: '', depthM: NaN, tempC: NaN, lat: NaN, lon: NaN, t: 0, depthT: 0 });
+  Object.assign(E, { here: false, enabled: false, state: 'off', why: '', depthM: NaN, tempC: NaN, lat: NaN, lon: NaN, t: 0, depthT: 0, pic: null });
   started = false;
 }

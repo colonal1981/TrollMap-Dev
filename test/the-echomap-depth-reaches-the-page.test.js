@@ -12,7 +12,8 @@
 //      reading's own time; a reading with nothing in it writes nothing;
 //   2. the panel's words for each state, and for a reading gone stale;
 //   3. in Chrome nothing starts; in the app the page reads where the link is, listens, and the switch reaches the app;
-//   4. the shim hands the app's 'echomap' events to the page, the panel has its line and buttons, and main.js starts it.
+//   4. the shim hands the app's 'echomap' events to the page, the panel has its line and buttons, and main.js starts it;
+//   5. (app 1.5) the picture's minute summary is one ECHO picture line in the log and " · picture 8.4/s" on the panel.
 
 import { describe, it } from './expect-shim.mjs';
 import assert from 'node:assert/strict';
@@ -20,7 +21,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import {
   echoLogLine, onEchomapEvent, echomapState, echomapLine, echomapWarn, startEchomapDepth, setEchomapEnabled,
-  _resetEchomapForTest, ECHO_STALE_MS,
+  _resetEchomapForTest, ECHO_STALE_MS, echoPictureLine, PICTURE_STALE_MS,
 } from '../js/modules/echomap-depth.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -39,6 +40,30 @@ function fakeDoc() {
 }
 
 describe('the ECHOMAP depth in the page (app 1.4)', () => {
+  it('the picture (1.5): its minute summary is one log line, and the panel says it is coming in', () => {
+    _resetEchomapForTest();
+    const { w } = appWindow({ enabled: true, state: 'on', why: '' });
+    startEchomapDepth(w, null);
+    const kept = [];
+    const keep = (line, dir, t) => kept.push({ line, dir, t });
+    const now = 1797000000000;
+    onEchomapEvent({ type: 'echomap', kind: 'reading', t: now, depthM: 3.78, tempC: 15.5 }, keep);
+    assert.equal(echomapLine(echomapState(), now + 500), 'depth 12.4 ft · water 59.9°F', 'no picture yet: as before');
+    onEchomapEvent({ type: 'echomap', kind: 'picture', t: now + 600, channels: 4, perSecond: 8.44, missed: 0, mb: 12.3, file: 'echomap_cols_20261219_160512.bin', note: '' }, keep);
+    assert.equal(kept[1].line, 'ECHO picture 4 channels 8.4/s each, 0 missed, 12.3 MB in echomap_cols_20261219_160512.bin');
+    assert.equal(kept[1].dir, 'in');
+    assert.equal(echomapLine(echomapState(), now + 700), 'depth 12.4 ft · water 59.9°F · picture 8.4/s');
+    // the summary stops coming: the panel stops claiming it
+    onEchomapEvent({ type: 'echomap', kind: 'reading', t: now + PICTURE_STALE_MS + 1000, depthM: 3.78, tempC: 15.5 }, keep);
+    assert.equal(echomapLine(echomapState(), now + PICTURE_STALE_MS + 1500), 'depth 12.4 ft · water 59.9°F');
+    // nothing on its screen yet, or the phone filling up: said as it is
+    assert.equal(echoPictureLine({ channels: 0, note: 'no sonar channel shown on its screen yet' }), 'ECHO picture: no sonar channel shown on its screen yet');
+    assert.equal(echoPictureLine({ channels: 4, perSecond: 8, missed: 3, mb: 900.5, file: 'x.bin', note: 'phone storage under 1.5 GB: recording stopped' }),
+      'ECHO picture 4 channels 8.0/s each, 3 missed, 900.5 MB in x.bin; phone storage under 1.5 GB: recording stopped');
+    assert.equal(echoPictureLine(null), null);
+  });
+
+
   it('a reading is one ECHO line in the log: feet, Fahrenheit, the ECHOMAP position, at its own time', () => {
     _resetEchomapForTest();
     const kept = [];
