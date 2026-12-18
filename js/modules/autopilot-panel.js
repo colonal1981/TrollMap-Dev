@@ -356,9 +356,24 @@ async function sendRoute(coords, { loop, label, follow = true, of = '' }) {
  * treats it as his download.
  */
 function saveGpxForUnit() {
-  if (!dayPieces(window._planV2).length) return;
+  if (!dayPieces(window._planV2).length) return null;
   const name = downloadGpx(state.DATA, gpxFileName(window._planV2));
   if (name) say(`${name} saved to the phone for ActiveCaptain.`);
+  return name;
+}
+
+/**
+ * SEND, ONE BUTTON (12/18). Ryan, of Send the plan beside Send N points: "that would make sense to combine them then you
+ * wouldn't need a save button either since the send button would also download it?" With points tapped on the map it
+ * sends those; with none, the plan. Either way the GPX is saved first, in the tap. With no box connected (a route laid
+ * at home on the PC) it is only saved, and the panel says so.
+ */
+function sendWhatIsOnTheMap() {
+  const tapped = S.tapping || S.tapPts.length > 0;
+  if (tapped && S.tapPts.length < 2) { say('Tap two points or more on the water first.', true); return; }
+  const saved = tapped ? saveTapped() : saveGpxForUnit();
+  if (S.linkState === 'on') { if (tapped) sendTapped(); else startDay(); return; }
+  say(`${saved ? `${saved} saved to Downloads. ` : ''}Not sent: not connected to the box.`, true);
 }
 
 function startDay() {
@@ -496,15 +511,12 @@ async function sendTapped() {
 }
 
 /**
- * SAVE THE TAPPED ROUTE (12/18): a GPX of the taps in the phone's Downloads, to send for a check or load on the ECHOMAP
- * through ActiveCaptain. Needs no box. Called in the tap itself, as Send the plan's GPX is, so the phone treats it as his.
+ * THE TAPPED ROUTE AS A GPX (12/18), in Downloads, to send for a check or load on the ECHOMAP through ActiveCaptain.
+ * Saved by Send (sendWhatIsOnTheMap), in the tap itself, so the phone treats it as his download. Returns the file's name.
  */
 function saveTapped() {
-  if (S.tapPts.length < 2) { say('Tap two points or more on the water first.', true); return; }
   const { data, name } = tappedRouteGpx(S.tapPts, { loop: S.tapLoop });
-  const saved = downloadGpx(data, name);
-  if (saved) say(`${saved} saved to the phone's Downloads.`);
-  else say('The route was not saved.', true);
+  return downloadGpx(data, name);
 }
 
 /** Option 2, 3... of an options day: each is laid from the ramp and back, so it goes in as a loop. */
@@ -1094,9 +1106,7 @@ async function onPanelClick(e) {
   else if (what === 'tap') setTapping(!S.tapping);
   else if (what === 'undo') { S.tapPts.pop(); drawTap(); render(); }
   else if (what === 'clear') { S.tapPts = []; drawTap(); render(); }
-  else if (what === 'send-tap') sendTapped();
-  else if (what === 'save-tap') saveTapped();
-  else if (what === 'plan') { saveGpxForUnit(); startDay(); }
+  else if (what === 'send') sendWhatIsOnTheMap();
   else if (what === 'stay') stayOnPiece();
   else if (what === 'turn-here') turnHere();
   else if (what === 'yes') { const f = S.ask && S.ask.yes; S.ask = null; render(); if (f) f(); }
@@ -1205,13 +1215,18 @@ function draw() {
         : '') : '';
   const opts = optionTracks();
   const optHtml = opts.length ? `<div class="ap-row">${opts.map((t) => `<button data-ap-option="${t.option}" ${on && !S.sending ? '' : 'disabled'}>Option ${t.option}</button>`).join('')}</div>` : '';
-  const tapHtml = S.tapping ? `<div class="ap-muted" style="margin-top:5px">Tap the water for each point: ${S.tapPts.length} so far.</div>`
+  // The tapped points stay on the map after Done tapping, and Send sends them, so their rows stay too: Clear is how
+  // Send goes back to the plan (12/18: he pressed Done and the rows went with it).
+  const tapMode = S.tapping || S.tapPts.length > 0;
+  const tapHtml = tapMode ? `<div class="ap-muted" style="margin-top:5px">${S.tapping
+      ? `Tap the water for each point: ${S.tapPts.length} so far.`
+      : `${S.tapPts.length} tapped point${S.tapPts.length === 1 ? '' : 's'} on the map.${plan.length ? ' Send sends these; Clear them to send the plan.' : ''}`}</div>`
     + `<label style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" data-ap="loop" ${S.tapLoop ? 'checked' : ''}> A loop (back to point 1 and round again)</label>`
-    + `<div class="ap-row"><button data-ap="undo" ${S.tapPts.length ? '' : 'disabled'}>Undo</button><button data-ap="clear" ${S.tapPts.length ? '' : 'disabled'}>Clear</button></div>`
-    + `<div class="ap-row"><button class="ap-go" data-ap="send-tap" ${on && !S.sending && S.tapPts.length > 1 ? '' : 'disabled'}>Send ${S.tapPts.length} points</button>`
-    + `<button data-ap="save-tap" ${S.tapPts.length > 1 ? '' : 'disabled'}>Save the route</button></div>`
-    // After Done tapping the points stay on the map, so Save stays too (12/18: he tapped, pressed Done, and it was gone).
-    : (S.tapPts.length > 1 ? `<div class="ap-row"><button data-ap="save-tap">Save the route (${S.tapPts.length} points)</button></div>` : '');
+    + `<div class="ap-row"><button data-ap="undo" ${S.tapPts.length ? '' : 'disabled'}>Undo</button><button data-ap="clear" ${S.tapPts.length ? '' : 'disabled'}>Clear</button></div>` : '';
+  // ONE SEND (12/18): the tapped points when there are any, else the plan. It saves the GPX too, so it works with no box.
+  const sendBtn = tapMode
+    ? `<button class="ap-go" data-ap="send" ${!S.sending && S.tapPts.length > 1 ? '' : 'disabled'}>Send ${S.tapPts.length} points</button>`
+    : `<button data-ap="send" ${!S.sending && plan.length ? '' : 'disabled'} title="${plan.length ? `${plan.length} pieces` : 'no plan on the map'}">Send the plan</button>`;
   const held = s.route.n ? `${s.route.n} points, ${s.route.loop ? 'loop' : 'one way'}${S.boxRoute ? ` (${esc(S.boxRoute.label)})` : ''}` : 'none';
 
   put('ask', askHtml);
@@ -1319,7 +1334,7 @@ function draw() {
     + `</div>`);
   put('route', `<div class="ap-sec"><b>Route</b> <span class="ap-muted">in the box: ${held}</span>`
     + `<div class="ap-row"><button data-ap="tap" class="${S.tapping ? 'ap-on' : ''}">${S.tapping ? 'Done tapping' : 'Tap a route'}</button>`
-    + `<button data-ap="plan" ${on && !S.sending && plan.length ? '' : 'disabled'} title="${plan.length ? `${plan.length} pieces` : 'no plan on the map'}">Send the plan</button></div>`
+    + `${sendBtn}</div>`
     + tapHtml + dayHtml + optHtml + `</div>`);
   // THE COMPASS ON THE BOAT (firmware 11/26). In the driveway the heading was 17 deg low one way and 7 high
   // the other: the boat pulls the compass, and K, done off the boat, can't know it. L learns it from one

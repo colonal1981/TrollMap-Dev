@@ -41,8 +41,10 @@ test('the file is named for the day, and saved off the map', () => {
 
 test('Send the plan saves it in the tap, before the day is sent; Save GPX uses the same writer', () => {
   const panel = read('../js/modules/autopilot-panel.js');
-  assert.match(panel, /else if \(what === 'plan'\) \{ saveGpxForUnit\(\); startDay\(\); \}/);
-  assert.match(panel, /function saveGpxForUnit\(\) \{\n  if \(!dayPieces\(window\._planV2\)\.length\) return;\n  const name = downloadGpx\(state\.DATA, gpxFileName\(window\._planV2\)\);/);
+  // 12/18: one Send for the plan and a tapped route; with no tapped points it is the plan's, saved before it is sent.
+  assert.match(panel, /else if \(what === 'send'\) sendWhatIsOnTheMap\(\);/);
+  assert.match(panel, /const saved = tapped \? saveTapped\(\) : saveGpxForUnit\(\);\n  if \(S\.linkState === 'on'\) \{ if \(tapped\) sendTapped\(\); else startDay\(\); return; \}/);
+  assert.match(panel, /function saveGpxForUnit\(\) \{\n  if \(!dayPieces\(window\._planV2\)\.length\) return null;\n  const name = downloadGpx\(state\.DATA, gpxFileName\(window\._planV2\)\);/);
   const io = read('../js/modules/file-io.js');
   assert.match(io, /downloadGpx\(state\.DATA, fname\);/);
   assert.doesNotMatch(io, /URL\.revokeObjectURL\(a\.href\);/, 'no second copy of the writer');

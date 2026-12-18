@@ -56,13 +56,32 @@ test('it is saved through the same writer as the plan', () => {
   assert.deepEqual(clicks, ['tapped_route_2026-12-18_1432_3pts.gpx']);
 });
 
-test('the panel has Save the route beside Send, and it needs no box', () => {
+// Ryan, 12/18, of Send the plan beside Send 11 points: "that would make sense to combine them then you wouldn't need a
+// save button either since the send button would also download it?"
+test('one Send: the tapped points when there are any, else the plan; it saves the GPX, and with no box only saves', () => {
   const panel = read('../js/modules/autopilot-panel.js');
-  assert.match(panel, /<button data-ap="save-tap" \$\{S\.tapPts\.length > 1 \? '' : 'disabled'\}>Save the route<\/button>/);
-  assert.match(panel, /else if \(what === 'save-tap'\) saveTapped\(\);/);
-  // 12/18: he tapped 11 points, pressed Done tapping, and the button went with the tapping rows. It stays.
-  assert.match(panel, /: \(S\.tapPts\.length > 1 \? `<div class="ap-row"><button data-ap="save-tap">Save the route \(\$\{S\.tapPts\.length\} points\)<\/button><\/div>` : ''\);/);
-  assert.match(panel, /const \{ data, name \} = tappedRouteGpx\(S\.tapPts, \{ loop: S\.tapLoop \}\);/);
-  const fn = panel.slice(panel.indexOf('function saveTapped()'), panel.indexOf('function optionTracks()'));
-  assert.doesNotMatch(fn, /linkState|S\.link\b|sendRoute/, 'saving does not touch the box');
+  assert.match(panel, /else if \(what === 'send'\) sendWhatIsOnTheMap\(\);/);
+  assert.doesNotMatch(panel, /data-ap="(plan|send-tap|save-tap)"/, 'no second Send, no Save button');
+  assert.equal((panel.match(/data-ap="send"/g) || []).length, 2, 'one button, its two labels');
+  assert.match(panel, />Send \$\{S\.tapPts\.length\} points<\/button>/);
+  assert.match(panel, />Send the plan<\/button>/);
+
+  const fn = panel.slice(panel.indexOf('function sendWhatIsOnTheMap()'), panel.indexOf('function startDay()'));
+  assert.match(fn, /const tapped = S\.tapping \|\| S\.tapPts\.length > 0;/);
+  const save = fn.indexOf('const saved = tapped ? saveTapped() : saveGpxForUnit();'), box = fn.indexOf("if (S.linkState === 'on')");
+  assert.ok(save > 0 && box > save, 'saved in the tap, before anything waits on the box');
+  assert.match(fn, /if \(S\.linkState === 'on'\) \{ if \(tapped\) sendTapped\(\); else startDay\(\); return; \}/);
+  assert.match(fn, /Not sent: not connected to the box\./);
+
+  // pressable with no box (a route laid at home on the PC)
+  const btn = panel.slice(panel.indexOf('const sendBtn'), panel.indexOf('const held'));
+  assert.doesNotMatch(btn, /\bon &&/);
+
+  // after Done tapping the points stay on the map, and so do their rows: Clear is how Send goes back to the plan
+  assert.match(panel, /const tapMode = S\.tapping \|\| S\.tapPts\.length > 0;/);
+  assert.match(panel, /Send sends these; Clear them to send the plan\./);
+
+  const st = panel.slice(panel.indexOf('function saveTapped()'), panel.indexOf('function optionTracks()'));
+  assert.match(st, /const \{ data, name \} = tappedRouteGpx\(S\.tapPts, \{ loop: S\.tapLoop \}\);\n  return downloadGpx\(data, name\);/);
+  assert.doesNotMatch(st, /linkState|S\.link\b|sendRoute/, 'saving does not touch the box');
 });
