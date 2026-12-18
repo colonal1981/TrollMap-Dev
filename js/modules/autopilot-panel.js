@@ -278,7 +278,7 @@ function onEvent(ev) {
   else if (ev.type === 'follow-on') planSpeedNow(true);
   else if (ev.type === 'cruise-on') say(`Holding ${S.status.speed && S.status.speed.setMph != null ? S.status.speed.setMph.toFixed(1) : '--'} mph. The box has the throttle while your lever is a little forward.`);
   else if (ev.type === 'cruise-off') { say(ev.text.replace(/^CRUISE off: /, 'Speed off: ')); buzz(); }
-  else if (ev.type === 'cruise') say(ev.text.replace(/^CRUISE /, 'Speed: '), /^CRUISE (waiting|no GPS)/.test(ev.text));
+  else if (ev.type === 'cruise') say(ev.text.replace(/^CRUISE /, 'Speed: '), /^CRUISE (waiting|no GPS|top)/.test(ev.text));
   else if (ev.type === 'limit') say(ev.text.replace(/^LIMIT /, 'Steering limit: '));
   else if (ev.type === 'rev-on') say(`Backing straight at ${S.status.reverse && S.status.reverse.setMph != null ? S.status.reverse.setMph.toFixed(1) : '--'} mph. The box has the reverse throttle; your lever out of reverse stops it.`);
   else if (ev.type === 'rev-off') say(ev.text.replace(/^REV off: /, 'Backing off: '));

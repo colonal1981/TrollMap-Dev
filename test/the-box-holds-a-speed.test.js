@@ -64,6 +64,19 @@ describe('the box holds a speed', () => {
     assert.equal(s.speed.cruise, false);
   });
 
+  // 12/18 at Second Mill: "hold this speed" at 2.6 mph on his 68% lever sat at 2.0, the box's top being 40%.
+  it("says when the box's top throttle is short of the speed (firmware 12s)", () => {
+    const s = newStatus();
+    const a = applyLine(s, 'CRUISE top 40%: your lever was at 68%, so 2.6 mph may be more than it reaches');
+    assert.equal(a.type, 'cruise');
+    assert.equal(applyLine(s, 'CRUISE top 40%: 2.0 mph is as fast as it goes, short of 2.6').type, 'cruise');
+    const panel = readFileSync(new URL('../js/modules/autopilot-panel.js', import.meta.url), 'utf8');
+    assert.match(panel, /\^CRUISE \(waiting\|no GPS\|top\)/, 'said as a warning');
+    assert.equal(applyLine(s, 'GPS restarted itself: its slow-speed freeze switched off again').type, 'compass');
+    assert.equal(applyLine(s, 'compass found at 0x4B (its other address)').type, 'compass');
+    assert.equal(applyLine(s, 'SENSORS compass found, GPS found, fix s16'), null, 'the connect line is for the log');
+  });
+
   it('has the speed section, a typed speed, and the settings under Adjust', () => {
     const panel = readFileSync(new URL('../js/modules/autopilot-panel.js', import.meta.url), 'utf8');
     // The ECHOMAP's depth line (12/18) sits between the battery and the speed.

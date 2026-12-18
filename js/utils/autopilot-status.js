@@ -138,6 +138,10 @@ export function applyLine(s, line, now = Date.now()) {
   if (/^CRUISE go\b/.test(t)) { s.speed = { ...(s.speed || {}), go: true }; return { type: 'cruise', text: t }; }
   if (/^CRUISE waiting\b/.test(t)) { s.speed = { ...(s.speed || {}), go: false }; return { type: 'cruise', text: t }; }
   if (/^CRUISE (no GPS|GPS back)/.test(t)) return { type: 'cruise', text: t };
+  // 12/18 (firmware 12s): the box's top throttle is below what the speed asked for needs.
+  if (/^CRUISE top \d+%/.test(t)) return { type: 'cruise', text: t };
+  // 12/18 (12s): the GPS chip restarted itself and the box put its settings back; the compass at its other address.
+  if (/^GPS restarted itself/.test(t) || /^compass found at 0x4B/.test(t)) return { type: 'compass', text: t };
   if (/^LIMIT steering held/.test(t)) { s.speed = { ...(s.speed || {}), limitOn: true }; return { type: 'limit', text: t }; }
   if (/^LIMIT off/.test(t)) { s.speed = { ...(s.speed || {}), limitOn: false }; return { type: 'limit', text: t }; }
   // BACKING STRAIGHT (12/13q).
