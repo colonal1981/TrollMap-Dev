@@ -1526,6 +1526,9 @@ export function fishDepthEvidence(depth) {
   // two tests below would read a table band beside a researched water depth as "two numbers for
   // two quantities" and call the table's range a stated fish depth. See researchedBand().
   if (depth && depth.fishDepthFrom === 'table') return 'water-only';
+  // HIS OWN SONAR MEASURED IT (trip-summary.js, 12/18): fish counted on the water, with the bottom under them. Stated,
+  // whatever the two ranges happen to be; a tight school over the same few feet is not "one number for two things".
+  if (depth && depth.fishDepthFrom === 'his-sonar') return 'stated';
   // The original test, unchanged and still first: one number stated twice is the case where the
   // source DID give a depth and nothing here knows which quantity it was.
   if (Array.isArray(band) && Array.isArray(water) && band.length === 2 && water.length === 2
@@ -1569,8 +1572,12 @@ export function describeDepthBand(depth, species, season) {
   // the research says fish are doing both: "is there a way to have that pointed out... maybe a
   // comment in the plan that says fish could be either hugging the bottom or suspended this time
   // of year... and then yeah use the suspended number."
-  const note = holding === 'both'
-    ? `The research says ${sp} are BOTH hugging the bottom and suspended on this water in ${se}. `
+  // HIS OWN SONAR SAYS IT FIRST (trip-summary.js, 12/18): what it measured, which fish it could not tell apart, and the
+  // band it replaced. The holding sentence below still follows, because the planner reads the band by it.
+  const sonar = depth && depth.fishDepthFrom === 'his-sonar' && depth.sonarNote ? `${depth.sonarNote} ` : '';
+  const says = sonar ? 'His sonar says the fish were' : `The research says ${sp} are`;
+  const note = sonar + (holding === 'both'
+    ? `${says} BOTH hugging the bottom and suspended on this water in ${se}. `
       + `Passes were marked on the suspended rule, so some of them are deeper than the `
       + `fish. Say this in the plan and tell me to watch the sounder for which it is on the day.`
     : holding === 'suspended'
@@ -1581,7 +1588,7 @@ export function describeDepthBand(depth, species, season) {
       + `of it. Passes outside that are offered too and carry inFishBand: false.`
     : `The research does not say whether ${sp} are on the bottom or suspended here in ${se}. `
       + `Each pass was marked against the band by matching its depth to it, which is only right if `
-      + `they are on the bottom. Treat the depths as less certain than usual.`;
+      + `they are on the bottom. Treat the depths as less certain than usual.`);
 
   // ── THE POSITION SURVIVES THE CAVEAT; THE NUMBER INSIDE IT MUST NOT ─────────────────────────
   //

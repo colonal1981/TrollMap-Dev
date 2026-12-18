@@ -103,7 +103,8 @@ test('Pick Water does the same in both halves', () => {
   const s = code(read('js', 'modules', 'plan-water-ui.js'));
   const cut = s.indexOf('const cut = cutOffPool(await poolsFor(r2Key), ramp);');
   assert.ok(cut > 0 && s.indexOf('if (cut) keepToThePool(inp);') > cut);
-  assert.ok(s.indexOf('const depth = depthBandFor(') > s.indexOf('if (cut) keepToThePool(inp);'));
+  // 12/18: his own sonar goes over the band (trip-summary.js), so the call is wrapped; still after the pool is set.
+  assert.ok(s.indexOf('const depth = await hisSonarFor(depthBandFor(') > s.indexOf('if (cut) keepToThePool(inp);'));
   assert.match(s, /const movingAsk = cut \? null : fetchMovingWater\(/);
   assert.match(s, /const levelState = cut \? poolOnlyState\(lakeState\) : lakeState;/);
   assert.match(s, /cutOff: cut,/);

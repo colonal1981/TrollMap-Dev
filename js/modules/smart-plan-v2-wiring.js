@@ -53,6 +53,7 @@ import { marksForPlan } from './garmin-marks.js';
 import { stepTimer, timingNote } from '../utils/step-timer.js';
 import { tiedOnNow } from '../utils/tied-on.js';
 import { boatForPlan } from './on-the-boat-ui.js';
+import { hisSonarFor } from './trip-sonar.js';
 
 export { depthBandFor, usableAhFrom };
 
@@ -284,7 +285,9 @@ export async function runSmartPlanV2(opts = {}) {
   }
 
   // The trip's date, so an oxygen cast from another month does not cut the band (request 21).
-  const depth = depthBandFor(species, inp.lakeName, season, inp.waterTempF, researched, date);
+  // And his own sonar over it, when a trip on this water in the last two weeks has fish depths (12/18, trip-summary.js).
+  const depth = await hisSonarFor(depthBandFor(species, inp.lakeName, season, inp.waterTempF, researched, date),
+                                  { lakeName: inp.lakeName, when: date, species });
   if (!depth) return say(`No depth profile for ${species} in ${season}`, true), null;
 
   // What THIS species wants on THIS lake in THIS season, per the research. Falls back to the

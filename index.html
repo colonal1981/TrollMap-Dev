@@ -842,6 +842,16 @@
               <div id="whichLakeOut" style="margin-top:6px"></div>
             </div>
 
+            <!-- YOUR SONAR. Ryan, 2026-12-18: "have it automatically add that information into the app for use with
+                 plans somehow", then "ok keep going with the next steps": what each trip's sonar showed, read on the
+                 PC (Scripts/trip_reader.py) and sent here; the plan on that water reads it. js/modules/trip-sonar.js. -->
+            <details id="tripSonarCard" class="card plan-section" style="margin:0 0 10px">
+              <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--accent2);text-transform:uppercase;letter-spacing:.05em">
+                🔊 Your sonar <span id="tripSonarSum" style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted)"></span>
+              </summary>
+              <div id="tripSonarBody"></div>
+            </details>
+
             <!-- ── TIDE PANEL (coastal zones) ─────────────────────────────
                  Auto-shown by noaa-tides.js when a coast_* zone is selected.
                  Station is auto-filled from js/data/coastal-zones.js. -->

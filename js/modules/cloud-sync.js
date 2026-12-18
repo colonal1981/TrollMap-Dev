@@ -53,6 +53,9 @@ const STORE_BY_TYPE = {
   boat: 'settings',
   // Where he turns his sweeps on a water from a landing (turn-spots.js, 12/1): one record a spot in `settings`.
   turn: 'settings',
+  // What a trip's sonar showed (12/18): sent by the PC (Scripts/trip_reader.py), never by a page, one record a trip in
+  // `settings`, read by the "Your sonar" card and the plan on that water (trip-summary.js).
+  trip: 'settings',
 };
 
 const statusEl = () => document.getElementById('syncStatus');

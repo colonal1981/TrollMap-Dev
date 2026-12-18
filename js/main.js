@@ -104,6 +104,8 @@ import { pullUpdatesOnLoad, pushAllLocalToCloud } from './modules/cloud-sync.js'
 import { initTackleInventoryPanel } from './modules/tackle-inventory-ui.js'
 // On the boat (11/30): the trays aboard and what is tied on each rod, on the planner tab.
 import { initOnTheBoat } from './modules/on-the-boat-ui.js';
+// Your sonar (12/18): what each trip's sonar showed, sent by the PC, on the planner tab.
+import { initTripSonar } from './modules/trip-sonar.js';
 // The Android app (11/30): the Worker's address and token for its background weather watch. Nothing in Chrome.
 import { tellNativeApp } from './utils/native-app.js';
 import { startEchomapDepth } from './modules/echomap-depth.js';
@@ -214,6 +216,7 @@ async function boot() {
     pullUpdatesOnLoad().catch((e) => console.warn('Cloud pull failed:', e));
     initTackleInventoryPanel();
     initOnTheBoat().catch((e) => console.warn('On the boat:', e));
+    initTripSonar().catch((e) => console.warn('Your sonar:', e));
 
     // Seed default 6-rod spread on first run (when SPREAD is empty)
     if (!state.SPREAD || state.SPREAD.length === 0) {

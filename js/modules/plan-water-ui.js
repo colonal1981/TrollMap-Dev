@@ -92,6 +92,7 @@ import { esc } from '../utils/escape.js';
 import { stepTimer, timingNote } from '../utils/step-timer.js';
 import { tiedOnNow } from '../utils/tied-on.js';
 import { boatForPlan } from './on-the-boat-ui.js';
+import { hisSonarFor } from './trip-sonar.js';
 
 const $ = (id) => document.getElementById(id);
 const mi = (m) => m / 1609.34;
@@ -918,8 +919,11 @@ export async function findWater() {
   // says which source it used in `basis`. What changes is that a researched lake now gets its
   // researched answer here as well as there.
   // The trip's date, so an oxygen cast from another month does not cut the band (request 21).
-  const depth = depthBandFor(species, inp.lakeName, getSeason(date, inp.waterTempF), inp.waterTempF,
-                             researched, date);
+  // AND HIS OWN SONAR OVER IT, when a trip on this water in the last two weeks has fish depths (12/18,
+  // trip-summary.js): "the fish depths feeding the next plan on that water". The band it replaces is kept and said.
+  const depth = await hisSonarFor(depthBandFor(species, inp.lakeName, getSeason(date, inp.waterTempF),
+                                               inp.waterTempF, researched, date),
+                                  { lakeName: inp.lakeName, when: date, species });
 
   say('Reading the pack…');
   const get = packFetcher(CF_WORKER_URL);
