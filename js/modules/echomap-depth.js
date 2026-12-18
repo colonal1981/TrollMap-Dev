@@ -20,11 +20,25 @@
  * Downloads/TrollMap on the phone, and once a minute sends what came in. That goes into the day's log as
  *     ECHO picture 4 channels 8.4/s each, 0 missed, 12.3 MB in echomap_cols_20261219_160512.bin
  * and onto the panel's line as " · picture 8.4/s", so the water test shows whether the phone keeps up.
+ *
+ * THE APP JOINS THE ECHOMAP'S WI-FI ITSELF (app 1.6, 12/18). ActiveCaptain never put the phone on Garmin-2375: it makes
+ * a private link of its own, and says "Connection Issue" if he joins it in the phone's Wi-Fi settings, which is what the
+ * app up to 1.5 needed. Ryan: "I'm bringing a problem that I want fixed". From 1.6 the app asks Android for the network
+ * the same way, with the name and password typed once in a dialog of the app's own (the password never reaches this
+ * page). Its state comes as {type: 'echomap', kind: 'wifi', ssid, wifiSet, joined, wifiBad, wifiNote}, and the panel's
+ * line shows a Wi-Fi button only while it is needed: nothing typed yet, never joined, or the password refused.
  */
 import { keepLine } from '../utils/autopilot-log.js';
 
 export const ECHO_STALE_MS = 10000;
-const E = { here: false, enabled: false, state: 'off', why: '', depthM: NaN, tempC: NaN, lat: NaN, lon: NaN, t: 0, depthT: 0, pic: null };
+const E = { here: false, enabled: false, state: 'off', why: '', depthM: NaN, tempC: NaN, lat: NaN, lon: NaN, t: 0, depthT: 0, pic: null, wifi: null };
+
+/** The app's Wi-Fi state (1.6), or null from an app before it. */
+function wifiFrom(o) {
+  if (!o || !('wifiSet' in o)) return null;
+  return { ssid: String(o.ssid || ''), set: !!o.wifiSet, joined: !!o.joined, bad: !!o.wifiBad, note: String(o.wifiNote || ''),
+    canAsk: o.canAsk !== false };
+}
 export const PICTURE_STALE_MS = 150000;
 let started = false;
 
@@ -69,6 +83,8 @@ export function onEchomapEvent(ev, keep = keepLine) {
     if (E.state !== 'on') E.state = 'on';
     const line = echoLogLine(ev);
     if (line) keep(line, 'in', t);
+  } else if (ev.kind === 'wifi') {
+    E.wifi = wifiFrom(ev);
   } else if (ev.kind === 'picture') {
     const t = Number.isFinite(ev.t) ? ev.t : Date.now();
     E.pic = { channels: Number(ev.channels) || 0, perSecond: Number(ev.perSecond) || 0, missed: Number(ev.missed) || 0,
@@ -79,7 +95,31 @@ export function onEchomapEvent(ev, keep = keepLine) {
   try { document.dispatchEvent(new CustomEvent('trollmap-echomap-state')); } catch (e) { /* no DOM */ }
 }
 
-export function echomapState() { return { ...E, pic: E.pic ? { ...E.pic } : null }; }
+export function echomapState() { return { ...E, pic: E.pic ? { ...E.pic } : null, wifi: E.wifi ? { ...E.wifi } : null }; }
+
+/** What the line says while nothing is coming in and the app is not on the ECHOMAP's Wi-Fi. */
+function waitingText(w) {
+  if (!w) return 'waiting: the phone on its Wi-Fi (Garmin-…)';   // an app before 1.6: the phone's settings join
+  if (!w.canAsk) return 'waiting: the phone on its Wi-Fi (Garmin-…)';
+  if (!w.set) return 'tap Wi-Fi to give the app its Wi-Fi password';
+  if (w.bad) return `${w.note || `${w.ssid} refused the password`}: tap Wi-Fi`;
+  if (!w.joined) return w.note && /^asking/.test(w.note) ? `${w.note}…` : `${w.note || `${w.ssid} not joined yet`}: tap Wi-Fi to try again`;
+  return `waiting for ${w.ssid}`;
+}
+
+/** Whether the line wants its Wi-Fi button: an app that can join by itself, and nothing typed, never joined, or refused. */
+export function echomapWantsWifi(s = echomapState(), now = Date.now()) {
+  if (!s.here || !s.enabled || !s.wifi || !s.wifi.canAsk) return false;
+  if (s.t && now - s.t < ECHO_STALE_MS) return false;
+  return !s.wifi.set || s.wifi.bad || !s.wifi.joined;
+}
+
+/** The Wi-Fi button: the app's own dialog for the name and password (the password never comes through the page). */
+export function askEchomapWifi(w = typeof window !== 'undefined' ? window : null) {
+  const N = native(w);
+  if (!N || typeof N.echomapWifi !== 'function') return false;
+  try { N.echomapWifi(); return true; } catch { return false; }
+}
 
 /** The panel's words after "ECHOMAP": "depth 12.4 ft · water 64.5°F", or what it is doing. */
 export function echomapLine(s = echomapState(), now = Date.now()) {
@@ -92,7 +132,7 @@ export function echomapLine(s = echomapState(), now = Date.now()) {
     const p = s.pic && s.pic.channels > 0 && now - s.pic.t < PICTURE_STALE_MS ? ` · picture ${s.pic.perSecond.toFixed(1)}/s` : '';
     return d + t + p;
   }
-  if (s.state === 'looking' || s.state === 'off') return 'waiting: the phone on its Wi-Fi (Garmin-…)';
+  if (s.state === 'looking' || s.state === 'off') return waitingText(s.wifi);
   if (s.state === 'connecting') return s.t ? 'reconnecting…' : 'connecting…';
   if (s.state === 'lost') return s.why || 'lost it';
   if (s.t) {
@@ -131,6 +171,7 @@ export function startEchomapDepth(w = typeof window !== 'undefined' ? window : n
     E.enabled = s.enabled !== false;
     E.state = String(s.state || 'off');
     E.why = String(s.why || '');
+    E.wifi = wifiFrom(s);
   } catch { E.enabled = true; }
   if (doc) doc.addEventListener('trollmap-echomap', (e) => onEchomapEvent(e.detail));
   return true;
@@ -138,6 +179,6 @@ export function startEchomapDepth(w = typeof window !== 'undefined' ? window : n
 
 /** For tests: back to the start. */
 export function _resetEchomapForTest() {
-  Object.assign(E, { here: false, enabled: false, state: 'off', why: '', depthM: NaN, tempC: NaN, lat: NaN, lon: NaN, t: 0, depthT: 0, pic: null });
+  Object.assign(E, { here: false, enabled: false, state: 'off', why: '', depthM: NaN, tempC: NaN, lat: NaN, lon: NaN, t: 0, depthT: 0, pic: null, wifi: null });
   started = false;
 }

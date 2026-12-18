@@ -79,7 +79,7 @@ import { planPopups, popupsDue, nextAfter, setPopupsLive } from './plan-popups.j
 import { keepDay, keptDay } from '../utils/kept-day.js';
 import { downloadGpx, gpxFileName, tappedRouteGpx } from '../utils/gpx-download.js';
 import { pairBattery, disconnectBattery, batteryState, batteryLine, BATTERY_STALE_MS } from './ble-motor.js';
-import { echomapState, echomapLine, echomapWarn, setEchomapEnabled } from './echomap-depth.js';
+import { echomapState, echomapLine, echomapWarn, setEchomapEnabled, echomapWantsWifi, askEchomapWifi } from './echomap-depth.js';
 import { legSpeedNear } from '../utils/plan-speed.js';
 import { startGPS } from './gps.js';
 
@@ -1103,6 +1103,7 @@ async function onPanelClick(e) {
   else if (what === 'batt-off') disconnectBattery();
   else if (what === 'echo-on') setEchomapEnabled(true);
   else if (what === 'echo-off') setEchomapEnabled(false);
+  else if (what === 'echo-wifi') askEchomapWifi();
   else if (what === 'tap') setTapping(!S.tapping);
   else if (what === 'undo') { S.tapPts.pop(); drawTap(); render(); }
   else if (what === 'clear') { S.tapPts = []; drawTap(); render(); }
@@ -1258,9 +1259,12 @@ function draw() {
   if (bt) { bt.textContent = `🔋 ${batteryLine(b)}`; bt.className = `ap-batt-t ${bWarn ? 'ap-warn' : ''}`; }
   // THE ECHOMAP'S DEPTH (12/18), one line under the battery, only in the Android app (1.4): the app takes it over the
   // ECHOMAP's own Wi-Fi whenever the phone is on it (echomap-depth.js). "Off" stops it; it stays off until "On".
+  // From app 1.6 the app joins that Wi-Fi itself, as ActiveCaptain does; "Wi-Fi" shows only while it needs the password
+  // typed (nothing yet, never joined, or refused), and opens the app's own dialog for it.
   const ec = echomapState();
   if (ec.here) {
     put('echo', '<div class="ap-batt"><span class="ap-batt-t ap-echo-t"></span>'
+      + (echomapWantsWifi(ec) ? '<button class="ap-small" data-ap="echo-wifi">Wi-Fi</button>' : '')
       + (ec.enabled ? '<button class="ap-small" data-ap="echo-off">Off</button>' : '<button class="ap-small" data-ap="echo-on">On</button>')
       + '</div>');
     const et = S.parts.echo && S.parts.echo.querySelector('.ap-echo-t');
