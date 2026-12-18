@@ -60,6 +60,8 @@ test('the panel has Save the route beside Send, and it needs no box', () => {
   const panel = read('../js/modules/autopilot-panel.js');
   assert.match(panel, /<button data-ap="save-tap" \$\{S\.tapPts\.length > 1 \? '' : 'disabled'\}>Save the route<\/button>/);
   assert.match(panel, /else if \(what === 'save-tap'\) saveTapped\(\);/);
+  // 12/18: he tapped 11 points, pressed Done tapping, and the button went with the tapping rows. It stays.
+  assert.match(panel, /: \(S\.tapPts\.length > 1 \? `<div class="ap-row"><button data-ap="save-tap">Save the route \(\$\{S\.tapPts\.length\} points\)<\/button><\/div>` : ''\);/);
   assert.match(panel, /const \{ data, name \} = tappedRouteGpx\(S\.tapPts, \{ loop: S\.tapLoop \}\);/);
   const fn = panel.slice(panel.indexOf('function saveTapped()'), panel.indexOf('function optionTracks()'));
   assert.doesNotMatch(fn, /linkState|S\.link\b|sendRoute/, 'saving does not touch the box');

@@ -1209,7 +1209,9 @@ function draw() {
     + `<label style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" data-ap="loop" ${S.tapLoop ? 'checked' : ''}> A loop (back to point 1 and round again)</label>`
     + `<div class="ap-row"><button data-ap="undo" ${S.tapPts.length ? '' : 'disabled'}>Undo</button><button data-ap="clear" ${S.tapPts.length ? '' : 'disabled'}>Clear</button></div>`
     + `<div class="ap-row"><button class="ap-go" data-ap="send-tap" ${on && !S.sending && S.tapPts.length > 1 ? '' : 'disabled'}>Send ${S.tapPts.length} points</button>`
-    + `<button data-ap="save-tap" ${S.tapPts.length > 1 ? '' : 'disabled'}>Save the route</button></div>` : '';
+    + `<button data-ap="save-tap" ${S.tapPts.length > 1 ? '' : 'disabled'}>Save the route</button></div>`
+    // After Done tapping the points stay on the map, so Save stays too (12/18: he tapped, pressed Done, and it was gone).
+    : (S.tapPts.length > 1 ? `<div class="ap-row"><button data-ap="save-tap">Save the route (${S.tapPts.length} points)</button></div>` : '');
   const held = s.route.n ? `${s.route.n} points, ${s.route.loop ? 'loop' : 'one way'}${S.boxRoute ? ` (${esc(S.boxRoute.label)})` : ''}` : 'none';
 
   put('ask', askHtml);
