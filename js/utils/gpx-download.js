@@ -24,6 +24,25 @@ export function gpxFileName(plan, fallback = 'trollmap') {
 }
 
 /**
+ * A ROUTE TAPPED ON THE STEERING PANEL, AS A GPX (12/18). Ryan: "is there a way to export a route that i make using the
+ * tap a route?", then "sure" to a Save button beside Send. `pts` are the panel's [lon, lat] taps. One track, closed back
+ * to the first point when it is a loop; no waypoints, so nothing lands in his unit's list of marks if he loads it there.
+ * Returns {data, name}: data for downloadGpx, named "tapped_route_2026-12-18_1432_6pts.gpx" (`when` = the time saved).
+ */
+export function tappedRouteGpx(pts, { loop = false, when = new Date() } = {}) {
+  const ok = (Array.isArray(pts) ? pts : []).filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  const line = ok.map(([lon, lat]) => [lat, lon]);
+  if (loop && line.length > 2) line.push(line[0]);
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}_${pad(when.getHours())}${pad(when.getMinutes())}`;
+  const label = `Tapped route, ${ok.length} points${loop && ok.length > 2 ? ', loop' : ''}`;
+  return {
+    data: { waypoints: [], tracks: ok.length > 1 ? [{ name: label, pts: line }] : [] },
+    name: `tapped_route_${stamp}_${ok.length}pts.gpx`,
+  };
+}
+
+/**
  * Save `data` (state.DATA: the map's tracks and waypoints) as a GPX file named `name`. Returns the name, or null when
  * there is nothing on the map. The link is let go a minute later, not at once: a phone's browser can still be reading
  * the file when the click returns.

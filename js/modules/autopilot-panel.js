@@ -77,7 +77,7 @@ import { splitBoxClock, createBoxClock, LATE_MS } from '../utils/box-clock.js';
 import { GAINS, DAMPINGS, CAPS, nextP, nextD, nextCap, pressesTo, nudgeText } from '../utils/box-settings.js';
 import { planPopups, popupsDue, nextAfter, setPopupsLive } from './plan-popups.js';
 import { keepDay, keptDay } from '../utils/kept-day.js';
-import { downloadGpx, gpxFileName } from '../utils/gpx-download.js';
+import { downloadGpx, gpxFileName, tappedRouteGpx } from '../utils/gpx-download.js';
 import { pairBattery, disconnectBattery, batteryState, batteryLine, BATTERY_STALE_MS } from './ble-motor.js';
 import { echomapState, echomapLine, echomapWarn, setEchomapEnabled } from './echomap-depth.js';
 import { legSpeedNear } from '../utils/plan-speed.js';
@@ -493,6 +493,18 @@ async function sendTapped() {
     await sendRoute(S.tapPts, { loop: S.tapLoop, label: `The tapped route (${S.tapPts.length} points)`, follow: false });
     setTapping(false);
   } catch (e) { say(`Not sent: ${e.message}`, true); }
+}
+
+/**
+ * SAVE THE TAPPED ROUTE (12/18): a GPX of the taps in the phone's Downloads, to send for a check or load on the ECHOMAP
+ * through ActiveCaptain. Needs no box. Called in the tap itself, as Send the plan's GPX is, so the phone treats it as his.
+ */
+function saveTapped() {
+  if (S.tapPts.length < 2) { say('Tap two points or more on the water first.', true); return; }
+  const { data, name } = tappedRouteGpx(S.tapPts, { loop: S.tapLoop });
+  const saved = downloadGpx(data, name);
+  if (saved) say(`${saved} saved to the phone's Downloads.`);
+  else say('The route was not saved.', true);
 }
 
 /** Option 2, 3... of an options day: each is laid from the ramp and back, so it goes in as a loop. */
@@ -1083,6 +1095,7 @@ async function onPanelClick(e) {
   else if (what === 'undo') { S.tapPts.pop(); drawTap(); render(); }
   else if (what === 'clear') { S.tapPts = []; drawTap(); render(); }
   else if (what === 'send-tap') sendTapped();
+  else if (what === 'save-tap') saveTapped();
   else if (what === 'plan') { saveGpxForUnit(); startDay(); }
   else if (what === 'stay') stayOnPiece();
   else if (what === 'turn-here') turnHere();
@@ -1195,7 +1208,8 @@ function draw() {
   const tapHtml = S.tapping ? `<div class="ap-muted" style="margin-top:5px">Tap the water for each point: ${S.tapPts.length} so far.</div>`
     + `<label style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" data-ap="loop" ${S.tapLoop ? 'checked' : ''}> A loop (back to point 1 and round again)</label>`
     + `<div class="ap-row"><button data-ap="undo" ${S.tapPts.length ? '' : 'disabled'}>Undo</button><button data-ap="clear" ${S.tapPts.length ? '' : 'disabled'}>Clear</button></div>`
-    + `<div class="ap-row"><button class="ap-go" data-ap="send-tap" ${on && !S.sending && S.tapPts.length > 1 ? '' : 'disabled'}>Send ${S.tapPts.length} points</button></div>` : '';
+    + `<div class="ap-row"><button class="ap-go" data-ap="send-tap" ${on && !S.sending && S.tapPts.length > 1 ? '' : 'disabled'}>Send ${S.tapPts.length} points</button>`
+    + `<button data-ap="save-tap" ${S.tapPts.length > 1 ? '' : 'disabled'}>Save the route</button></div>` : '';
   const held = s.route.n ? `${s.route.n} points, ${s.route.loop ? 'loop' : 'one way'}${S.boxRoute ? ` (${esc(S.boxRoute.label)})` : ''}` : 'none';
 
   put('ask', askHtml);
