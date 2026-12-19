@@ -71,10 +71,20 @@ describe('the box holds a speed', () => {
     assert.equal(a.type, 'cruise');
     assert.equal(applyLine(s, 'CRUISE top 40%: 2.0 mph is as fast as it goes, short of 2.6').type, 'cruise');
     const panel = readFileSync(new URL('../js/modules/autopilot-panel.js', import.meta.url), 'utf8');
-    assert.match(panel, /\^CRUISE \(waiting\|no GPS\|top\)/, 'said as a warning');
+    assert.match(panel, /\^CRUISE \(waiting\|no GPS\|top\|bottom\)/, 'said as a warning');
     assert.equal(applyLine(s, 'GPS restarted itself: its slow-speed freeze switched off again').type, 'compass');
     assert.equal(applyLine(s, 'compass found at 0x4B (its other address)').type, 'compass');
     assert.equal(applyLine(s, 'SENSORS compass found, GPS found, fix s16'), null, 'the connect line is for the log');
+  });
+
+  // 12/19 at Second Mill, downwind at 1.5: 0% for 18 s and still 1.4-1.8 mph. Ryan: "That's why I sped up to 1.8".
+  it('says when the wind has the boat faster than the speed with no throttle (firmware 12/19u)', () => {
+    const s = newStatus();
+    const a = applyLine(s, 'CRUISE bottom 0%: no throttle and still 1.7 mph, faster than 1.5');
+    assert.equal(a.type, 'cruise');
+    assert.equal(a.text.replace(/^CRUISE /, 'Speed: '), 'Speed: bottom 0%: no throttle and still 1.7 mph, faster than 1.5');
+    const panel = readFileSync(new URL('../js/modules/autopilot-panel.js', import.meta.url), 'utf8');
+    assert.match(panel, /CRUISE \(waiting\|no GPS\|top\|bottom\)/, 'said as a warning, like the top');
   });
 
   it('has the speed section, a typed speed, and the settings under Adjust', () => {

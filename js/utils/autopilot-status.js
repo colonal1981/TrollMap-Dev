@@ -159,7 +159,9 @@ export function applyLine(s, line, now = Date.now()) {
   if (/^CRUISE waiting\b/.test(t)) { s.speed = { ...(s.speed || {}), go: false }; return { type: 'cruise', text: t }; }
   if (/^CRUISE (no GPS|GPS back)/.test(t)) return { type: 'cruise', text: t };
   // 12/18 (firmware 12s): the box's top throttle is below what the speed asked for needs.
-  if (/^CRUISE top \d+%/.test(t)) return { type: 'cruise', text: t };
+  // 12/19 (firmware 12/19u): the mirror of the top. At 0% and still faster than asked for 20 s: downwind, the box has no
+  // brake (12/19 at Second Mill: 0% for 18 s and still 1.4-1.8 mph at 1.5).
+  if (/^CRUISE (top|bottom) \d+%/.test(t)) return { type: 'cruise', text: t };
   // 12/18 (12s): the GPS chip restarted itself and the box put its settings back; the compass at its other address.
   if (/^GPS restarted itself/.test(t) || /^compass found at 0x4B/.test(t)) return { type: 'compass', text: t };
   if (/^LIMIT steering held/.test(t)) { s.speed = { ...(s.speed || {}), limitOn: true }; return { type: 'limit', text: t }; }
