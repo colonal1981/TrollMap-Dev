@@ -331,6 +331,9 @@ def rsd_recordings(folder, rsds, a, say):
 BITE_BEFORE_S = 90
 PAUSE_AFTER_S = 180
 PAUSE_EXTRA_S = 60
+# THE FISH BUTTON (12/19): a press on the phone within this long of a fish or missed bite in the journal is that bite
+# (his ECHOMAP mark and the press come seconds apart, either way round); mine.
+FISH_SAME_S = 120
 # HIS OWN DEPTHS (next step 5, 12/19): the bottom under the boat, every trip, kept as the middle reading of each 10 m
 # square it went over (mine: about the GPS's own wander), as the sounder read it that day, at that day's water level.
 CELL_M = 10
@@ -424,6 +427,24 @@ def pause_presses(folder, day):
     return sorted(seen)
 
 
+def fish_presses(folder, day):
+    """The Fish button's presses that day ('FISH on' in the autopilot logs in <trip>\\phone), each once, with the
+    ECHOMAP's place, depth and water at that second when the line has them: [{t, lat, lon, depth_ft, water_f}]."""
+    rx = re.compile(r'^(\d\d):(\d\d):(\d\d(?:\.\d+)?) FISH on\b(?: (-?[\d.]+),(-?[\d.]+))?(?: ([\d.]+)ft)?(?: ([\d.]+)F)?')
+    seen = {}
+    for p in glob.glob(os.path.join(folder, 'phone', f'trollmap_autopilot_log_{day:%Y-%m-%d}*.txt')):
+        with open(p, encoding='utf-8', errors='replace') as fh:
+            for line in fh:
+                m = rx.match(line)
+                if m:
+                    local = datetime(day.year, day.month, day.day, int(m.group(1)), int(m.group(2)),
+                                     tzinfo=S.EASTERN) + timedelta(seconds=float(m.group(3)))
+                    t = round(local.timestamp(), 1)
+                    seen[t] = {'t': t, 'lat': num(m.group(4)), 'lon': num(m.group(5)), 'depth_ft': num(m.group(6)),
+                               'water_f': num(m.group(7))}
+    return [seen[t] for t in sorted(seen)]
+
+
 def course(lat, lon):
     """Degrees from the first point to the last, or None if the boat moved under 5 m."""
     if len(lat) < 2:
@@ -461,10 +482,13 @@ def under_bite(b, sx, marks):
 def bites_for(folder, day, secs, all_marks, say):
     """Every bite that day with what was under the boat before it, oldest first.
 
-    A PAUSE PRESS IS NOT A BITE YET. Today the pause button ends a hold ("HOLD off: pause" in the log), so a press on its
-    own is not a fish. It becomes the bite mark when fish mode is built (his 12/18: "use the pause button to go into
-    fish retrieval mode as the spot where a bite was"); until then a press with no fish or missed bite logged in the
-    three minutes before it is counted and said, not read."""
+    A PAUSE PRESS IS NOT A BITE. The pause button ends a hold ("HOLD off: pause" in the log) and stays stop-everything
+    (his 12/19: "keeping the pause button as just the stop everything makes the most sense"), so a press with no fish or
+    missed bite logged in the three minutes before it is counted and said, not read.
+
+    A FISH PRESS IS (12/19, the phone's Fish button, his 12/18: "a missed bite is still going to get that button press...
+    because i am going to press then set the hook"). One within FISH_SAME_S of a fish or missed bite in the journal is
+    that bite, which keeps its time and gets the press beside it; one on its own is a bite of its own, at the press."""
     logged = sorted(logged_bites(day, say), key=lambda b: b['t'])
     bites = list(logged)
     lone = [p for p in pause_presses(folder, day) if not any(b['t'] <= p <= b['t'] + PAUSE_AFTER_S for b in logged)]
@@ -472,6 +496,15 @@ def bites_for(folder, day, secs, all_marks, say):
         say(f'{len(lone)} pause press{"es" if len(lone) != 1 else ""} with no fish or missed bite logged before '
             f'{"them" if len(lone) != 1 else "it"}: not counted as bites (the pause button ends a hold until fish mode '
             'is built).')
+    for f in fish_presses(folder, day):
+        same = [b for b in bites if b['kind'] in ('catch', 'missed bite') and abs(b['t'] - f['t']) <= FISH_SAME_S]
+        if same:
+            b = min(same, key=lambda b: abs(b['t'] - f['t']))
+            b.setdefault('fish_press', round(f['t'] - b['t']))
+            continue
+        bites.append({'kind': 'fish press', 'name': '', 't': f['t'], 'lat': f['lat'], 'lon': f['lon'],
+                      **({'depth_ft': f['depth_ft']} if f['depth_ft'] is not None else {}),
+                      **({'water_f': f['water_f']} if f['water_f'] is not None else {})})
     bites.sort(key=lambda b: b['t'])
     sx = np.array(sorted(secs)) if secs else np.zeros((0, 5))
     marks = [(z, sol, mt) for z, pk, h, ob, sol, mt, la, lo in all_marks]
@@ -688,11 +721,12 @@ def main():
         summary['bites'] = bites
         if bites:
             say('')
-            say(f'BITES ({len(bites)}, from the journal and his "Missed bite" marks): what the sonar showed in the minute '
+            say(f'BITES ({len(bites)}, from the journal, his "Missed bite" marks and the Fish button): what the sonar showed in the minute '
                 'and a half before each')
         for b in bites:
             what = {'catch': f'{b.get("species") or "fish"}' + (f' {b["length_in"]}"' if b.get('length_in') else ''),
-                    'missed bite': 'missed bite', 'pause press': 'pause press, nothing logged'}[b['kind']]
+                    'missed bite': 'missed bite', 'pause press': 'pause press, nothing logged',
+                    'fish press': 'Fish pressed, nothing logged'}[b['kind']]
             line = f'  {b["time"]} {b.get("name") or ""} {what}: '
             if not b.get('sonar'):
                 line += 'no sonar recording at the time'

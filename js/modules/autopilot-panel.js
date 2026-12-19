@@ -72,6 +72,8 @@ import { createLink } from './autopilot-ble.js';
 import { newStatus, applyLine, bowTrue, offLineText, distText, motorText } from '../utils/autopilot-status.js';
 // THE RAMP CHECK (12/19, his "The launch check can be done"): cards, no sound but the buzz every card has.
 import { newLaunchCheck, feedEcho, feedBox, launchItems, newProblems, launchLine } from '../utils/launch-check.js';
+// THE FISH BUTTON (12/19): 1 mph and straight while he reels in the other line; Back to trolling puts back what was going.
+import { FISH_MPH, fishOn, fishBack, fishLogLine, fishText } from '../utils/fish-mode.js';
 import { dayPieces, thin, routeCommands, leaveRing, loadedText, planName, metres } from '../utils/autopilot-route.js';
 import { sweepDue, sweepTurnRoute, windNow, chopSaid, turnHereRoute, sweepHalves, FAR_END_DONE_M } from '../utils/sweep-day.js';
 import { keepLine, countLines, saveLogFile } from '../utils/autopilot-log.js';
@@ -108,6 +110,8 @@ const S = {
   // THE RAMP CHECK (launch-check.js): started each time the box connects; its items as last worked out.
   lc: null,
   lcItems: [],
+  // THE FISH BUTTON (fish-mode.js): {t, was} from the press until Back to trolling.
+  fish: null,
   // THE SWEEP BEING FISHED (checkSweep()): which piece, whether its far end and the pass by the start were asked, and
   // what he picked for the pass ('again' or 'home'; nothing is the other way).
   sweep: null,
@@ -207,6 +211,42 @@ function checkLaunch(now = Date.now()) {
     if (p.id === 'sensor') continue;   // a POT FAULT has its own card already (onEvent), not two
     popNow({ kind: 'bad', id: `ramp-${p.id}`, title: `Ramp check: ${p.label.toLowerCase()}`, sub: p.text }, { first: true });
   }
+}
+
+/**
+ * THE FISH BUTTON (12/19). Ryan: "a button on the phone that cuts the throttle to 1mph and keeps me heading straight".
+ * The press is the bite's time in the day log ("FISH on" with the ECHOMAP's place, depth and water), which the PC's
+ * trip reader reads as a bite. The pause button on the mount stays stop-everything ("keeping the pause button as just the
+ * stop everything makes the most sense").
+ */
+async function fishPress() {
+  if (S.linkState !== 'on') { say('Not connected.', true); return; }
+  if (S.fish) return;
+  const f = fishOn(S.status);
+  S.fish = { t: Date.now(), was: f.was };
+  keepLine(fishLogLine(echomapState(), S.status), 'app');
+  buzz();
+  render();
+  try {
+    for (const c of f.cmds) await send(c);
+    say(`Fish on: ${FISH_MPH.toFixed(1)} mph, going straight. Your lever to off to land it; Back to trolling after.`);
+  } catch (er) { say(`Fish on was not all sent: ${er.message}`, true); }
+}
+
+async function fishBackPress() {
+  const fish = S.fish;
+  if (!fish) return;
+  if (S.linkState !== 'on') { say('Not connected.', true); return; }
+  S.fish = null;
+  keepLine('FISH off', 'app');
+  // Following a day with the plan's speeds: Follow brings the leg's speed (planSpeedNow on the box's FOLLOW on).
+  const planSpeed = !!(S.planSpeed && S.day && fish.was.mode === 'following');
+  if (planSpeed) S.planSpeedSent = null;
+  render();
+  try {
+    for (const c of fishBack(fish, { planSpeed })) await send(c);
+    say(fish.was.mode === 'following' ? 'Back to trolling: on the route again.' : 'Back to trolling.');
+  } catch (er) { say(`Back to trolling was not all sent: ${er.message}`, true); }
 }
 
 /** The boat's place, once a minute, to the Android app's weather watch (11/30): alerts for where he is, not only the ramp. */
@@ -1148,6 +1188,8 @@ async function onPanelClick(e) {
   else if (what === 'turn-here') turnHere();
   else if (what === 'yes') { const f = S.ask && S.ask.yes; S.ask = null; render(); if (f) f(); }
   else if (what === 'no') { S.ask = null; render(); }
+  else if (what === 'fish') fishPress();
+  else if (what === 'fish-back') fishBackPress();
   else if (what === 'log') { const n = await saveLogFile(); say(n ? `Saved ${n} lines from the day.` : 'Nothing kept yet.'); }
   else if (what === 'speed-set') {
     const v = Number((S.el.querySelector('[data-ap="mph"]') || {}).value);
@@ -1200,7 +1242,7 @@ function render() {
   requestAnimationFrame(() => { S.renderQueued = false; draw(); });
 }
 
-const PARTS = ['ask', 'conn', 'check', 'nums', 'batt', 'echo', 'speed', 'mph', 'btns', 'adjust', 'route', 'compass', 'bow', 'log', 'msg'];
+const PARTS = ['ask', 'conn', 'check', 'fish', 'nums', 'batt', 'echo', 'speed', 'mph', 'btns', 'adjust', 'route', 'compass', 'bow', 'log', 'msg'];
 // The speed's settings under Adjust (12/13): the most throttle the box uses; and his rule against full steering with full
 // throttle, the throttle above which the steering is held in, and to how much of its travel.
 const MAXES = [30, 40, 50, 60, 80, 100];
@@ -1272,6 +1314,12 @@ function draw() {
   const rc = on && S.lc ? launchLine(S.lcItems.length ? S.lcItems : launchItems(S.lc, s)) : null;
   put('check', rc ? `<div class="ap-check ${rc.cls === 'bad' ? 'ap-msg bad' : rc.cls === 'warn' ? 'ap-warn' : 'ap-muted'}" `
     + `style="margin:4px 0;${rc.cls === 'ok' ? 'color:#7ee787' : ''}">${esc(rc.text)}</div>` : '');
+  // THE FISH BUTTON (12/19), big and near the top: one tap on a bite.
+  const bigBtn = 'style="min-height:54px;font-size:18px;font-weight:700"';
+  put('fish', !on ? '' : S.fish
+    ? `<div class="ap-sec"><div class="ap-warn">${esc(fishText(S.fish, s))}</div>`
+      + `<div class="ap-row"><button class="ap-wide ap-go" data-ap="fish-back" ${bigBtn}>Back to trolling</button></div></div>`
+    : `<div class="ap-row"><button class="ap-wide" data-ap="fish" ${bigBtn}>Fish on</button></div>`);
   put('conn', (on || S.linkState === 'lost'
       ? `<button class="ap-wide" data-ap="disconnect">Disconnect${S.link && S.link.name ? ` (${esc(S.link.name)})` : ''}</button>`
       : `<button class="ap-wide ap-go" data-ap="connect" ${S.linkState === 'connecting' || !bluetoothHere() ? 'disabled' : ''}>Connect to the box</button>`

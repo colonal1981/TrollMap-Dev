@@ -341,7 +341,8 @@ export function tripCard(rec, water, { now = new Date() } = {}) {
 /** One bite on the card: '08:55 0047 Striped Bass 18.75": bottom 31.8 ft, 2.2 mph; 6 arches at 27.2-29.2 ft before it'. */
 export function biteLine(b) {
   const what = b.kind === 'catch' ? `${b.species || 'fish'}${b.length_in ? ` ${b.length_in}"` : ''}`
-    : b.kind === 'missed bite' ? 'missed bite' : 'pause press, nothing logged';
+    : b.kind === 'missed bite' ? 'missed bite' : b.kind === 'fish press' ? 'Fish pressed, nothing logged'
+    : 'pause press, nothing logged';
   const head = `${String(b.time || '').slice(0, 5)}${b.name ? ` ${b.name}` : ''} ${what}`;
   if (!b.sonar) return `${head}: no sonar recording at the time.`;
   const bits = [];

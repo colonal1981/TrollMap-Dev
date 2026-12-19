@@ -39,6 +39,33 @@ class TestBites(unittest.TestCase):
             self.assertEqual([datetime.fromtimestamp(x, T.S.EASTERN).strftime('%H:%M:%S') for x in p],
                              ['08:25:38', '09:03:43'])
 
+    def test_a_fish_press_is_a_bite_and_the_same_bite_as_his_mark_beside_it(self):
+        # 12/19, the phone's Fish button: "FISH on" in the day log with the ECHOMAP's place, depth and water.
+        d = date(2026, 12, 20)
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'phone'))
+            with open(os.path.join(tmp, 'phone', 'trollmap_autopilot_log_2026-12-20.txt'), 'w') as fh:
+                fh.write('\n'.join(['08:55:10.100 FISH on 34.37544,-80.73054 31.5ft 56.7F', '08:55:10.300 > H',
+                                    '08:58:00.000 FISH off', '09:40:02.500 FISH on', '10:15:00.000 STOP pause 1968mV pk2747'])
+                         + '\n')
+            f = T.fish_presses(tmp, d)
+            self.assertEqual(len(f), 2)
+            self.assertEqual((f[0]['lat'], f[0]['lon'], f[0]['depth_ft'], f[0]['water_f']), (34.37544, -80.73054, 31.5, 56.7))
+            self.assertIsNone(f[1]['lat'])
+            catch_t = f[0]['t'] + 25   # his ECHOMAP mark 25 s after the press
+            real = T.logged_bites
+            T.logged_bites = lambda day, say: [{'kind': 'catch', 'name': '0060', 't': catch_t, 'lat': 34.3755,
+                                                'lon': -80.7306, 'species': 'Striped Bass', 'lure': '', 'length_in': '19'}]
+            try:
+                said = []
+                bites = T.bites_for(tmp, d, [], [], said.append)
+            finally:
+                T.logged_bites = real
+            self.assertEqual([b['kind'] for b in bites], ['catch', 'fish press'])
+            self.assertEqual(bites[0]['fish_press'], -25, 'the press beside the fish it was')
+            self.assertEqual(bites[1]['time'], '09:40:02')
+            self.assertTrue(any('pause press' in s for s in said), 'a lone pause press is counted, not a bite')
+
     def test_under_a_bite(self):
         t0 = 1_800_000_000.0
         secs = [[t0 + s, 34.3 + s * 1e-5, -80.7, 30.0 + (s % 3) * 0.1, 2.0] for s in range(-200, 10)]
