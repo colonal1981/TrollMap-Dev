@@ -155,5 +155,110 @@ class TestWoodFinder(unittest.TestCase):
         self.assertEqual([x['no'] for x in c], [1, 2])
 
 
+def _varint(v):
+    out = bytearray()
+    while True:
+        b = v & 0x7f
+        v >>= 7
+        out.append(b | (0x80 if v else 0))
+        if not v:
+            return bytes(out)
+
+
+def _fieldset(items):
+    """Oppmann's RSD fields: a count, then (number << 3 | length) and the bytes; length 7 = a varint length after."""
+    out = bytearray(_varint(len(items)))
+    for fn, raw in items:
+        if len(raw) < 7:
+            out += _varint(fn << 3 | len(raw))
+        else:
+            out += _varint(fn << 3 | 7) + _varint(len(raw))
+        out += raw
+    return bytes(out)
+
+
+def fake_rsd(path, pings):
+    """A card recording in the shape rsd_clearvu() reads: records of the CHIRP (beam 1) and ClearVu (beam 4) in turn,
+    each `pings` (time ms, beam, depth ft, span ft, samples)."""
+    import struct
+    zz = lambda x: (x << 1) ^ (x >> 63)
+    mm = lambda ft: int(round(ft / 3.28084 * 1000))
+    with open(path, 'wb') as fh:
+        fh.write(b'\0' * 0x5000)
+        for tms, beam, dep, span, s in pings:
+            body = _fieldset([(1, _varint(zz(mm(dep)))), (3, _varint(0)), (4, _varint(zz(mm(span)))),
+                              (7, struct.pack('<I', len(s))), (12, _varint(beam))]) + np.asarray(s, '<u2').tobytes()
+            hdr = _fieldset([(0, struct.pack('<I', 0xB7E9DA86)), (4, struct.pack('<H', len(body))),
+                             (5, struct.pack('<I', tms))])
+            fh.write(hdr + b'\0' * 4 + body + b'\0' * 12)
+        fh.write(b'\0' * 128)
+
+
+class TestTheCardsClearVu(unittest.TestCase):
+    """12/19: the wood finder on the card's recordings, ClearVu read by its fields (decode()'s offset is the CHIRP's)."""
+
+    def test_only_beam_four_in_the_windows_on_the_chirps_clock(self):
+        s = np.r_[np.full(10, 40000), np.linspace(100, 3000, 54)]   # a bright transmit band, then the water
+        pings = []
+        for k in range(400):
+            pings.append((100 * k, 1, 20.0, 30.0, np.full(64, 7)))
+            pings.append((100 * k + 5, 4, 20.0, 30.0, s))
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, 'X.RSD')
+            fake_rsd(p, pings)
+            r = W.rsd_clearvu(p, 1000.0, [(10.0, 20.0)])    # the CHIRP's offset: 1 s
+            self.assertIsNotNone(r)
+            t, Z, E, D = r
+            self.assertTrue(np.all((t >= 10.0) & (t <= 20.0)))
+            self.assertEqual(len(t), 100)                     # pings 90-189, every 0.1 s
+            self.assertAlmostEqual(t[0], 10.005)
+            self.assertAlmostEqual(float(np.median(D)), 20.0, places=2)
+            self.assertAlmostEqual(Z[-1], 29.95, places=2)
+            self.assertTrue(np.all(E[:, Z < 1.0] == 0))       # no bright bar at the top
+            self.assertGreater(E[0, -20], E[0, 60])           # the ramp: brighter deeper
+            self.assertIsNone(W.rsd_clearvu(p, 1000.0, [(500.0, 600.0)]))   # nothing in that window
+
+    def test_a_card_with_no_clearvu(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, 'X.RSD')
+            fake_rsd(p, [(100 * k, 1, 20.0, 30.0, np.full(64, 7)) for k in range(400)])
+            self.assertIsNone(W.rsd_clearvu(p, 0.0, [(0.0, 40.0)]))
+
+
+class TestTheWords(unittest.TestCase):
+    def test_grass_is_a_kind_and_the_first_look(self):
+        text = W.prompt_text()
+        if text is None:
+            self.skipTest("the kit's prompt.txt is not beside the repo")
+        self.assertIn('"grass": weeds or grass', text)
+        self.assertIn('| "grass" |', text)
+        self.assertIn('Grass and weeds draw', text)
+        self.assertNotIn('river in South Carolina', text.replace('lake or river in South Carolina', ''))
+        self.assertTrue(W.first_look({'looks': 2, 'height_ft': 1.0}))
+        self.assertTrue(W.first_look({'looks': 1, 'height_ft': 2.0}))
+        self.assertFalse(W.first_look({'looks': 1, 'height_ft': 1.9}))
+
+
+class TestTheRead(unittest.TestCase):
+    def test_parse_and_an_old_answer_is_not_taken_for_a_new_candidate(self):
+        self.assertEqual(W.parse('```json\n{"kind": "wood", "top_ft": 14.2}\n```')['top_ft'], 14.2)
+        self.assertIsNone(W.parse('no object here'))
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'wood'))
+            cands = [{'no': 1, 't': 100.0, 'picture': 'img\\w01.jpg', 'clearvu': True},
+                     {'no': 2, 't': 200.0, 'picture': 'img\\w02.jpg', 'clearvu': True},
+                     {'no': 3, 't': 300.0, 'picture': 'img\\w03.jpg', 'clearvu': False}]
+            def put(name, obj):
+                with open(os.path.join(tmp, 'wood', name), 'w', encoding='utf-8') as fh:
+                    fh.write(obj if isinstance(obj, str) else json.dumps(obj))
+            put('candidates.json', {'candidates': cands})
+            put('prompt.txt', 'words')
+            # w01 answered for this candidate; w02's answer was for one found at another time (the trip found again).
+            put('answers.json', {'w01': {'t': 100.0, 'parsed': {'kind': 'wood'}}, 'w02': {'t': 950.0, 'parsed': {'kind': 'fish'}}})
+            r = W.read(tmp, dry=True)
+            self.assertEqual(r['answered'], 1)
+            self.assertEqual(r['left'], 1, 'w02 asked again; w03 (the CHIRP alone) never sent')
+
+
 if __name__ == '__main__':
     unittest.main()
