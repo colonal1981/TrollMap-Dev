@@ -62,13 +62,19 @@ async function render() {
     + `display:flex;flex-direction:column;gap:2px">`
     + (i ? `<div style="font-weight:700">${esc(c.title)}</div>` : '')
     + c.lines.map((l) => `<div>${esc(l)}</div>`).join('')
+    + (c.bites && c.bites.length
+      ? `<details style="margin-top:2px"><summary style="cursor:pointer">Bites (${c.bites.length})`
+        + '</summary>'
+        + (c.bitesNote ? `<div style="color:var(--muted);margin:2px 0">${esc(c.bitesNote)}</div>` : '')
+        + c.bites.map((l) => `<div>${esc(l)}</div>`).join('') + '</details>'
+      : '')
     + `<div style="font-size:11px;margin-top:2px;color:${c.usable ? 'var(--accent2)' : 'var(--muted)'}">`
     + `${esc(c.plan)}</div></div>`;
   body.innerHTML = one(top, 0)
     + (cards.length > 1
       ? `<details style="margin-top:8px"><summary style="cursor:pointer;font-size:11px;color:var(--muted)">`
         + `Earlier trips (${cards.length - 1})</summary>`
-        + cards.slice(1, 11).map((c) => one(c, 1)).join('') + '</details>'
+        + cards.slice(1).map((c) => one(c, 1)).join('') + '</details>'
       : '');
   // THE MORNING AFTER: open by itself on the trip's day and the day after (mine), shut otherwise unless he opens it.
   if (top.fresh && !card.dataset.opened) { card.open = true; card.dataset.opened = '1'; }

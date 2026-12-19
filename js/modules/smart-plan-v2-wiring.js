@@ -54,6 +54,7 @@ import { stepTimer, timingNote } from '../utils/step-timer.js';
 import { tiedOnNow } from '../utils/tied-on.js';
 import { boatForPlan } from './on-the-boat-ui.js';
 import { hisSonarFor } from './trip-sonar.js';
+import { sonarFloor } from '../utils/trip-summary.js';
 
 export { depthBandFor, usableAhFrom };
 
@@ -415,8 +416,9 @@ export async function runSmartPlanV2(opts = {}) {
       // registry limnology record may beat the profile's copy. One number, read once, used by the
       // gate that decides which baits the model is even shown.
       // AND THE TRIP'S DATE, because a cast only stands for its own month -- see oxygenFloorFt().
-      oxygenFloorFor: (pf) => oxygenFloorFt(researched,
-        regLim ? { ...(pf || {}), limnology: regLim } : pf, date),
+      // And not where his own sonar on this water had fish below it (sonarFloor(), trip-summary.js, 12/19).
+      oxygenFloorFor: (pf) => sonarFloor(depth, oxygenFloorFt(researched,
+        regLim ? { ...(pf || {}), limnology: regLim } : pf, date)),
       // The live surface reading and where it came from, for the squeeze block -- see
       // researchIntel(). Same value season is derived from.
       intelFor: (packFacts) => researchIntel(researched, species, season, Date.now(),

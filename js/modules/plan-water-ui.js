@@ -93,6 +93,7 @@ import { stepTimer, timingNote } from '../utils/step-timer.js';
 import { tiedOnNow } from '../utils/tied-on.js';
 import { boatForPlan } from './on-the-boat-ui.js';
 import { hisSonarFor } from './trip-sonar.js';
+import { sonarFloor } from '../utils/trip-summary.js';
 
 const $ = (id) => document.getElementById(id);
 const mi = (m) => m / 1609.34;
@@ -1292,7 +1293,8 @@ export async function findWater() {
     // plan-prompt.js stands on this one number and nothing else; without it Pick Water would
     // keep offering the whole box while Smart Plan filtered it, which is two apps.
     // With the trip's date: a cast only stands for its own month -- see oxygenFloorFt().
-    oxygenFloorFor: (pf) => oxygenFloorFt(researched, pf, date),
+    // And not where his own sonar on this water had fish below it (sonarFloor(), trip-summary.js, 12/19).
+    oxygenFloorFor: (pf) => sonarFloor(depth, oxygenFloorFt(researched, pf, date)),
     // THE SAME READING getSeason() IS KEYED ON, HANDED TO THE BLOCK THAT NEEDS IT. The squeeze
     // needs the live surface temperature and its provenance -- a tailwater gauge is not the lake
     // and the sentence says so rather than quietly treating it as one.

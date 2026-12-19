@@ -214,6 +214,8 @@ export function withHisSonar(depth, trips, { lakeName, when, lakeOf, species } =
   const had = depth && Array.isArray(depth.band)
     ? `${depth.band[0]}-${depth.band[1]} ft (${depth.basis || depth.source || 'the research'})` : null;
   const band = sonarBand(s);
+  const deep = fin(rec.marks_depth_ft_p90) ? rec.marks_depth_ft_p90 : null;
+  const bites = bitesSentence(rec.bites_summary);
   return {
     ...(depth || {}),
     band,
@@ -228,11 +230,56 @@ export function withHisSonar(depth, trips, { lakeName, when, lakeOf, species } =
     researchBand: (depth && depth.band) || null,
     researchBasis: (depth && depth.basis) || null,
     hisSonar: { trip: rec.trip, day, days, water, of: s.of, n: s.n, fishFt: s.fishFt, midFt: s.midFt,
-                waterFt: s.waterFt, share: s.share },
+                waterFt: s.waterFt, share: s.share, deepestFt: deep, layers: Array.isArray(rec.layers) ? rec.layers : null,
+                bites: rec.bites_summary || null },
     sonarNote: `HIS OWN SONAR on this water, ${shortDay(day)} (${ago}): ${quote}. That is every fish the sonar `
-      + `showed, not only ${sp}${had ? `; without it the plan's answer for ${sp} was ${had}` : ''}. `
-      + `Start the baits at the sonar's depth and let the sounder over the first pass say whether they have moved.`,
+      + `showed, not only ${sp}${had ? `; without it the plan's answer for ${sp} was ${had}` : ''}.`
+      + (deep != null ? ` The deepest tenth of the marks were below ${ft(deep)} ft.` : '')
+      + (bites ? ` ${bites}` : '')
+      + ` Start the baits at the sonar's depth and let the sounder over the first pass say whether they have moved.`,
   };
+}
+
+/**
+ * The day's bites in one sentence (trip_reader.py's bites_summary): where the arches sat in the minute and a half before
+ * them, over what water, at what speed. '' with no bite on the sonar.
+ */
+export function bitesSentence(bs) {
+  if (!bs || !bs.with_sonar) return '';
+  const q = bs.arches_ft_q || bs.marks_ft_q;
+  const parts = [];
+  if (Array.isArray(q)) parts.push(`the ${bs.arches_ft_q ? 'arches' : 'marks'} sat at ${ft(q[0])}-${ft(q[2])} ft`);
+  if (Array.isArray(bs.bottom_ft_q)) parts.push(`over ${ft(bs.bottom_ft_q[0])}-${ft(bs.bottom_ft_q[2])} ft of water`);
+  if (Array.isArray(bs.mph_q)) parts.push(`at ${ft(bs.mph_q[0])}-${ft(bs.mph_q[2])} mph`);
+  if (!parts.length) return '';
+  const n = bs.with_sonar;
+  return `Before his ${n} bite${n === 1 ? '' : 's'} that day (fish caught and bites missed), ${parts.join(', ')}.`;
+}
+
+// ── HOW DEEP THE FISH WENT, AGAINST THE OXYGEN LINE (next step 3, 12/19) ─────────────────────────────────────────────
+// The thermocline itself could not be read off his recordings (trip_reader.py says why). What they do measure is
+// where the fish were, and 9/26 is why it matters: one July cast put Wateree's oxygen line at 19.7 ft, it capped the
+// baits, and his sonar that day had 48% of the targets below it. A plan on the same water within two weeks of a trip
+// whose marks went below the line, one in ten of them or more (mine), does not cut the baits at that line; the
+// research's line still goes to the model with its dates, and the note above says how deep the fish went.
+export const FLOOR_SHARE = 0.1;
+
+/** Of the trip's marks (its 2 ft layers), how many sat below `ftDown`: {below, total}. */
+export function marksBelow(layers, ftDown) {
+  let below = 0, total = 0;
+  for (const l of layers || []) {
+    if (!l || !fin(l.from_ft) || !fin(l.marks)) continue;
+    total += l.marks;
+    if (l.from_ft + 1 > ftDown) below += l.marks;
+  }
+  return { below, total };
+}
+
+/** The oxygen floor a plan cuts baits at, given his sonar: null where his fish went below it. */
+export function sonarFloor(depth, floorFt) {
+  if (!fin(floorFt) || !depth || !depth.hisSonar || !Array.isArray(depth.hisSonar.layers)) return floorFt;
+  const { below, total } = marksBelow(depth.hisSonar.layers, floorFt);
+  return total >= MIN_MARKS && below / total >= FLOOR_SHARE ? null : floorFt;
 }
 
 /**
@@ -252,7 +299,8 @@ export function tripCard(rec, water, { now = new Date() } = {}) {
   if (rng(rec.water_f)) first.push(`water ${rng(rec.water_f)} \u00b0F`);
   if (first.length) lines.push(first.join('; ') + '.');
   if (fin(rec.marks)) {
-    lines.push(rec.marks ? `${rec.marks} marks at trolling speed, ${rec.solid_arches || 0} of them solid arches `
+    const int = (v) => Number(v || 0).toLocaleString('en-US');
+    lines.push(rec.marks ? `${int(rec.marks)} marks at trolling speed, ${int(rec.solid_arches)} of them solid arches `
       + '(the bigger marks).' : 'No marks at trolling speed.');
   }
   if (s) {
@@ -265,15 +313,76 @@ export function tripCard(rec, water, { now = new Date() } = {}) {
     lines.push(`Thickest: ${ft(dz.from_ft)}-${ft(dz.to_ft)} ft, ${dz.times_average.toFixed(1)} times the trip's `
       + `average for the ${dz.of}.`);
   }
+  if (fin(rec.marks_depth_ft_p90)) lines.push(`The deepest tenth of the marks were below ${ft(rec.marks_depth_ft_p90)} ft.`);
   const hours = (rec.by_hour || []).filter((h) => h && h.marks);
   if (hours.length > 1) {
     lines.push('By hour: ' + hours.map((h) => `${pad(h.hour)}:00 ${h.marks} (${h.arches || 0} arches)`).join(', ') + '.');
   }
+  // WOOD (step 4): what stood up off the bottom under the boat, found on the PC; the read is his call.
+  const w = rec.wood;
+  if (w && fin(w.candidates) && w.candidates > 0) {
+    lines.push(`${w.candidates} thing${w.candidates === 1 ? '' : 's'} stood up off the bottom under the boat: `
+      + (w.answered ? `${w.answered} read so far.` : 'wood or fish, not read yet (the pictures are on the PC).'));
+  }
+  const cells = rec.depths && Array.isArray(rec.depths.pts) ? rec.depths.pts.length : 0;
+  if (cells) lines.push(`His depths: ${cells.toLocaleString('en-US')} squares of ${rec.depths.cell_m || 10} m on the map (My depths).`);
+  // THE BITES (step 6), one line each, and the day's in one sentence.
+  const bites = (rec.bites || []).map(biteLine);
+  const bitesNote = bitesSentence(rec.bites_summary);
   const plan = !water ? "Not near a landing the planner knows, so no plan reads it."
     : !s ? `Too few marks for a plan to read (it takes ${MIN_MARKS}).`
     : `A plan on ${water} for a day up to ${shortDay(addDays(day, SONAR_DAYS))} starts its fish depth from these, `
       + "not from the research's.";
   const age = daysBetween(day, dayOf(now));
-  return { day, title: shortDay(day) + (water ? ` \u00b7 ${water}` : ''), lines, plan,
+  return { day, title: shortDay(day) + (water ? ` \u00b7 ${water}` : ''), lines, plan, bites, bitesNote,
            fresh: age >= 0 && age <= 1, usable: !!(water && s) };
+}
+
+/** One bite on the card: '08:55 0047 Striped Bass 18.75": bottom 31.8 ft, 2.2 mph; 6 arches at 27.2-29.2 ft before it'. */
+export function biteLine(b) {
+  const what = b.kind === 'catch' ? `${b.species || 'fish'}${b.length_in ? ` ${b.length_in}"` : ''}`
+    : b.kind === 'missed bite' ? 'missed bite' : 'pause press, nothing logged';
+  const head = `${String(b.time || '').slice(0, 5)}${b.name ? ` ${b.name}` : ''} ${what}`;
+  if (!b.sonar) return `${head}: no sonar recording at the time.`;
+  const bits = [];
+  if (Array.isArray(b.bottom_ft)) bits.push(`bottom ${ft(b.bottom_ft[1])} ft`);
+  if (fin(b.mph)) bits.push(`${ft(b.mph)} mph`);
+  if (fin(b.turn_deg) && b.turn_deg >= 15) bits.push(`turning (${b.turn_deg}\u00b0)`);
+  const mk = Array.isArray(b.marks) ? b.marks : [];
+  const ar = mk.filter((m) => m && m[2]).map((m) => m[1]);
+  const under = !mk.length ? 'no marks before it'
+    : ar.length ? `${ar.length} arch${ar.length === 1 ? '' : 'es'} at `
+      + `${Math.min(...ar) === Math.max(...ar) ? ft(ar[0]) : `${ft(Math.min(...ar))}-${ft(Math.max(...ar))}`} ft before it`
+    : `${mk.length} mark${mk.length === 1 ? '' : 's'} before it, no arches`;
+  return `${head}: ${bits.join(', ')}; ${under}.`;
+}
+
+// ── HIS OWN DEPTHS (next step 5, 12/19) ─────────────────────────────────────────────────────────────────────────────
+// Every trip's bottom under the boat, one middle reading a 10 m square (trip_reader.py), drawn on the map by
+// js/modules/my-depths.js. As the sounder read it that day: the water level that day is in it, so a square read on two
+// days at two levels reads two depths, and the newer is drawn on top with its date on it.
+
+/** Every trip's squares, oldest trip first so the newest draws last: [{lon, lat, ft, n, day}]. */
+export function myDepthPoints(trips) {
+  const out = [];
+  const list = (trips || []).filter((r) => r && r.depths && Array.isArray(r.depths.pts)).slice()
+    .sort((a, b) => (tripDay(a) < tripDay(b) ? -1 : tripDay(a) > tripDay(b) ? 1 : 0));
+  for (const r of list) {
+    const day = tripDay(r);
+    for (const p of r.depths.pts) {
+      if (Array.isArray(p) && fin(p[0]) && fin(p[1]) && fin(p[2])) out.push({ lon: p[0], lat: p[1], ft: p[2], n: p[3] || 1, day });
+    }
+  }
+  return out;
+}
+
+// Shallow to deep, light to dark blue, in the feet a troller reads water by. The steps are mine.
+export const DEPTH_STEPS = [
+  [5, '#c6ecff'], [10, '#8fd3fb'], [15, '#55b4ef'], [20, '#2f8fdc'], [30, '#1f69bd'], [40, '#174a94'], [Infinity, '#0e2a5e'],
+];
+
+/** The colour for a depth in feet. */
+export function depthColor(ftDown) {
+  for (const [upTo, c] of DEPTH_STEPS) if (ftDown < upTo) return c;
+  return DEPTH_STEPS[DEPTH_STEPS.length - 1][1];
 }

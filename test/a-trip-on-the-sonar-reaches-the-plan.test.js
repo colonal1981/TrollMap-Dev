@@ -183,7 +183,124 @@ describe('a trip on the sonar reaches the plan', () => {
     assert.match(py, /rec\['kind'\] = 'trip_summary'/);
     assert.match(py, /'User-Agent': 'TrollMap-trip-reader\/1'/);
     assert.match(py, /strftime\('%Y-%m-%dT%H:%M:%S\.%f'\)\[:-3\] \+ 'Z'/);
-    assert.match(py, /rec = \{k: v for k, v in summary\.items\(\) if k != 'track'\}/);
+    assert.match(py, /rec = \{k: v for k, v in summary\.items\(\) if k not in \('track', 'arch_spots'\)\}/);
     assert.equal(TRIP_KIND, 'trip_summary');
+  });
+});
+
+// ── 12/19: the rest of the next steps ("Just keep going we will do one push and look by me when you are done") ──────
+import { sinceParam, nextHighWater, SINCE_MARGIN_MS } from '../js/utils/sync-since.js';
+import {
+  marksBelow, sonarFloor, FLOOR_SHARE, bitesSentence, biteLine, myDepthPoints, depthColor, DEPTH_STEPS,
+} from '../js/utils/trip-summary.js';
+
+// 30 Nov on Wateree as the reader gave it (its bites, the deepest tenth, layers in short), on the same stand-in ramp.
+const LAYERS = [
+  { from_ft: 15.5, marks: 100, arches: 10 }, { from_ft: 19.5, marks: 300, arches: 60 },
+  { from_ft: 25.5, marks: 900, arches: 300 }, { from_ft: 29.5, marks: 700, arches: 250 },
+];
+const BS = { bites: 12, with_sonar: 12, arches_ft_q: [25.8, 28.3, 30.1], marks_ft_q: [22, 27, 30],
+             bottom_ft_q: [27.8, 32.6, 34.2], mph_q: [1.9, 2.0, 2.1] };
+const BITE = { kind: 'catch', name: '0047', t: 1796200527, time: '08:55:27', species: 'Striped Bass', length_in: '18.75',
+               sonar: true, bottom_ft: [31, 31.8, 32.5], mph: 2.2, turn_deg: 7,
+               marks: [[-85, 29.2, true], [-80, 26.8, false], [-50, 27.8, true], [-12, 27.2, true]] };
+
+describe('the rest of the steps: only what changed, how deep the fish went, the bites, the wood, his depths', () => {
+  it('asks the Worker for what changed since the last look, as the rows spell time, ten minutes early', () => {
+    assert.equal(sinceParam(0), null);
+    assert.equal(sinceParam(undefined), null);
+    const ms = Date.parse('2026-12-19T12:00:00.000Z');
+    assert.equal(sinceParam(ms), '2026-12-19T11:50:00.000Z');
+    assert.equal(sinceParam('2026-12-19T12:00:00.000Z'), '2026-12-19T11:50:00.000Z');
+    assert.equal(SINCE_MARGIN_MS, 600000);
+    // The mark is the newest row taken, held back to just before a row the pull missed.
+    assert.equal(nextHighWater(5000), 5000);
+    assert.equal(nextHighWater(5000, 3000), 2999);
+    assert.equal(nextHighWater(5000, 9000), 5000);
+    assert.equal(nextHighWater(NaN), 0);
+    const sync = readFileSync(new URL('../js/modules/cloud-sync.js', import.meta.url), 'utf8');
+    assert.match(sync, /const since = sinceParam\(localLastSync\);/);
+    assert.match(sync, /since=\$\{encodeURIComponent\(since\)\}/);
+    assert.match(sync, /value: nextHighWater\(latestTimestamp, oldestMissed\)/);
+    assert.doesNotMatch(sync, /meta\.lastModified > latestTimestamp/);
+  });
+
+  it("does not cut the baits at an oxygen line his own fish went below", () => {
+    assert.deepEqual(marksBelow(LAYERS, 19.7), { below: 1900, total: 2000 });
+    const d = { band: [24, 31], hisSonar: { layers: LAYERS } };
+    assert.equal(sonarFloor(d, 19.7), null);
+    // A line under nearly all of them stands.
+    assert.equal(sonarFloor(d, 35), 35);
+    // With no sonar, no floor, or too few marks, the floor is what it was.
+    assert.equal(sonarFloor({ band: [24, 31] }, 19.7), 19.7);
+    assert.equal(sonarFloor(d, null), null);
+    assert.equal(sonarFloor({ hisSonar: { layers: [{ from_ft: 25.5, marks: 5 }] } }, 19.7), 19.7);
+    assert.equal(FLOOR_SHARE, 0.1);
+    for (const f of ['plan-water-ui.js', 'smart-plan-v2-wiring.js']) {
+      const src = readFileSync(new URL(`../js/modules/${f}`, import.meta.url), 'utf8');
+      assert.match(src, /oxygenFloorFor: \(pf\) => sonarFloor\(depth, oxygenFloorFt\(researched,/, f);
+    }
+  });
+
+  it("says in the plan how deep the fish went and where they were before his bites", () => {
+    const rec = trip({ marks_depth_ft_p90: 33.5, bites_summary: BS, layers: LAYERS });
+    const d = withHisSonar(RESEARCH, [rec], { lakeName: 'Lake Wateree, SC', when: '2026-12-21', lakeOf, species: 'Striped Bass' });
+    assert.match(d.sonarNote, /The deepest tenth of the marks were below 33\.5 ft\./);
+    assert.match(d.sonarNote, /Before his 12 bites that day \(fish caught and bites missed\), the arches sat at 25\.8-30\.1 ft, over 27\.8-34\.2 ft of water, at 1\.9-2\.1 mph\./);
+    assert.equal(d.hisSonar.deepestFt, 33.5);
+    assert.equal(d.hisSonar.layers, LAYERS);
+    assert.equal(bitesSentence(null), '');
+    assert.equal(bitesSentence({ with_sonar: 0 }), '');
+  });
+
+  it('puts each bite, the wood found and his depths on the card', () => {
+    assert.equal(biteLine(BITE), '08:55 0047 Striped Bass 18.75": bottom 31.8 ft, 2.2 mph; 3 arches at 27.2-29.2 ft before it.');
+    assert.equal(biteLine({ ...BITE, turn_deg: 18 }), '08:55 0047 Striped Bass 18.75": bottom 31.8 ft, 2.2 mph, turning (18\u00b0); 3 arches at 27.2-29.2 ft before it.');
+    assert.equal(biteLine({ kind: 'missed bite', name: '0051', time: '10:41:25', sonar: false }), '10:41 0051 missed bite: no sonar recording at the time.');
+    assert.equal(biteLine({ kind: 'pause press', time: '07:47:27', sonar: true, bottom_ft: [20, 21, 22], mph: 1.5, marks: [] }),
+                 '07:47 pause press, nothing logged: bottom 21 ft, 1.5 mph; no marks before it.');
+    const c = tripCard(trip({ marks_depth_ft_p90: 9.8, bites: [BITE], bites_summary: BS,
+                              wood: { candidates: 9, pictured: 9, answered: 0 }, depths: { cell_m: 10, pts: [[-80.7, 34.3, 31.2, 4]] } }),
+                       'Lake Wateree, SC');
+    assert.ok(c.lines.includes('The deepest tenth of the marks were below 9.8 ft.'));
+    assert.ok(c.lines.includes('9 things stood up off the bottom under the boat: wood or fish, not read yet (the pictures are on the PC).'));
+    assert.ok(c.lines.includes('His depths: 1 squares of 10 m on the map (My depths).'));
+    assert.deepEqual(c.bites, [biteLine(BITE)]);
+    assert.match(c.bitesNote, /^Before his 12 bites that day/);
+    const html = readFileSync(new URL('../js/modules/trip-sonar.js', import.meta.url), 'utf8');
+    assert.match(html, /Bites \(\$\{c\.bites\.length\}\)/);
+  });
+
+  it("draws his depths, the newest trip on top, light for shallow and dark for deep", () => {
+    const older = trip({ trip: '5Dec26_Trip', date: '2026-12-05', depths: { cell_m: 10, pts: [[-80.7, 34.3, 30.1, 3]] } });
+    const newer = trip({ depths: { cell_m: 10, pts: [[-80.7, 34.3, 29.0, 5], [-80.7, 34.3, 'x', 1]] } });
+    const pts = myDepthPoints([newer, older, { kind: TRIP_KIND, trip: '1Dec26_Trip' }]);
+    assert.deepEqual(pts.map((p) => [p.ft, p.day]), [[30.1, '2026-12-05'], [29, '2026-12-18']]);
+    assert.equal(depthColor(3), DEPTH_STEPS[0][1]);
+    assert.equal(depthColor(25), DEPTH_STEPS[4][1]);
+    assert.equal(depthColor(80), DEPTH_STEPS[DEPTH_STEPS.length - 1][1]);
+    const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
+    assert.match(main, /import '\.\/modules\/my-depths\.js';/);
+    const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    assert.match(html, /<button id="btnShowMyDepths"/);
+    const mod = readFileSync(new URL('../js/modules/my-depths.js', import.meta.url), 'utf8');
+    assert.match(mod, /button: 'btnShowMyDepths'/);
+    assert.match(mod, /L\.canvas\(/);
+  });
+
+  it('is read on the PC for every trip, card or TrollMap, and sends his depths but not the track or the arch spots', () => {
+    const py = readFileSync(new URL('../Scripts/trip_reader.py', import.meta.url), 'utf8');
+    assert.match(py, /def rsd_recordings\(folder, rsds, a, say\):/);
+    assert.match(py, /def bites_for\(folder, day, secs, all_marks, say\):/);
+    assert.match(py, /m\.get\('label'\) != 'missed_bite'/);
+    assert.match(py, /STOP pause/);
+    assert.match(py, /summary\['depths'\] = \{'cell_m': CELL_M, 'pts': depth_cells\(secs\)\}/);
+    assert.match(py, /rec = \{k: v for k, v in summary\.items\(\) if k not in \('track', 'arch_spots'\)\}/);
+    assert.match(py, /summary\['marks_depth_ft_p90'\]/);
+    const wood = readFileSync(new URL('../Scripts/wood_from_trip.py', import.meta.url), 'utf8');
+    assert.match(wood, /STAND_FT, GAP_FT, LEVEL = 0\.8, 0\.5, 0\.75/);
+    assert.match(wood, /RUN_MAX_M, FLAT_FT, FLAT_S, MIN_PINGS = 12\.0, 1\.0, 3\.0, 3/);
+    // Nothing in it sends: the read is his call.
+    assert.doesNotMatch(wood, /urlopen|urllib|requests\./);
   });
 });

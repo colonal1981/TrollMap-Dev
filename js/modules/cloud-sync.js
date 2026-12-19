@@ -25,6 +25,7 @@ import { state, CF_WORKER_URL } from '../core/state.js';
 import { get as dbGet, put as dbPut, getAll as dbGetAll, isReady as dbIsReady, tryPut, tryDel } from '../utils/db.js';
 import { SYNC_TOKEN } from '../utils/worker-auth.js';
 import { mergeJournals, isCatch } from '../utils/journal-merge.js';
+import { sinceParam, nextHighWater, SINCE_MARGIN_MS } from '../utils/sync-since.js';
 
 // The token lives in utils/worker-auth.js. It was spelled out here AND, differently, in
 // plan-builder.js -- `trollmap-sync-9a8b7c6d5e`, which the worker rejected on every call.
@@ -57,6 +58,9 @@ const STORE_BY_TYPE = {
   // `settings`, read by the "Your sonar" card and the plan on that water (trip-summary.js).
   trip: 'settings',
 };
+
+// ONLY WHAT CHANGED (12/19): see js/utils/sync-since.js for why every load used to pull every record.
+export { sinceParam, nextHighWater, SINCE_MARGIN_MS };
 
 const statusEl = () => document.getElementById('syncStatus');
 
@@ -289,9 +293,10 @@ export async function pullUpdatesOnLoad() {
     const localRec = await dbGet('settings', 'lastSyncTimestamp');
     const localLastSync = localRec?.value || 0;
 
-    // 1. Ask server for the list of updates since our timestamp.
-    const listUrl = localLastSync
-      ? `${CF_WORKER_URL}/sync/list-updates?since=${localLastSync}`
+    // 1. Ask server for the list of updates since our timestamp -- as the text the rows carry (see sinceParam()).
+    const since = sinceParam(localLastSync);
+    const listUrl = since
+      ? `${CF_WORKER_URL}/sync/list-updates?since=${encodeURIComponent(since)}`
       : `${CF_WORKER_URL}/sync/list-updates`;
     const res = await fetch(listUrl, {
       headers: { 'X-Sync-Token': SYNC_TOKEN },
@@ -314,7 +319,10 @@ export async function pullUpdatesOnLoad() {
     console.log(`⬇️ ${serverItems.length} update(s) from cloud.`);
     setStatus(`Pulling ${serverItems.length} update(s)…`);
 
-    let latestTimestamp = localLastSync;
+    // In ms, as stored. An item this pull could not take (a failed fetch, a type this page does not know) holds the
+    // mark back to just before it, so the next load asks again. See nextHighWater().
+    let latestTimestamp = typeof localLastSync === 'number' ? localLastSync : (Date.parse(localLastSync) || 0);
+    let oldestMissed = Infinity;
     let merged = [];
 
     // 2. Fetch each newer item (in the future, the server should
@@ -324,7 +332,7 @@ export async function pullUpdatesOnLoad() {
         const itemRes = await fetch(`${CF_WORKER_URL}/sync/item/${meta.key}`, {
           headers: { 'X-Sync-Token': SYNC_TOKEN },
         });
-        if (!itemRes.ok) continue;
+        if (!itemRes.ok) { oldestMissed = Math.min(oldestMissed, Date.parse(meta.lastModified) || 0); continue; }
         const data = await itemRes.json();
 
         const [type, ...idParts] = meta.key.split('/');
@@ -332,6 +340,7 @@ export async function pullUpdatesOnLoad() {
         const store = STORE_BY_TYPE[type];
         if (!store) {
           console.warn(`Unknown sync type: ${type}`);
+          oldestMissed = Math.min(oldestMissed, Date.parse(meta.lastModified) || 0);
           continue;
         }
 
@@ -395,20 +404,18 @@ export async function pullUpdatesOnLoad() {
           merged.push({ type, id, deleted: false });
         }
 
-        if (meta.lastModified && meta.lastModified > latestTimestamp) {
-          latestTimestamp = meta.lastModified;
-        }
+        const ms = Date.parse(meta.lastModified);
+        if (Number.isFinite(ms) && ms > latestTimestamp) latestTimestamp = ms;
       } catch (err) {
         console.warn(`Failed to pull ${meta.key}:`, err);
+        oldestMissed = Math.min(oldestMissed, Date.parse(meta.lastModified) || 0);
       }
     }
 
     // 3. Update our high-water mark.
     await dbPut('settings', {
       key: 'lastSyncTimestamp',
-      value: typeof latestTimestamp === 'string'
-        ? new Date(latestTimestamp).getTime()
-        : latestTimestamp,
+      value: nextHighWater(latestTimestamp, oldestMissed),
     });
 
     // 4. Drain any pending offline writes from earlier.

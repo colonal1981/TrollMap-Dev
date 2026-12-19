@@ -31,7 +31,7 @@ Worker not taking trips yet). A recording with no time and place, or nothing at 
     python scripts\\trip_reader.py F:\\TrollMapPipeline\\18Dec26_Trip --no-send       (read, keep it on the PC)
 """
 import argparse, glob, hashlib, json, os, re, struct, sys
-import urllib.error, urllib.request
+import urllib.error, urllib.parse, urllib.request
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
@@ -212,34 +212,19 @@ def line_up_by_depth(d, fx, guess_ms):
     return (best[1], best[0]) if best else (guess_ms, None)
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('folder')
-    ap.add_argument('--from', dest='t_from', help='HH:MM, only from then (a check against a card recording)')
-    ap.add_argument('--to', dest='t_to', help='HH:MM, only to then')
-    ap.add_argument('--slow', type=float, default=3.0, help='trolling is under this (mph); 3 as sonar_depths without a plan')
-    ap.add_argument('--out', help='write the summary under this name instead of trip_summary (never sent to the app)')
-    ap.add_argument('--send-only', action='store_true', help='read nothing; send this trip\'s summary (and any unsent beside it)')
-    ap.add_argument('--no-send', action='store_true', help='keep the summary on the PC')
-    a = ap.parse_args()
-    folder = os.path.normpath(a.folder)
-    if a.send_only:
-        send_pending(folder)
-        return
-    bins = sorted(glob.glob(os.path.join(folder, 'sonar', 'echomap_cols_*.bin')))
-    if not bins:
-        sys.exit(f'No TrollMap recordings in {folder}\\sonar')
-    L = []
-    say = L.append
-    say('Personal use only, not for distribution or resale; not for navigation.')
-    say(f'TRIP SUMMARY -- {os.path.basename(folder)}, from TrollMap\'s own sonar recordings')
+def in_window(t, started, a):
+    """--from / --to, on the recording's own day."""
+    keep = np.ones(len(t), bool)
+    for hhmm, side in ((a.t_from, 1), (a.t_to, -1)):
+        if hhmm:
+            hh, mm = map(int, hhmm.split(':'))
+            edge = started.replace(hour=hh, minute=mm, second=0).timestamp()
+            keep &= (t >= edge) if side > 0 else (t <= edge)
+    return keep
 
-    keys = ('all', 'big')
-    day = {'dist': np.zeros(len(S.LAYERS)), 'all': np.zeros(len(S.LAYERS)), 'big': np.zeros(len(S.LAYERS))}
-    per_hour = defaultdict(lambda: {'dist': np.zeros(len(S.LAYERS)), 'all': np.zeros(len(S.LAYERS)), 'big': np.zeros(len(S.LAYERS))})
-    all_marks, track, temps, bottoms, zones = [], [], [], [], set()
-    files_out, slow_s, rec_s = [], 0.0, 0.0
-    t_first, t_last = None, None
+
+def bin_recordings(folder, bins, a, say):
+    """TrollMap's own recordings, one at a time, with the time and place each column was made."""
     for path in bins:
         name = os.path.basename(path)
         stamp = re.search(r'(\d{8})_(\d{6})', name)
@@ -272,23 +257,306 @@ def main():
             how = f'no fix records (before 1.8); {logname}\'s ECHO lines, lined up by the bottom' + \
                   (f' (median {err:.2f} ft apart)' if err is not None else ' (not checked: too few depths)')
         t = (d['clock'] + off) / 1000.0
-        keep = np.ones(len(t), bool)
-        for hhmm, side in ((a.t_from, 1), (a.t_to, -1)):
-            if hhmm:
-                hh, mm = map(int, hhmm.split(':'))
-                edge = started.replace(hour=hh, minute=mm, second=0).timestamp()
-                keep &= (t >= edge) if side > 0 else (t <= edge)
+        keep = in_window(t, started, a)
         if keep.sum() < 200:
             say(f'{name}: under 200 columns in the window asked for; skipped'); continue
-        for k in ('clock', 'D', 'R', 'n'):
+        for k in ('clock', 'D', 'R', 'n', 'cols'):
             d[k] = d[k][keep]
-        d['cols'] = d['cols'][keep]
         t = t[keep]
         wt = where[:, 0] / 1000.0
         lat = np.interp(t, wt, where[:, 1]); lon = np.interp(t, wt, where[:, 2])
         d['lat'], d['lon'] = lat, lon
         log = where[:, :3].copy(); log[:, 0] = wt
         log = log[np.isfinite(log[:, 1]) & np.isfinite(log[:, 2])]
+        inrec = (wt >= t[0]) & (wt <= t[-1])
+        tf = where[inrec, 4][np.isfinite(where[inrec, 4])]
+        yield {'name': name, 'ch': ch, 'd': d, 't': t, 'lat': lat, 'lon': lon, 'log': log, 'how': how,
+               'temps': tf.tolist()}
+
+
+def rsd_recordings(folder, rsds, a, say):
+    """THE CARD'S RECORDINGS (.RSD), for a trip made before TrollMap recorded: every trip on the drive from 9/26 to
+    12/5 (12/19). Read with sonar_depths.py's own decoder and clock rule, the same pings (12/18: the Wi-Fi recording is
+    the card's, ping for ping). Time and speed from the unit's GPX track when the folder has one; the place from each
+    ping's own position. The water temperature is in each ping, in Celsius."""
+    gpx, why, glog, _ = S.pick_gpx(folder, rsds)
+    say(f'Track: {os.path.basename(gpx)} ({why})' if gpx
+        else f'Track: none ({why}); time from each file\'s name, speed from its own positions')
+    for f in rsds:
+        name = os.path.basename(f)
+        t0 = S.start_of(f)
+        if t0 is None:
+            say(f'{name}: no start time in its name; skipped'); continue
+        ch = S.down_channel(f)
+        d = S.decode(f, ch)
+        if len(d['clock']) < 200:
+            say(f'{name}: {len(d["clock"])} pings, too short; skipped'); continue
+        if np.isfinite(d['D']).sum() < 200:
+            say(f'{name}: the sonar never found a bottom; skipped'); continue
+        d['clock'], nbad = S.fix_clock(d['clock'])
+        off, gap = S.align(d, t0, glog)
+        t = t0 + off + d['clock'] / 1000.0
+        keep = in_window(t, datetime.fromtimestamp(t0, S.EASTERN), a) & np.isfinite(t)
+        if keep.sum() < 200:
+            say(f'{name}: under 200 pings in the window asked for; skipped'); continue
+        for k in ('clock', 'D', 'R', 'n', 'cols', 'lat', 'lon', 'temp'):
+            d[k] = d[k][keep]
+        t = t[keep]
+        lat, lon = d['lat'], d['lon']
+        if len(glog) > 1:
+            inw = (glog[:, 0] >= t[0] - 120) & (glog[:, 0] <= t[-1] + 120)
+            log = glog[inw] if inw.sum() > 1 else glog
+            how = (f"the card's recording; its clock {off:+.1f} s on the unit's track"
+                   + (f' (median {gap:.1f} m off it)' if gap is not None else ' (not checked)')
+                   + f', {nbad} misread clocks fixed')
+        else:
+            first = np.unique(np.floor(t), return_index=True)[1]
+            log = np.c_[t[first], lat[first], lon[first]]
+            how = "the card's recording; no track, so the time is the file's name and the speed its own positions"
+        tc = d['temp'][np.isfinite(d['temp']) & (d['temp'] > 0) & (d['temp'] < 40)]
+        # A few pings carry a misread temperature (12/19, 30 Nov: 32 F and 97 F among 55-57); kept within 5 C of the
+        # recording's own middle reading (mine).
+        if tc.size:
+            tc = tc[np.abs(tc - np.median(tc)) < 5]
+        yield {'name': name, 'ch': ch, 'd': d, 't': t, 'lat': lat, 'lon': lon, 'log': log, 'how': how,
+               'temps': (tc[::50] * 9 / 5 + 32).tolist()}
+
+
+# ── WHAT WAS UNDER EACH BITE (next step 6, 12/19) ────────────────────────────────────────────────────────────────
+# A bite is a fish in his journal (its waypoint's time: his mark press at the bite, his routine of 11/30) or a mark he
+# labelled "Missed bite" in the app. A pause press within three minutes after one is that bite (his press comes 20-50 s
+# after it: 11/30); a press alone is not a bite until fish mode is built (bites_for()), and then gets the minute his
+# routine takes as well. The minute and a half before a bite is what the boat went over while the lures came up behind
+# it (a 76 ft lead at 2 mph is about 25 s back). All three numbers mine.
+BITE_BEFORE_S = 90
+PAUSE_AFTER_S = 180
+PAUSE_EXTRA_S = 60
+# HIS OWN DEPTHS (next step 5, 12/19): the bottom under the boat, every trip, kept as the middle reading of each 10 m
+# square it went over (mine: about the GPS's own wander), as the sounder read it that day, at that day's water level.
+CELL_M = 10
+
+
+def app_get(path):
+    """A read from the app's sync store with the page's own address and token (repo_values()). None on any failure."""
+    url, token = repo_values()
+    if not url or not token:
+        return None
+    req = urllib.request.Request(url + path, headers={'X-Sync-Token': token, 'User-Agent': 'TrollMap-trip-reader/1'})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read().decode('utf-8') or 'null')
+    except Exception:
+        return None
+
+
+def num(v):
+    try:
+        x = float(v)
+        return x if np.isfinite(x) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def iso_t(s):
+    try:
+        return datetime.fromisoformat(str(s).replace('Z', '+00:00')).timestamp() if s else None
+    except ValueError:
+        return None
+
+
+def clock_t(day, s):
+    """'9:23 AM' on `day`, Eastern, as epoch seconds; None if it does not read."""
+    m = re.match(r'^\s*(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?\s*$', str(s or ''))
+    if not m:
+        return None
+    h, mi, sec, ap = int(m.group(1)), int(m.group(2)), int(m.group(3) or 0), (m.group(4) or '').upper()
+    if ap == 'PM' and h < 12:
+        h += 12
+    if ap == 'AM' and h == 12:
+        h = 0
+    return datetime(day.year, day.month, day.day, h, mi, sec, tzinfo=S.EASTERN).timestamp()
+
+
+def logged_bites(day, say):
+    """His fish and his "Missed bite" marks on `day`, read from the app's sync store (never written)."""
+    out = []
+    j = app_get('/sync/item/catch/catches')
+    if j is None:
+        say("The app's journal could not be read; the bites below are the box's pause presses only.")
+    for c in (j or {}).get('data') or []:
+        if str(c.get('date')) != day.isoformat():
+            continue
+        wp = c.get('waypoint') or {}
+        t = iso_t(wp.get('time')) or clock_t(day, c.get('time'))
+        if t is None:
+            continue
+        out.append({'kind': 'catch', 'name': str(wp.get('name') or ''), 't': t, 'lat': num(c.get('lat')),
+                    'lon': num(c.get('lon')), 'species': str(c.get('species') or ''), 'lure': str(c.get('lure') or ''),
+                    'length_in': str(c.get('length') or '')})
+    lst = app_get('/sync/list-updates')
+    near = {day.isoformat(), (day + timedelta(days=1)).isoformat()}
+    for item in (lst or {}).get('items') or []:
+        key = str(item.get('key') or '')
+        if not key.startswith('mark/') or item.get('deleted') or not any(n in urllib.parse.unquote(key) for n in near):
+            continue
+        m = app_get('/sync/item/' + key)
+        if not m or m.get('label') != 'missed_bite' or str(m.get('date')) != day.isoformat():
+            continue
+        t = iso_t(m.get('time'))
+        if t is not None:
+            out.append({'kind': 'missed bite', 'name': str(m.get('name') or ''), 't': t, 'lat': num(m.get('lat')),
+                        'lon': num(m.get('lon'))})
+    return out
+
+
+def pause_presses(folder, day):
+    """The box's pause presses that day ('STOP pause' in the autopilot logs in <trip>\\phone), each once."""
+    rx = re.compile(r'^(\d\d):(\d\d):(\d\d(?:\.\d+)?) STOP pause\b')
+    seen = set()
+    for p in glob.glob(os.path.join(folder, 'phone', f'trollmap_autopilot_log_{day:%Y-%m-%d}*.txt')):
+        with open(p, encoding='utf-8', errors='replace') as fh:
+            for line in fh:
+                m = rx.match(line)
+                if m:
+                    local = datetime(day.year, day.month, day.day, int(m.group(1)), int(m.group(2)),
+                                     tzinfo=S.EASTERN) + timedelta(seconds=float(m.group(3)))
+                    seen.add(round(local.timestamp(), 1))
+    return sorted(seen)
+
+
+def course(lat, lon):
+    """Degrees from the first point to the last, or None if the boat moved under 5 m."""
+    if len(lat) < 2:
+        return None
+    x, y = S.metres(np.array([lat[0], lat[-1]]), np.array([lon[0], lon[-1]]), float(lat[0]))
+    dx, dy = float(x[1] - x[0]), float(y[1] - y[0])
+    return None if np.hypot(dx, dy) < 5 else float(np.degrees(np.arctan2(dx, dy)) % 360)
+
+
+def under_bite(b, sx, marks):
+    """What the sonar showed in the minute and a half before bite `b` (more for a pause press alone)."""
+    before = BITE_BEFORE_S + (PAUSE_EXTRA_S if b['kind'] == 'pause press' else 0)
+    t = b['t']
+    m = (sx[:, 0] >= t - before) & (sx[:, 0] <= t + 5) if len(sx) else np.zeros(0, bool)
+    out = {'window_s': before, 'sonar': bool(m.sum() >= 10)}
+    if b.get('lat') is None and len(sx):
+        k = int(np.argmin(np.abs(sx[:, 0] - t)))
+        if abs(sx[k, 0] - t) < 30:
+            b['lat'], b['lon'] = round(float(sx[k, 1]), 6), round(float(sx[k, 2]), 6)
+    if not out['sonar']:
+        return out
+    w = sx[m]
+    D = w[:, 3][np.isfinite(w[:, 3])]
+    if D.size:
+        out['bottom_ft'] = [round(float(D.min()), 1), round(float(np.median(D)), 1), round(float(D.max()), 1)]
+    out['mph'] = round(float(np.median(w[:, 4])), 1)
+    half = w[:, 0] < t - before / 2
+    c1, c2 = course(w[half, 1], w[half, 2]), course(w[~half, 1], w[~half, 2])
+    if c1 is not None and c2 is not None:
+        out['turn_deg'] = int(round(abs((c2 - c1 + 180) % 360 - 180)))
+    out['marks'] = [[int(round(mt - t)), round(z, 1), bool(sol)] for z, sol, mt in marks if t - before <= mt <= t + 5]
+    return out
+
+
+def bites_for(folder, day, secs, all_marks, say):
+    """Every bite that day with what was under the boat before it, oldest first.
+
+    A PAUSE PRESS IS NOT A BITE YET. Today the pause button ends a hold ("HOLD off: pause" in the log), so a press on its
+    own is not a fish. It becomes the bite mark when fish mode is built (his 12/18: "use the pause button to go into
+    fish retrieval mode as the spot where a bite was"); until then a press with no fish or missed bite logged in the
+    three minutes before it is counted and said, not read."""
+    logged = sorted(logged_bites(day, say), key=lambda b: b['t'])
+    bites = list(logged)
+    lone = [p for p in pause_presses(folder, day) if not any(b['t'] <= p <= b['t'] + PAUSE_AFTER_S for b in logged)]
+    if lone:
+        say(f'{len(lone)} pause press{"es" if len(lone) != 1 else ""} with no fish or missed bite logged before '
+            f'{"them" if len(lone) != 1 else "it"}: not counted as bites (the pause button ends a hold until fish mode '
+            'is built).')
+    bites.sort(key=lambda b: b['t'])
+    sx = np.array(sorted(secs)) if secs else np.zeros((0, 5))
+    marks = [(z, sol, mt) for z, pk, h, ob, sol, mt, la, lo in all_marks]
+    out = []
+    for b in bites:
+        u = under_bite(b, sx, marks)
+        out.append({**b, 't': int(round(b['t'])), 'time': datetime.fromtimestamp(b['t'], S.EASTERN).strftime('%H:%M:%S'),
+                    **u})
+    return out
+
+
+def bites_summary(bites):
+    """Across the day's bites that had sonar: where the arches before them sat, the water and the speed (middle half,
+    and the middle reading). None with no bite on the sonar. Too few bites (under 4) give the range, not quartiles."""
+    on = [b for b in bites if b.get('sonar')]
+    if not on:
+        return None
+    def q(v):
+        v = np.asarray(v, float)
+        if not v.size:
+            return None
+        return [round(float(x), 1) for x in (np.percentile(v, [25, 50, 75]) if v.size >= 4 else (v.min(), np.median(v), v.max()))]
+    return {'bites': len(bites), 'with_sonar': len(on),
+            'arches_ft_q': q([z for b in on for s, z, sol in (b.get('marks') or []) if sol]),
+            'marks_ft_q': q([z for b in on for s, z, sol in (b.get('marks') or [])]),
+            'bottom_ft_q': q([b['bottom_ft'][1] for b in on if b.get('bottom_ft')]),
+            'mph_q': q([b['mph'] for b in on if b.get('mph') is not None])}
+
+
+def depth_cells(secs):
+    """The bottom under the boat, one middle reading per CELL_M square: [[lon, lat, ft, readings]]."""
+    if not secs:
+        return []
+    a = np.array(secs, float)
+    a = a[np.isfinite(a[:, 1]) & np.isfinite(a[:, 2]) & np.isfinite(a[:, 3]) & (a[:, 3] > 0.5)]
+    if not len(a):
+        return []
+    x, y = S.metres(a[:, 1], a[:, 2], float(np.median(a[:, 1])))
+    key = np.floor(x / CELL_M).astype(np.int64) * 10_000_000 + np.floor(y / CELL_M).astype(np.int64)
+    order = np.argsort(key, kind='stable')
+    key, a = key[order], a[order]
+    cuts = np.r_[0, np.nonzero(np.diff(key))[0] + 1, len(key)]
+    out = []
+    for i in range(len(cuts) - 1):
+        g = a[cuts[i]:cuts[i + 1]]
+        out.append([round(float(np.median(g[:, 2])), 5), round(float(np.median(g[:, 1])), 5),
+                    round(float(np.median(g[:, 3])), 1), int(len(g))])
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('folder')
+    ap.add_argument('--from', dest='t_from', help='HH:MM, only from then (a check against a card recording)')
+    ap.add_argument('--to', dest='t_to', help='HH:MM, only to then')
+    ap.add_argument('--slow', type=float, default=3.0, help='trolling is under this (mph); 3 as sonar_depths without a plan')
+    ap.add_argument('--out', help='write the summary under this name instead of trip_summary (never sent to the app)')
+    ap.add_argument('--send-only', action='store_true', help='read nothing; send this trip\'s summary (and any unsent beside it)')
+    ap.add_argument('--no-send', action='store_true', help='keep the summary on the PC')
+    a = ap.parse_args()
+    folder = os.path.normpath(a.folder)
+    if a.send_only:
+        send_pending(folder)
+        return
+    bins = sorted(glob.glob(os.path.join(folder, 'sonar', 'echomap_cols_*.bin')))
+    rsds = sorted({os.path.normcase(r): r for r in glob.glob(os.path.join(folder, '*.RSD'))
+                   + glob.glob(os.path.join(folder, '*.rsd'))}.values())
+    if not bins and not rsds:
+        sys.exit(f'No TrollMap recordings in {folder}\\sonar and no card recordings (.RSD) in {folder}')
+    L = []
+    say = L.append
+    say('Personal use only, not for distribution or resale; not for navigation.')
+    say(f'TRIP SUMMARY -- {os.path.basename(folder)}, from '
+        + ("TrollMap's own sonar recordings" if bins else "the ECHOMAP card's recordings (.RSD)"))
+
+    keys = ('all', 'big')
+    day = {'dist': np.zeros(len(S.LAYERS)), 'all': np.zeros(len(S.LAYERS)), 'big': np.zeros(len(S.LAYERS))}
+    per_hour = defaultdict(lambda: {'dist': np.zeros(len(S.LAYERS)), 'all': np.zeros(len(S.LAYERS)), 'big': np.zeros(len(S.LAYERS))})
+    all_marks, track, temps, bottoms, zones = [], [], [], [], set()
+    secs = []                   # one sample a second: [t, lat, lon, bottom ft, mph], for the bites and his depths
+    files_out, slow_s, rec_s = [], 0.0, 0.0
+    t_first, t_last = None, None
+    source = bin_recordings(folder, bins, a, say) if bins else rsd_recordings(folder, rsds, a, say)
+    for rec in source:
+        name, ch, d, t, lat, lon, log, how = (rec[k] for k in ('name', 'ch', 'd', 't', 'lat', 'lon', 'log', 'how'))
         Z, E, top = S.column(d)
         marks, valid, used = S.screen_marks(Z, E, d['D'], t)
         lat0 = float(np.nanmedian(lat))
@@ -321,9 +589,9 @@ def main():
         bottoms.extend(d['D'][np.isfinite(d['D']) & slow].tolist())
         t_first = float(t[0]) if t_first is None else min(t_first, float(t[0]))
         t_last = float(t[-1]) if t_last is None else max(t_last, float(t[-1]))
-        inrec = (wt >= t[0]) & (wt <= t[-1])
-        tf = where[inrec, 4][np.isfinite(where[inrec, 4])]
-        temps.extend(tf.tolist())
+        temps.extend(rec['temps'])
+        first = np.unique(np.floor(t), return_index=True)[1]
+        secs.extend(np.c_[t[first], lat[first], lon[first], d['D'][first], sog[first]].tolist())
         sel = np.arange(0, len(t), 40)
         track.extend([[round(float(lon[k]), 6), round(float(lat[k]), 6), round(float(d['D'][k]), 1) if np.isfinite(d['D'][k]) else None,
                        int(t[k])] for k in sel])
@@ -370,6 +638,12 @@ def main():
         summary['marks_bottom_ft_q'] = q(M[:, 0] + M[:, 1]); summary['arches_bottom_ft_q'] = q(A[:, 0] + A[:, 1])
         if len(A):
             summary['arches_within_6ft_of_bottom'] = round(float(np.mean(A[:, 1] <= 6)), 3)
+        # HOW DEEP THE FISH WENT (next step 3, 12/19), the deepest tenth of the marks. A thermocline could not be read
+        # off these recordings: at his gain the middle of the water is recorded as zeros and the deep part brightens
+        # with the gain's own ramp, so a faint band never stands out (9/26 and 12/5 read side by side, 12/19). Where
+        # the fish went is what the sonar does measure, and the plan sets it against the oxygen line.
+        if len(M) >= 10:
+            summary['marks_depth_ft_p90'] = round(float(np.percentile(M[:, 0], 90)), 1)
         for z, pk, h, ob, sol, tt, la, lo in all_marks:
             i = int((z - S.LAYERS[0]) // 2)
             if not 0 <= i < len(S.LAYERS):
@@ -408,6 +682,46 @@ def main():
         summary['by_hour'] = hours_out
         summary['arch_spots'] = [[round(lo, 6), round(la, 6), round(z, 1), int(tt)] for z, pk, h, ob, sol, tt, la, lo in all_marks if sol]
     summary['track'] = track
+    summary['depths'] = {'cell_m': CELL_M, 'pts': depth_cells(secs)}
+    if t_first is not None:
+        bites = bites_for(folder, datetime.fromtimestamp(t_first, S.EASTERN).date(), secs, all_marks, say)
+        summary['bites'] = bites
+        if bites:
+            say('')
+            say(f'BITES ({len(bites)}, from the journal and his "Missed bite" marks): what the sonar showed in the minute '
+                'and a half before each')
+        for b in bites:
+            what = {'catch': f'{b.get("species") or "fish"}' + (f' {b["length_in"]}"' if b.get('length_in') else ''),
+                    'missed bite': 'missed bite', 'pause press': 'pause press, nothing logged'}[b['kind']]
+            line = f'  {b["time"]} {b.get("name") or ""} {what}: '
+            if not b.get('sonar'):
+                line += 'no sonar recording at the time'
+            else:
+                mk = b.get('marks') or []
+                ar = [z for s, z, sol in mk if sol]
+                line += (f'bottom {b["bottom_ft"][1]:g} ft' if b.get('bottom_ft') else 'no bottom')
+                line += f', {b.get("mph", 0):g} mph' + (f', turning {b["turn_deg"]} deg' if b.get('turn_deg') else '')
+                line += (f'; {len(mk)} marks before it' + (f', {len(ar)} arches at {min(ar):g}-{max(ar):g} ft' if ar else '')
+                         if mk else '; no marks before it')
+            say(line)
+        bs = bites_summary(bites)
+        if bs:
+            summary['bites_summary'] = bs
+            say(f'  Before the {bs["with_sonar"]} bites with sonar: '
+                + (f'arches at {bs["arches_ft_q"][0]:g}-{bs["arches_ft_q"][2]:g} ft (middle half), ' if bs.get('arches_ft_q') else '')
+                + (f'over {bs["bottom_ft_q"][0]:g}-{bs["bottom_ft_q"][2]:g} ft of water, ' if bs.get('bottom_ft_q') else '')
+                + (f'at {bs["mph_q"][0]:g}-{bs["mph_q"][2]:g} mph' if bs.get('mph_q') else '') + '.')
+    say(f'His depths: {len(summary["depths"]["pts"]):,} squares of {CELL_M} m with the bottom under the boat.')
+    # WOOD (next step 4, 12/19): what stood up off the bottom under the boat, found and pictured by wood_from_trip.py on
+    # TrollMap's own recordings (they carry the ClearVu the read needs). The read is his call; until then a count.
+    if bins and not a.t_from and not a.t_to:
+        try:
+            import wood_from_trip
+            w = wood_from_trip.run(folder, say)
+            if w:
+                summary['wood'] = w
+        except Exception as e:                                  # never lose the summary over the wood
+            say(f'Wood: not looked for ({type(e).__name__}: {e})')
     say('')
     say("Each number is the recording's, not a forecast. Per volume of water, so a deep layer is not favoured by the "
         "wider beam; a shallow layer swept by a narrow beam is a thin sample: read the km column.")
@@ -450,21 +764,19 @@ def repo_values():
 def trip_record(summary):
     """What is sent: the summary with the keys the page files it under, and without the track.
 
-    THE TRACK STAYS ON THE PC. Every page load pulls every synced record one at a time (the list's `since` is a number
-    and the rows' times are text, so the Worker lists them all), and a day's track is most of a summary's size: 25 KB
-    for 50 minutes at Second Mill, so a season of trips would be megabytes on every load on the phone. What the page
-    needs from it is where the trip was, so it gets the launch and a dozen points along the way (trip-summary.js finds
-    the water from them), and the arches' spots. The whole JSON stays in the trip folder for what is built on the PC."""
-    rec = {k: v for k, v in summary.items() if k != 'track'}
+    THE TRACK STAYS ON THE PC. Until 12/19 every page load pulled every synced record one at a time (the list's `since`
+    was a number and the rows' times are text, so the Worker listed them all; cloud-sync.js now asks for what changed),
+    and a day's track is most of a summary's size. What the page needs from it is where the trip was, so it gets the
+    launch and a dozen points along the way (trip-summary.js finds the water from them). The whole JSON stays in the
+    trip folder for what is built on the PC."""
+    # 12/19: the arch spots stay on the PC too (32 KB on 30 Nov, and nothing on the page reads them); his depths go,
+    # one middle reading a 10 m square (60 KB for a five-hour day), because the map's "My depths" draws them.
+    rec = {k: v for k, v in summary.items() if k not in ('track', 'arch_spots')}
     pts = [p for p in (summary.get('track') or []) if p[0] is not None and p[1] is not None]
     if pts:
         rec['launch'] = pts[0][:2]
         step = max(1, len(pts) // 12)
         rec['along'] = [p[:2] for p in pts[::step]][:13]
-    spots = rec.get('arch_spots') or []
-    if len(spots) > 400:
-        rec['arch_spots'] = spots[::-(-len(spots) // 400)]
-        rec['arch_spots_thinned'] = True
     rec['id'] = rec['key'] = 'trip_' + summary['trip']
     rec['kind'] = 'trip_summary'
     # THE SENDING TIME, IN THE PAGE'S OWN SPELLING. The Worker lists what changed since a page last looked by comparing

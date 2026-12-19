@@ -57,6 +57,8 @@ const TOGGLES = [
   // planner reads, which is where a count belongs.
   'btnOysterBeds', 'btnMarshEdges', 'btnSoundings',
   'btnShowCatches',
+  // His own depths, every trip's bottom under the boat (my-depths.js), 2026-12-19. Off by default, like the catches.
+  'btnShowMyDepths',
 ];
 
 function panelHtml() {

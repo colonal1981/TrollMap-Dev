@@ -1576,15 +1576,17 @@ export function describeDepthBand(depth, species, season) {
   // band it replaced. The holding sentence below still follows, because the planner reads the band by it.
   const sonar = depth && depth.fishDepthFrom === 'his-sonar' && depth.sonarNote ? `${depth.sonarNote} ` : '';
   const says = sonar ? 'His sonar says the fish were' : `The research says ${sp} are`;
+  // The species is the research's claim; his sonar's is about every fish it showed.
+  const are = sonar ? 'The fish on his sonar were' : `${sp} are`;
   const note = sonar + (holding === 'both'
     ? `${says} BOTH hugging the bottom and suspended on this water in ${se}. `
       + `Passes were marked on the suspended rule, so some of them are deeper than the `
       + `fish. Say this in the plan and tell me to watch the sounder for which it is on the day.`
     : holding === 'suspended'
-    ? `${sp} are suspended here in ${se}, so the water only has to be deeper than the fish — `
+    ? `${are} suspended here in ${se}, so the water only has to be deeper than the fish — `
       + `depth of water is not the target, the ${lo}–${hi} ft the fish are holding at is.`
     : holding === 'bottom'
-    ? `${sp} are on the bottom here in ${se}, so the depth of water IS the target — ${lo}–${hi} ft `
+    ? `${are} on the bottom here in ${se}, so the depth of water IS the target — ${lo}–${hi} ft `
       + `of it. Passes outside that are offered too and carry inFishBand: false.`
     : `The research does not say whether ${sp} are on the bottom or suspended here in ${se}. `
       + `Each pass was marked against the band by matching its depth to it, which is only right if `

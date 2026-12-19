@@ -72,6 +72,8 @@ import './modules/contour-data.js';
 import './modules/routes-panel.js';
 import './modules/fishing-index.js';
 import './modules/catch-plot.js';
+// My depths (12/19): the bottom under the boat on every trip, from his own sonar, under "Mine" on the map.
+import './modules/my-depths.js';
 import './modules/spot-repositioning.js';
 import './modules/safety-checklist.js';
 import './modules/gis-toggles.js';
