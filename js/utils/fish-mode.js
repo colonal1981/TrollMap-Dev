@@ -8,8 +8,7 @@
  * to bring the fish in I would like the hover mode so I am not fighting the fish and the motor... I think keeping the
  * pause button as just the stop everything makes the most sense". Before that, the same day: "I do not want to have to
  * press the pause button" (the 12/14 plan had fish mode on the pause button), and the ECHOMAP's own Mark can't reach the
- * box (nothing about marks comes over its Wi-Fi, 12/16-18). Hover is not in this: it needs the box's firmware and his
- * answer on how it pushes (12/19 doc).
+ * box (nothing about marks comes over its Wi-Fi, 12/16-18). Hover (below) is the box's, firmware 12/19t.
  *
  * WHAT A PRESS SENDS, all commands the box already takes (firmware 12s), so nothing new goes on the box:
  *   steering   following or holding: H then H, which ends the hold (and the route) and starts one on the heading the bow
@@ -37,12 +36,17 @@ export function fishOn(s) {
   return { cmds: [...(steering ? ['H', 'H'] : ['H']), `Us${FISH_MPH.toFixed(1)};`], was };
 }
 
-/** What Back to trolling sends. `planSpeed`: following a day whose plan speeds come with Follow. */
-export function fishBack(fish, { planSpeed = false } = {}) {
+/**
+ * What Back to trolling sends. `planSpeed`: following a day whose plan speeds come with Follow. `s`: the box's status
+ * now; after hover, holding before needs H again (hover's pushes hold only while they push).
+ */
+export function fishBack(fish, { planSpeed = false, s = null } = {}) {
   const was = (fish && fish.was) || { mode: 'off', cruise: false, setMph: null };
+  const hovering = !!(s && s.hover && s.hover.on);
   const cmds = [];
   if (was.mode === 'following') cmds.push('G');
-  else if (was.mode !== 'holding') cmds.push('S');
+  else if (was.mode === 'holding') { if (hovering || (s && s.mode !== 'holding')) cmds.push('H'); }
+  else cmds.push('S');
   if (was.mode === 'following' && planSpeed) return cmds;
   cmds.push(was.cruise && fin(was.setMph) ? `Us${was.setMph.toFixed(1)};` : 'Uo;');
   return cmds;
@@ -59,10 +63,28 @@ export function fishLogLine(ec, box = {}) {
   return parts.join(' ');
 }
 
+/**
+ * HOVER (12/19, the box's firmware 12/19t): Y keeps the spot the boat is on. Ryan: "when I am ready to bring the fish in
+ * I would like the hover mode so I am not fighting the fish and the motor. But also to keep me from drifting?"; the fish
+ * comes to the middle of the kayak, and "once the fish gets close throttle lever to off is the fix for that". The box
+ * stops the motor within 10 m of the spot and pushes back slowly past it, bow or stern first; his lever a little
+ * forward lets it push, his lever to off stops it.
+ */
+export const HOVER_CMD = 'Y';
+
+const HOVER_STATE = { stopped: 'motor stopped', ahead: 'pushing back, bow first', back: 'pushing back, stern first',
+                      waiting: 'not getting back, waiting to try again' };
+
 /** What the panel says while fish mode is on. */
 export function fishText(fish, s, now = Date.now()) {
   const min = Math.max(0, Math.floor((now - fish.t) / 60000));
+  const h = s.hover || {};
+  if (h.on) {
+    const where = fin(h.dM) ? `${h.dM} m from the spot` : 'on the spot';
+    return `Hovering · ${where} · ${h.go === false ? 'your lever is off, so no pushes' : HOVER_STATE[h.state] || 'motor stopped'}.`
+      + ' Your lever to off stops it; a little forward lets it push back.';
+  }
   const sp = s.speed || {};
   const held = sp.cruise && fin(sp.setMph) ? `${sp.setMph.toFixed(1)} mph` : 'speed not held';
-  return `Fish on ${min ? `${min} min` : 'just now'} · ${held} · going straight. Your lever to off stops the motor to land it.`;
+  return `Fish on ${min ? `${min} min` : 'just now'} · ${held} · going straight. Hover when you're ready to bring it in.`;
 }

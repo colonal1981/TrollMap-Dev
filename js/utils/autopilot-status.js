@@ -119,6 +119,18 @@ export function applyLine(s, line, now = Date.now()) {
     return null;   // for the log and the ramp check, not said
   }
   if (/^SENSORS /.test(t)) return null;   // older wording: for the log
+  // HOVER (12/19, firmware 12/19t): "HOVER d7 to 213 stopped thr 0% go" each second; on, off and its news.
+  if ((m = /^HOVER d(\d+) to (\d+) (ahead|back|stopped|waiting) thr (\d+)% (go|wait)/.exec(t))) {
+    s.hover = { ...(s.hover || {}), on: true, dM: Number(m[1]), toDeg: Number(m[2]), state: m[3], thrPct: Number(m[4]),
+                go: m[5] === 'go' };
+    return null;
+  }
+  if (/^HOVER on(?: \(a new spot\))?:/.test(t)) {
+    s.hover = { on: true, dM: 0, toDeg: null, state: 'stopped', thrPct: 0, go: true };
+    return { type: 'hover-on', text: t };
+  }
+  if (/^HOVER off:/.test(t)) { s.hover = { on: false }; return { type: 'hover-off', text: t }; }
+  if (/^HOVER /.test(t)) return { type: 'hover', text: t };
   // THE SPEED (12/13).
   if ((m = /^CRUISE ([\d.]+) gps (--|[\d.]+) thr (\d+)% (go|wait) (\S+)/.exec(t))) {
     s.speed = { ...(s.speed || {}), cruise: true, setMph: Number(m[1]), gpsMph: m[2] === '--' ? null : Number(m[2]),

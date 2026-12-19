@@ -1,4 +1,4 @@
-﻿// Personal use only, not for distribution or resale; not for navigation.
+// Personal use only, not for distribution or resale; not for navigation.
 //
 // THE RAMP CHECK (12/19). Ryan, 12/18 at Second Mill: "both of these problems with the gps and compass and even the
 // steering pin could have been caught at the ramp with a popup or something that says no gps do not launch or something

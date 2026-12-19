@@ -73,7 +73,7 @@ import { newStatus, applyLine, bowTrue, offLineText, distText, motorText } from 
 // THE RAMP CHECK (12/19, his "The launch check can be done"): cards, no sound but the buzz every card has.
 import { newLaunchCheck, feedEcho, feedBox, launchItems, newProblems, launchLine } from '../utils/launch-check.js';
 // THE FISH BUTTON (12/19): 1 mph and straight while he reels in the other line; Back to trolling puts back what was going.
-import { FISH_MPH, fishOn, fishBack, fishLogLine, fishText } from '../utils/fish-mode.js';
+import { FISH_MPH, fishOn, fishBack, fishLogLine, fishText, HOVER_CMD } from '../utils/fish-mode.js';
 import { dayPieces, thin, routeCommands, leaveRing, loadedText, planName, metres } from '../utils/autopilot-route.js';
 import { sweepDue, sweepTurnRoute, windNow, chopSaid, turnHereRoute, sweepHalves, FAR_END_DONE_M } from '../utils/sweep-day.js';
 import { keepLine, countLines, saveLogFile } from '../utils/autopilot-log.js';
@@ -243,10 +243,26 @@ async function fishBackPress() {
   const planSpeed = !!(S.planSpeed && S.day && fish.was.mode === 'following');
   if (planSpeed) S.planSpeedSent = null;
   render();
+  const hovered = !!(S.status.hover && S.status.hover.on);
   try {
-    for (const c of fishBack(fish, { planSpeed })) await send(c);
-    say(fish.was.mode === 'following' ? 'Back to trolling: on the route again.' : 'Back to trolling.');
+    const cmds = fishBack(fish, { planSpeed, s: S.status });
+    for (const c of cmds) await send(c);
+    // After hover with no speed held before, the motor stays stopped until his lever goes to off (the box's 12/13 rule).
+    const lever = hovered && cmds[cmds.length - 1] === 'Uo;' ? ' Your lever to off, then forward, to drive again.' : '';
+    say((fish.was.mode === 'following' ? 'Back to trolling: on the route again.' : 'Back to trolling.') + lever);
   } catch (er) { say(`Back to trolling was not all sent: ${er.message}`, true); }
+}
+
+/** HOVER (12/19, firmware 12/19t): the box keeps this spot. A box without it says nothing back. */
+async function hoverPress() {
+  if (S.linkState !== 'on') { say('Not connected.', true); return; }
+  try {
+    const answer = waitFor((l) => l != null && /^(HOVER on|NO:)/.test(l), 3000, 'Hover');
+    await send(HOVER_CMD);
+    await answer;
+  } catch (er) {
+    say(/did not answer/.test(er.message) ? "The box didn't answer Hover: it needs the 12/19 update." : er.message, true);
+  }
 }
 
 /** The boat's place, once a minute, to the Android app's weather watch (11/30): alerts for where he is, not only the ramp. */
@@ -336,7 +352,11 @@ function onEvent(ev) {
     } else { say('End of the route. Holding the last heading.'); popNow({ kind: 'note', title: 'End of the route', sub: 'Holding the last heading' }); }
   } else if (ev.type === 'no') say(`The box said no: ${ev.text}`, true);
   else if (ev.type === 'paused') say('Paused at the mount. Press it again, or Follow, to rejoin the route.');
-  else if (ev.type === 'hold-off') say(ev.text.replace(/^HOLD off: /, 'Steering off: '));
+  else if (ev.type === 'hold-off') { if (!/^HOLD off: hover/.test(ev.text)) say(ev.text.replace(/^HOLD off: /, 'Steering off: ')); }
+  // HOVER (12/19): its pushes end their own holds ("HOLD off: hover..."), said by its own lines instead.
+  else if (ev.type === 'hover-on') say('Hovering: the motor stays stopped near this spot and pushes back slowly if you drift. Your lever to off stops it.');
+  else if (ev.type === 'hover-off') { say(ev.text.replace(/^HOVER off: /, 'Hover off: ')); buzz(); }
+  else if (ev.type === 'hover') say(ev.text.replace(/^HOVER /, 'Hover: '), /^HOVER (not getting|no GPS|can't)/.test(ev.text));
   else if (ev.type === 'fault') {
     say(`${ev.text} -- check the rod's wiring.`, true);
     popNow({ kind: 'bad', title: 'Steering fault', sub: `${ev.text} -- check the rod's wiring: the plug on the yellow wire `
@@ -1190,6 +1210,7 @@ async function onPanelClick(e) {
   else if (what === 'no') { S.ask = null; render(); }
   else if (what === 'fish') fishPress();
   else if (what === 'fish-back') fishBackPress();
+  else if (what === 'hover') hoverPress();
   else if (what === 'log') { const n = await saveLogFile(); say(n ? `Saved ${n} lines from the day.` : 'Nothing kept yet.'); }
   else if (what === 'speed-set') {
     const v = Number((S.el.querySelector('[data-ap="mph"]') || {}).value);
@@ -1316,8 +1337,10 @@ function draw() {
     + `style="margin:4px 0;${rc.cls === 'ok' ? 'color:#7ee787' : ''}">${esc(rc.text)}</div>` : '');
   // THE FISH BUTTON (12/19), big and near the top: one tap on a bite.
   const bigBtn = 'style="min-height:54px;font-size:18px;font-weight:700"';
+  const hovering = !!(s.hover && s.hover.on);
   put('fish', !on ? '' : S.fish
     ? `<div class="ap-sec"><div class="ap-warn">${esc(fishText(S.fish, s))}</div>`
+      + (hovering ? '' : `<div class="ap-row"><button class="ap-wide" data-ap="hover" ${bigBtn}>Hover here</button></div>`)
       + `<div class="ap-row"><button class="ap-wide ap-go" data-ap="fish-back" ${bigBtn}>Back to trolling</button></div></div>`
     : `<div class="ap-row"><button class="ap-wide" data-ap="fish" ${bigBtn}>Fish on</button></div>`);
   put('conn', (on || S.linkState === 'lost'

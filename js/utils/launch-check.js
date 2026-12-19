@@ -73,7 +73,8 @@ export function feedBox(lc, s, bow, now = Date.now()) {
   // The compass: gone since the first HDG line with no heading.
   if (fin(s.hdgAt) && now - s.hdgAt < 5000 && !fin(s.headingBox)) { if (lc.gone == null) lc.gone = now; }
   else if (fin(s.headingBox)) lc.gone = null;
-  const steering = s.mode === 'holding' || s.mode === 'following';
+  // Hover's slow pushes (12/19) turn from rest at 2%: judged by the box against its spot, not here.
+  const steering = (s.mode === 'holding' || s.mode === 'following') && !(s.hover && s.hover.on);
   const em = echoMph(lc, now);
   const moving = (em != null ? em : s.mph || 0) >= MOVING_MPH;
   // The GPS stuck at 0.0 while the ECHOMAP has the boat moving.
@@ -89,7 +90,7 @@ export function feedBox(lc, s, bow, now = Date.now()) {
     }
   } else lc.err = null;
   // Circling while it holds one heading: the bow's turn added up over the last two minutes.
-  if (s.mode === 'holding' && moving && fin(bow)) {
+  if (s.mode === 'holding' && steering && moving && fin(bow)) {
     const last = lc.heads[lc.heads.length - 1];
     if (!last || now > last[0]) lc.heads.push([now, bow]);
     while (lc.heads.length && now - lc.heads[0][0] > CIRCLE_MS) lc.heads.shift();
