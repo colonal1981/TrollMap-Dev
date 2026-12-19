@@ -70,6 +70,8 @@
 import { state } from '../core/state.js';
 import { createLink } from './autopilot-ble.js';
 import { newStatus, applyLine, bowTrue, offLineText, distText, motorText } from '../utils/autopilot-status.js';
+// THE RAMP CHECK (12/19, his "The launch check can be done"): cards, no sound but the buzz every card has.
+import { newLaunchCheck, feedEcho, feedBox, launchItems, newProblems, launchLine } from '../utils/launch-check.js';
 import { dayPieces, thin, routeCommands, leaveRing, loadedText, planName, metres } from '../utils/autopilot-route.js';
 import { sweepDue, sweepTurnRoute, windNow, chopSaid, turnHereRoute, sweepHalves, FAR_END_DONE_M } from '../utils/sweep-day.js';
 import { keepLine, countLines, saveLogFile } from '../utils/autopilot-log.js';
@@ -103,6 +105,9 @@ const S = {
   // THE POPUPS (plan-popups.js): the plan's, a minute ahead off the box's GPS, and the box's own news. One card at a
   // time, each until Done; `queue` is the rest, `plan` the plan `list` was read from.
   pops: { plan: undefined, list: [], st: { fired: new Set() }, queue: [], showing: null, el: null },
+  // THE RAMP CHECK (launch-check.js): started each time the box connects; its items as last worked out.
+  lc: null,
+  lcItems: [],
   // THE SWEEP BEING FISHED (checkSweep()): which piece, whether its far end and the pass by the start were asked, and
   // what he picked for the pass ('again' or 'home'; nothing is the other way).
   sweep: null,
@@ -131,6 +136,10 @@ function link() {
         setPopupsLive(st === 'on');
         if (st === 'on') resumeDay();
         if (st === 'on') {
+          // The ramp check runs from the first connection; a link coming back (or the box restarted to fix something)
+          // gives the GPS its minute again, and anything already put up is not put up twice.
+          if (!S.lc) S.lc = newLaunchCheck();
+          else { S.lc.since = Date.now(); S.lc.gone = null; S.lc.froze = null; }
           say('Connected.');
           // What route does it hold? (It keeps the last one it followed through a power cycle.)
           setTimeout(() => { if (S.linkState === 'on') send('V').catch(() => {}); }, 1800);
@@ -178,8 +187,26 @@ function onLine(raw) {
     }
   }
   if (ev) onEvent(ev);
+  if (S.lc && !late) {
+    feedBox(S.lc, S.status, bowTrue(S.status.headingBox), t);
+    if (/^(HDG |POT FAULT|SENSORS )/.test(String(line || ''))) checkLaunch(t);
+  }
   if (/^HDG /.test(String(line || '')) && S.status.fix && !late) { checkPops(); checkSweep(); boatToApp(t); planSpeedNow(false); }
   render();
+}
+
+/**
+ * THE RAMP CHECK, worked out again (each HDG line and every 2 s): a card for each new problem, put in front of the
+ * others, and the one-line summary the panel shows under Connect. Ryan, 12/18: "a popup or something that says no gps
+ * do not launch... Then all fixes could have been done before getting away from the ramp."
+ */
+function checkLaunch(now = Date.now()) {
+  if (!S.lc || S.linkState !== 'on') return;
+  S.lcItems = launchItems(S.lc, S.status, now);
+  for (const p of newProblems(S.lc, S.lcItems)) {
+    if (p.id === 'sensor') continue;   // a POT FAULT has its own card already (onEvent), not two
+    popNow({ kind: 'bad', id: `ramp-${p.id}`, title: `Ramp check: ${p.label.toLowerCase()}`, sub: p.text }, { first: true });
+  }
 }
 
 /** The boat's place, once a minute, to the Android app's weather watch (11/30): alerts for where he is, not only the ramp. */
@@ -272,7 +299,8 @@ function onEvent(ev) {
   else if (ev.type === 'hold-off') say(ev.text.replace(/^HOLD off: /, 'Steering off: '));
   else if (ev.type === 'fault') {
     say(`${ev.text} -- check the rod's wiring.`, true);
-    popNow({ kind: 'bad', title: 'Steering fault', sub: `${ev.text} -- check the rod's wiring` }, { first: true });
+    popNow({ kind: 'bad', title: 'Steering fault', sub: `${ev.text} -- check the rod's wiring: the plug on the yellow wire `
+      + 'first (12/18 in the garage it was that crimp)' }, { first: true });
   }
   else if (ev.type === 'wp-bad') say(`The box refused a point (${ev.text}).`, true);
   else if (ev.type === 'follow-on') planSpeedNow(true);
@@ -1057,6 +1085,14 @@ function build() {
   document.addEventListener('trollmap-battery', render);
   // The ECHOMAP's depth line (12/18, app 1.4): redrawn on each reading and change, and by the 2 s tick when they stop.
   document.addEventListener('trollmap-echomap-state', render);
+  // THE RAMP CHECK (12/19): the ECHOMAP's positions are what the box's GPS speed is checked against, and the check is
+  // worked out every 2 s whether or not lines are coming in (a box that went quiet still has its cards up).
+  document.addEventListener('trollmap-echomap-state', () => {
+    if (!S.lc) return;
+    const ec = echomapState();
+    feedEcho(S.lc, ec.t, ec.lat, ec.lon);
+  });
+  setInterval(() => checkLaunch(), 2000);
 }
 
 function toggle() {
@@ -1164,7 +1200,7 @@ function render() {
   requestAnimationFrame(() => { S.renderQueued = false; draw(); });
 }
 
-const PARTS = ['ask', 'conn', 'nums', 'batt', 'echo', 'speed', 'mph', 'btns', 'adjust', 'route', 'compass', 'bow', 'log', 'msg'];
+const PARTS = ['ask', 'conn', 'check', 'nums', 'batt', 'echo', 'speed', 'mph', 'btns', 'adjust', 'route', 'compass', 'bow', 'log', 'msg'];
 // The speed's settings under Adjust (12/13): the most throttle the box uses; and his rule against full steering with full
 // throttle, the throttle above which the steering is held in, and to how much of its travel.
 const MAXES = [30, 40, 50, 60, 80, 100];
@@ -1231,6 +1267,11 @@ function draw() {
   const held = s.route.n ? `${s.route.n} points, ${s.route.loop ? 'loop' : 'one way'}${S.boxRoute ? ` (${esc(S.boxRoute.label)})` : ''}` : 'none';
 
   put('ask', askHtml);
+  // THE RAMP CHECK (12/19), one line under Connect while the box is connected: what is right, what is wrong (its card is
+  // up), and what waits for the boat to move.
+  const rc = on && S.lc ? launchLine(S.lcItems.length ? S.lcItems : launchItems(S.lc, s)) : null;
+  put('check', rc ? `<div class="ap-check ${rc.cls === 'bad' ? 'ap-msg bad' : rc.cls === 'warn' ? 'ap-warn' : 'ap-muted'}" `
+    + `style="margin:4px 0;${rc.cls === 'ok' ? 'color:#7ee787' : ''}">${esc(rc.text)}</div>` : '');
   put('conn', (on || S.linkState === 'lost'
       ? `<button class="ap-wide" data-ap="disconnect">Disconnect${S.link && S.link.name ? ` (${esc(S.link.name)})` : ''}</button>`
       : `<button class="ap-wide ap-go" data-ap="connect" ${S.linkState === 'connecting' || !bluetoothHere() ? 'disabled' : ''}>Connect to the box</button>`

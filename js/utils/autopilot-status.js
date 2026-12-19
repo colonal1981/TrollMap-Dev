@@ -87,6 +87,7 @@ export function applyLine(s, line, now = Date.now()) {
   if ((m = /^HDG (\d+)\b/.exec(t))) s.headingBox = Number(m[1]);
   else if (/^HDG [?-]/.test(t)) s.headingBox = null;
   if (/^HDG /.test(t)) {
+    s.hdgAt = now;   // the ramp check (launch-check.js): HDG lines coming with no heading in them is the compass gone
     if ((m = /GPS s(\d+) ([\d.]+)mph c(\d+) h[\d.]+ (-?[\d.]+),(-?[\d.]+)/.exec(t))) {
       s.sats = Number(m[1]); s.mph = Number(m[2]); s.courseDeg = Number(m[3]);
       s.lat = Number(m[4]); s.lon = Number(m[5]); s.fix = true;
@@ -96,6 +97,7 @@ export function applyLine(s, line, now = Date.now()) {
   }
   if ((m = /^HOLD (\d+) h(\d+) e([+-]?\d+) r([+-]?\d+) m([+-]?\d+)/.exec(t))) {
     s.targetBox = Number(m[1]); s.headingBox = Number(m[2]); s.motorDeg = Number(m[5]);
+    s.errDeg = Number(m[3]);   // the ramp check: the bow against what the box steers to
     if (s.mode !== 'following' || now - s.lastFollowAt > 3000) s.mode = 'holding';
     const r = / REV ([\d.]+) gps (--|-?[\d.]+) thr (\d+)% i([+-]?\d+)/.exec(t);
     if (r) {
@@ -110,7 +112,13 @@ export function applyLine(s, line, now = Date.now()) {
     s.aimTrue = Number(m[5]);
     return null;
   }
-  if ((m = /^(\d+)mV IS\d+ /.exec(t))) { s.potMv = Number(m[1]); return null; }
+  if ((m = /^(\d+)mV IS\d+ /.exec(t))) { s.potMv = Number(m[1]); s.potAt = now; return null; }
+  // THE BOX'S SENSORS, on connecting (firmware 12s): "SENSORS compass found|found at 0x4B|not found, GPS ...".
+  if ((m = /^SENSORS compass (not found|found(?: at 0x4B)?), GPS (.+)$/.exec(t))) {
+    s.sensors = { compass: m[1] !== 'not found', gps: m[2], at: now };
+    return null;   // for the log and the ramp check, not said
+  }
+  if (/^SENSORS /.test(t)) return null;   // older wording: for the log
   // THE SPEED (12/13).
   if ((m = /^CRUISE ([\d.]+) gps (--|[\d.]+) thr (\d+)% (go|wait) (\S+)/.exec(t))) {
     s.speed = { ...(s.speed || {}), cruise: true, setMph: Number(m[1]), gpsMph: m[2] === '--' ? null : Number(m[2]),
@@ -191,7 +199,7 @@ export function applyLine(s, line, now = Date.now()) {
   if ((m = /^WP (\d+)$/.exec(t))) { s.wpAck = Number(m[1]); return { type: 'wp', text: t }; }
   if (/^WP (bad|full)/.test(t)) return { type: 'wp-bad', text: t };
   if (/^NO: /.test(t)) return { type: 'no', text: t.slice(4) };
-  if (/^POT FAULT/.test(t)) return { type: 'fault', text: t };
+  if (/^POT FAULT/.test(t)) { s.potFault = now; return { type: 'fault', text: t }; }
   // The compass on the boat (L, B; firmware 11/26): progress quietly, the rest said.
   if ((m = /^LEARN boat: \d+ readings, turned through (\d+)/.exec(t))) { s.flatTurned = Number(m[1]); return null; }
   if (/^LEARN boat on/.test(t)) { s.flat = true; s.flatTurned = 0; return { type: 'compass', text: t }; }
