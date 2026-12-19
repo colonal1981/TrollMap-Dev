@@ -300,7 +300,15 @@ describe('the rest of the steps: only what changed, how deep the fish went, the 
     const wood = readFileSync(new URL('../Scripts/wood_from_trip.py', import.meta.url), 'utf8');
     assert.match(wood, /STAND_FT, GAP_FT, LEVEL = 0\.8, 0\.5, 0\.75/);
     assert.match(wood, /RUN_MAX_M, FLAT_FT, FLAT_S, MIN_PINGS = 12\.0, 1\.0, 3\.0, 3/);
-    // Nothing in it sends: the read is his call.
-    assert.doesNotMatch(wood, /urlopen|urllib|requests\./);
+    // Finding and picturing send nothing. The read is his call (12/19, his "sure"): only with --read, and only the
+    // pictures and the prompt to the Worker's /claude/look, never the track or a position.
+    const at = wood.indexOf('def read(');
+    assert.ok(at > 0);
+    assert.doesNotMatch(wood.slice(0, at), /urlopen|urllib|requests\./, 'finding and picturing send nothing');
+    const reading = wood.slice(at);
+    assert.match(reading, /json\.dumps\(\{'prompt': prompt, 'images': \[\{'data': data\}\]\}\)/);
+    assert.match(reading, /'\/claude\/look'/);
+    assert.doesNotMatch(reading, /'lat'|'lon'|track/, 'no position goes with a picture');
+    assert.match(wood, /if '--read' in sys\.argv:/, 'only on his flag');
   });
 });
