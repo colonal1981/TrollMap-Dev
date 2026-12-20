@@ -157,6 +157,13 @@ const AS_BOUGHT = [
   { id:'spoon_nichols_118', name:'Nichols Lake Fork Flutter Spoon 5" 1-1/8oz (FS14-118)',
     type:'flutter_spoon', trollable:true, castable:true, weightOz:1.125 },
 
+  // Bought at Bass Pro, Miami, 12/15 ("I just bought the drone and bucktail at bass pro"): the L.B. Huntington Original
+  // Drone, size 2, silver flash scale, the only colour they had in that size. Huntington's chart: 4-1/4" blade, 5/8 oz,
+  // a 7/0 single hook. Trolled behind an inline weight like his Nichols, on a swivel, so a flutter spoon. It rides in
+  // the striper box, his 12/19: "The spoon and bucktail I bought ... are in the striper box with the other spoons and jigs".
+  { id:'spoon_drone_2', name:'L.B. Huntington Original Drone Spoon #2', boatTray:'striper',
+    type:'flutter_spoon', trollable:true, castable:true, weightOz:0.625, lengthIn:4.25 },
+
   // TWO SIZES, ONE OF EACH. Ryan, 2026-11-22: "p-line lures that are the same color i believe are 2 different sizes",
   // then, measured, "no stamp or label the big one is 4 inches and the smaller one looks to be 3.75". P-Line makes the
   // 1 oz at 3", the 2 oz at 3-3/4" and the 3 oz at 4-1/4" and nothing between, so his are the 2 and the 3 (my read
@@ -216,8 +223,9 @@ const AS_BOUGHT = [
   // behind it adds only what a 4-5 ft leader lets it, so the diver sets the depth. The plan reads them since 12/10, his:
   // "Yeah go ahead and do that, it will be interesting to see if Claude will rig it on a plan and what he pairs it with".
   // What depth that makes on other leads is lure-knowledge.js's business (depthWindow(), BAIT_BELOW_DIVER_FT); what goes
-  // behind one is diverCarries() below.
-  { id:'diver_jet_20', name:'Luhr-Jensen Jet Diver 20',
+  // behind one is diverCarries() below. It rides in the soft plastics bag, his 12/19: "The jet diver is going into the bag
+  // it doesn't fit in the box" (`boatTray`, and HIS_MOVES in on-the-boat.js for a box already set up).
+  { id:'diver_jet_20', name:'Luhr-Jensen Jet Diver 20', boatTray:'plastics',
     type:'diver', trollable:false, castable:false, weightOz:null,
     divesToFt:20, atLeadFt:100, lineLb:17, mph:[1.5, 2.5] },
 
@@ -257,6 +265,12 @@ const AS_BOUGHT = [
 
   { id:'bucktail_shark_shooter', name:'Shark Shooter Bucktail w/ Spinner 3/4oz',
     type:'bucktail', trollable:true, castable:true, weightOz:0.75 },
+
+  // Bought with the Drone, Bass Pro, Miami, 12/15: Offshore Angler Holographic Mylar Jig, 1 oz, White (Bass Pro's brand,
+  // MBJ-W1 / 3976052, off his package photo): silver head, red eye, white and pearl mylar, 90-degree eye. Fished like his
+  // bucktails, with a paddle or curly tail trailer. In the striper box with the spoons and jigs (his, 12/19).
+  { id:'bucktail_mylar_1oz', name:'Offshore Angler Holographic Mylar Jig 1oz (MBJ-W1)', boatTray:'striper',
+    type:'bucktail', trollable:true, castable:true, weightOz:1.0 },
 
 
   // ── Jigheads ─────────────────────────────────────────────────────────────

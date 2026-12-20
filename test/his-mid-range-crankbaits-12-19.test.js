@@ -88,3 +88,48 @@ test('the crank box is three trays now: the shipped name follows, a name he type
   his.trays = his.trays.map((t) => (t.id === 'deep' ? { ...t, name: 'Cranks' } : t));
   assert.equal(reconcileBoat(his, TACKLE_INVENTORY).boat.trays.find((t) => t.id === 'deep').name, 'Cranks');
 });
+
+// Ryan, 12/19, of everything bought in the last two weeks: "The spoon and bucktail I bought ... are in the striper box
+// with the other spoons and jigs. All the soft plastics are going in the bag on the boat. All the crankbaits are going
+// into the crankbait boxes". The spoon and the jig (Bass Pro, 12/15) were held for the after-Christmas batch; they go in
+// with this one.
+test('everything he bought in the last two weeks is in the tray he said', () => {
+  const drone = byId('spoon_drone_2');
+  assert.equal(drone.name, 'L.B. Huntington Original Drone Spoon #2');
+  assert.equal(drone.weightOz, 0.625);
+  assert.deepEqual(drone.colors, [{ name: 'silver flash scale', n: 1 }]);
+  const mylar = byId('bucktail_mylar_1oz');
+  assert.equal(mylar.name, 'Offshore Angler Holographic Mylar Jig 1oz (MBJ-W1)');
+  assert.deepEqual(mylar.colors, [{ name: 'White', n: 1 }]);
+  assert.equal(lureByName('L.B. Huntington Original Drone Spoon #2').id, 'spoon_drone_2');
+  assert.equal(lureByName('SPRO Prime Bucktail Jig 1oz (SBTJ-1)').id, 'bucktail_1oz');
+
+  const boat = newBoat(TACKLE_INVENTORY);
+  const tray = (id) => boat.trays.find((t) => t.id === id).items;
+  for (const id of ['spoon_drone_2', 'bucktail_mylar_1oz', 'spoon_nichols_118', 'spoon_3quarter']) {
+    assert.ok(tray('striper').includes(id), id);
+  }
+  // The soft plastics he bought (Octane MinnowZ, Thin Swims, CullShads) are colours of these three; the Jet Diver rides
+  // with them: "The jet diver is going into the bag it doesn't fit in the box".
+  for (const id of ['swimbait_3in', 'swimbait_4_0in', 'swimbait_5in', 'diver_jet_20']) assert.ok(tray('plastics').includes(id), id);
+  for (const id of ['cb_rapala_dhj12', 'cb_bandit_ws4', 'cb_scuttle_shad_25', 'cb_flicker_11d', 'cb_bandit_wd',
+    'cb_yozuri_cmdd130', ...IDS]) assert.ok(tray('deep').includes(id), id);
+});
+
+test('in a box already set up, the Jet Diver moves to the bag once, and a move of his afterwards stands', () => {
+  // A box set up 12/10-12/19 had it in the striper box.
+  let saved = newBoat(TACKLE_INVENTORY);
+  saved = moveBait(saved, 'diver_jet_20', 'striper');
+  delete saved.movesApplied;
+  const r = reconcileBoat(saved, TACKLE_INVENTORY).boat;
+  assert.ok(r.trays.find((t) => t.id === 'plastics').items.includes('diver_jet_20'));
+  assert.ok(!r.trays.find((t) => t.id === 'striper').items.includes('diver_jet_20'));
+  assert.equal(r.movesApplied.length, 1);
+  // He puts it back in the striper box and saves: it stays there.
+  const his = moveBait(r, 'diver_jet_20', 'striper');
+  const again = reconcileBoat(his, TACKLE_INVENTORY).boat;
+  assert.ok(again.trays.find((t) => t.id === 'striper').items.includes('diver_jet_20'));
+  // One he left at home goes in the bag too: he said where it rides.
+  const home = reconcileBoat({ ...moveBait(saved, 'diver_jet_20', 'home'), movesApplied: [] }, TACKLE_INVENTORY).boat;
+  assert.ok(home.trays.find((t) => t.id === 'plastics').items.includes('diver_jet_20'));
+});

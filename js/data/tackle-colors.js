@@ -299,6 +299,9 @@ export const COLORS_BY_ID = {
   // Ryan, 11/22: the 4" is "nichols lake fork flutter spoon in shattered glass", the 5" "super shad".
   spoon_3quarter: [['shattered glass', 1]],
   spoon_nichols_118: [['super shad', 1]],
+  // Bought 12/15 at Bass Pro, each by the colour on its package.
+  spoon_drone_2: [['silver flash scale', 1]],
+  bucktail_mylar_1oz: [['White', 1]],
   // One of each size, 11/22 (his tape: 3.75" and 4"). The name is P-Line's own for it, PLM-04.
   spoon_laser_minnow_2oz: [['Chartreuse Silver Blue', 1]],
   spoon_laser_minnow_3oz: [['Chartreuse Silver Blue', 1]],

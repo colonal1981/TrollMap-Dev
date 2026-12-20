@@ -42,11 +42,14 @@ test('the Jet Diver 20 is in the box as hardware: one, Pink Crystal, on a snap, 
   assert.ok(!unruledActionTypes(TACKLE_INVENTORY).includes('diver_jet_20'));
 });
 
-test('with the trays set up, the diver goes in the striper box with the weights and the spreaders', () => {
+test('with the trays set up, the diver goes in the soft plastics bag; the weights and spreaders stay in the striper box', () => {
+  // It went in the striper box with the weights and spreaders (mine, 12/10) until his 12/19: "The jet diver is going
+  // into the bag it doesn't fit in the box".
   const before = TACKLE_INVENTORY.filter((l) => l.id !== 'diver_jet_20');
   const { boat, added } = reconcileBoat(newBoat(before), TACKLE_INVENTORY);
   assert.equal(added, 1);
+  assert.ok(boat.trays.find((t) => t.id === 'plastics').items.includes('diver_jet_20'));
   const striper = boat.trays.find((t) => t.id === 'striper').items;
-  assert.ok(striper.includes('diver_jet_20'));
+  assert.ok(!striper.includes('diver_jet_20'));
   assert.ok(striper.includes('troll_weight_2oz') && striper.includes('spreader_tbead'));
 });

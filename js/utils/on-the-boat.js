@@ -55,7 +55,8 @@ export const STARTER_TRAYS = Object.freeze([
   // trays I ran out of room lol". A saved record still under the old name takes this one (OLD_TRAY_NAMES).
   { id: 'deep', name: 'Crankbait trays (3 3700s)', types: [/^crankbait_dd/] },
   { id: 'striper', name: 'Striper box',   // his: "the spoons, jigs, bucktails, jig heads weights and spreader rigs"
-    // The diver (12/10) rides with the weights and spreaders, mine: it rigs the same way, on a snap rod.
+    // The diver (12/10) was put with the weights and spreaders, mine: it rigs the same way, on a snap rod. It rides in
+    // the bag, his 12/19: "The jet diver is going into the bag it doesn't fit in the box" (its `boatTray`, HIS_MOVES).
     types: [/^flutter_spoon$/, /^spoon_casting$/, /^bucktail$/, /^jighead$/, /^trolling_weight$/, /^spreader$/, /^diver$/] },
   { id: 'arig', name: 'A-rig boxes', types: [/^umbrella_rig$/] },
   { id: 'plastics', name: 'Soft plastics bag', types: [/^swimbait_paddle$/, /^cast_only$/] },
@@ -76,6 +77,28 @@ function renameShippedTrays(boat) {
     return { ...t, name: now.name };
   });
   return changed ? { ...boat, trays } : boat;
+}
+
+/**
+ * BAITS HE SAID WHERE THEY RIDE AFTER HIS TRAYS WERE SET UP. A box already set up keeps every bait where it is, so a
+ * change to a bait's `boatTray` would reach only a new box. Each move here is made once in a saved box (its key goes in
+ * `movesApplied`), from wherever the bait is, so a move of his own afterwards stands.
+ */
+const HIS_MOVES = Object.freeze([
+  // 12/19: "The jet diver is going into the bag it doesn't fit in the box".
+  { key: 'diver_jet_20>plastics 2026-12-19', id: 'diver_jet_20', to: 'plastics' },
+]);
+
+function applyHisMoves(boat, inventory) {
+  const done = new Set(boat.movesApplied || []);
+  const have = new Set((inventory || []).filter((l) => l && l.id).map((l) => l.id));
+  const todo = HIS_MOVES.filter((m) => !done.has(m.key) && have.has(m.id) && boat.trays.some((t) => t.id === m.to));
+  if (!todo.length) return boat;
+  for (const m of todo) {
+    const placed = (boat.home || []).includes(m.id) || boat.trays.some((t) => (t.items || []).includes(m.id));
+    if (placed) boat = moveBait(boat, m.id, m.to);   // one not placed yet goes in by its `boatTray` (reconcileBoat)
+  }
+  return { ...boat, movesApplied: [...done, ...todo.map((m) => m.key)] };
 }
 
 /**
@@ -110,11 +133,12 @@ export function newBoat(inventory) {
 /**
  * A bait added to his box after the trays were set up goes into the starter tray for its kind (or the last tray), so it
  * is not quietly left at home; one he moved home stays there. Returns {boat, added}: a new record when any was placed.
- * A starter tray still under a name it shipped with takes its current name (renameShippedTrays()).
+ * A starter tray still under a name it shipped with takes its current name (renameShippedTrays()), and a bait he said
+ * rides somewhere else goes there once (applyHisMoves()).
  */
 export function reconcileBoat(boat, inventory) {
   if (!boat || !Array.isArray(boat.trays) || !boat.trays.length) return { boat, added: 0 };
-  boat = renameShippedTrays(pruneColours(boat, inventory));
+  boat = applyHisMoves(renameShippedTrays(pruneColours(boat, inventory)), inventory);
   const placed = new Set([...(boat.home || []), ...boat.trays.flatMap((t) => t.items || [])]);
   const missing = (inventory || []).filter((l) => l && l.id && !placed.has(l.id));
   if (!missing.length) return { boat, added: 0 };
