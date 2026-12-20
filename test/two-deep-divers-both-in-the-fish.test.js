@@ -25,9 +25,11 @@ test('a run over 20-24 ft floors with the fish at 10-20 ft goes out with two bai
   // later than the MR and SR (17). His box by name (2026-11-22) has a pair in the fish that clears the 20 ft from the
   // start: the Jointed Deep Husky Jerk 12 (8-13 ft on its box) and the Ultra Diver 50 (an MR, 6-12). With the baits he
   // bought 12/7, the Bandit Walleye Shad WS4 (12-14 ft on its card) takes the Ultra Diver 50's place: all of it is in
-  // the fish, where the 50 reaches only their top 2 ft.
+  // the fish, where the 50 reaches only their top 2 ft. With his mid-range cranks in the box (12/19), the Berkley Flicker
+  // Shad 7 (11-13 ft) takes the Jointed Husky Jerk's place: all of it is in the fish, where the Husky Jerk's 8-13 starts
+  // 2 ft above them.
   const r = runDivers(station(150, (i) => (i < 45 ? 20 : 24)), CUM, CRANKS, { fishFt: [10, 20] });
-  assert.equal(r.rods.map((x) => x.name).sort().join(), 'Bandit Walleye Shad WS4,Rapala Jointed Deep Husky Jerk 12');
+  assert.equal(r.rods.map((x) => x.name).sort().join(), 'Bandit Walleye Shad WS4,Berkley Flicker Shad 7');
   assert.ok(r.rods.every((x) => x.type !== 'crankbait_sr'));
   assert.equal(r.inFish, 'both');
   assert.ok(r.rods.every((x) => x.max >= 10 && x.min <= 20), types(r));

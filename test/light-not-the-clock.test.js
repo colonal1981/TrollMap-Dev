@@ -254,8 +254,9 @@ describe('the words that mean light are one lexicon, read by two things', () => 
   it('counts how many of his baits name a light at all, because the rest cannot be checked', () => {
     // 5 until 2026-11-22, when his baits by name joined the box: the micro crank, the jerkbait, the jointed hard
     // swimbait (SR) and the small Plopper share types whose records name a light. Same records, more of his baits.
+    // 10 from 2026-12-19: the Rapala OG Tiny 4, one of his mid-range cranks, is an SR.
     const named = TACKLE_INVENTORY.filter((l) => lightWindowFor(l));
-    expect(named.length).toBe(9);
+    expect(named.length).toBe(10);
     expect(named.every((l) => lightWindowFor(l).kinds.includes('low'))).toBe(true);
   });
 });

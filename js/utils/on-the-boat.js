@@ -51,7 +51,9 @@ export const BOAT_SYNC_TYPE = 'boat';
 
 /** How the starter trays are filled, by the box's own lure types. Mine, from his description; he moves what is wrong. */
 export const STARTER_TRAYS = Object.freeze([
-  { id: 'deep', name: 'Deep diver trays (both)', types: [/^crankbait_dd/] },
+  // His crankbait box. It was two trays; on 12/19, with his mid-range cranks in it: "Also the crank boxes are now 3 3700
+  // trays I ran out of room lol". A saved record still under the old name takes this one (OLD_TRAY_NAMES).
+  { id: 'deep', name: 'Crankbait trays (3 3700s)', types: [/^crankbait_dd/] },
   { id: 'striper', name: 'Striper box',   // his: "the spoons, jigs, bucktails, jig heads weights and spreader rigs"
     // The diver (12/10) rides with the weights and spreaders, mine: it rigs the same way, on a snap rod.
     types: [/^flutter_spoon$/, /^spoon_casting$/, /^bucktail$/, /^jighead$/, /^trolling_weight$/, /^spreader$/, /^diver$/] },
@@ -62,13 +64,39 @@ export const STARTER_TRAYS = Object.freeze([
 
 const str = (v) => (v == null ? '' : String(v).trim());
 
-/** The trays the first time, every bait in his box in one of them (the first whose types it matches). */
+/** Names a starter tray shipped with before. A saved tray still under one takes the current name; one he typed is his. */
+const OLD_TRAY_NAMES = Object.freeze({ deep: ['Deep diver trays (both)'] });
+
+function renameShippedTrays(boat) {
+  let changed = false;
+  const trays = boat.trays.map((t) => {
+    const now = STARTER_TRAYS.find((s) => s.id === t.id);
+    if (!now || !(OLD_TRAY_NAMES[t.id] || []).includes(t.name)) return t;
+    changed = true;
+    return { ...t, name: now.name };
+  });
+  return changed ? { ...boat, trays } : boat;
+}
+
+/**
+ * The starter tray a bait goes in: the one its entry names in `boatTray`, else the first whose types it matches, else
+ * the last. `boatTray` is for a bait he said where it rides: of his mid-range crankbaits (12/19), "All of them will go
+ * into the crank bait box that is loaded to the boat now", which is the deep tray, then "Deep diver trays (both)" ("Yes
+ * that is the right one"). By type the medium runners among them would have gone to "Other boxes".
+ */
+function starterTrayIdOf(l) {
+  const named = STARTER_TRAYS.find((t) => t.id === str(l && l.boatTray));
+  if (named) return named.id;
+  const kind = STARTER_TRAYS.find((t) => t.types.some((re) => re.test(String((l && l.type) || ''))));
+  return kind ? kind.id : STARTER_TRAYS[STARTER_TRAYS.length - 1].id;
+}
+
+/** The trays the first time, every bait in his box in one of them (starterTrayIdOf()). */
 export function starterTrays(inventory) {
   const trays = STARTER_TRAYS.map((t) => ({ id: t.id, name: t.name, items: [] }));
   for (const l of inventory || []) {
     if (!l || !l.id) continue;
-    const i = STARTER_TRAYS.findIndex((t) => t.types.some((re) => re.test(String(l.type || ''))));
-    trays[i < 0 ? trays.length - 1 : i].items.push(l.id);
+    trays.find((t) => t.id === starterTrayIdOf(l)).items.push(l.id);
   }
   return trays;
 }
@@ -82,17 +110,18 @@ export function newBoat(inventory) {
 /**
  * A bait added to his box after the trays were set up goes into the starter tray for its kind (or the last tray), so it
  * is not quietly left at home; one he moved home stays there. Returns {boat, added}: a new record when any was placed.
+ * A starter tray still under a name it shipped with takes its current name (renameShippedTrays()).
  */
 export function reconcileBoat(boat, inventory) {
   if (!boat || !Array.isArray(boat.trays) || !boat.trays.length) return { boat, added: 0 };
-  boat = pruneColours(boat, inventory);
+  boat = renameShippedTrays(pruneColours(boat, inventory));
   const placed = new Set([...(boat.home || []), ...boat.trays.flatMap((t) => t.items || [])]);
   const missing = (inventory || []).filter((l) => l && l.id && !placed.has(l.id));
   if (!missing.length) return { boat, added: 0 };
   const trays = boat.trays.map((t) => ({ ...t, items: [...(t.items || [])] }));
   for (const l of missing) {
-    const kind = STARTER_TRAYS.find((t) => t.types.some((re) => re.test(String(l.type || ''))));
-    const tray = (kind && trays.find((t) => t.id === kind.id)) || trays[trays.length - 1];
+    const want = starterTrayIdOf(l);
+    const tray = trays.find((t) => t.id === want) || trays[trays.length - 1];
     tray.items.push(l.id);
   }
   return { boat: { ...boat, trays }, added: missing.length };

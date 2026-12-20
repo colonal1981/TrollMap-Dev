@@ -438,6 +438,77 @@ const AS_BOUGHT = [
   // Bass Pro DSS-25, the 2.5" (63.5 mm, 16 g = 9/16 oz), "Dive Depth: 12-16'" on the card.
   { id:'cb_scuttle_shad_25', name:'Bass Pro Walleye Angler Scuttle Shad 2.5"',
     type:'crankbait_dd1', trollable:true, castable:true, weightOz:0.5625, ratedDepthFt:{ min:12, max:16 } },
+
+  // ── His mid-range crankbaits, read from his photos 2026-12-19 ───────────────────────────────────────────────
+  // Ryan: "These are the mid range crankbaits that I have that I told you probably didn't get added when I did the
+  // photos last time". The list he went through bait by bait: claude/LURE_INVENTORY_MID_RANGE_CRANKBAITS_2026-12-19.md.
+  // Each model and size is the one printed or moulded on the bait, or settled from his photos where it is not (the
+  // list says which). Depth and weight are the maker's. Where the maker gives a trolled depth, that is the one here (as
+  // for the B24A); where it gives only a top depth, the shallow end is 4 ft above it (the rule above, mine). The type is
+  // mine, by the rated band nearest the maker's depth; the rated depth replaces the type's band either way.
+  //
+  // ALL OF THEM RIDE IN HIS CRANKBAIT BOX: "All of them will go into the crank bait box that is loaded to the boat now",
+  // and of "Deep diver trays (both)": "Yes that is the right one" (now "Crankbait trays (3 3700s)", his: "the crank boxes
+  // are now 3 3700 trays"). `boatTray` puts each one there (on-the-boat.js), whatever its type; by type alone the medium
+  // runners would have gone to "Other boxes".
+  //
+  // Where a bait gave no size or model, his word: "you will just have to pick a model for the ones you are unsure I
+  // already put them into the box". The picks (mine) are the Shad Rap's size and the two Salmos' model, noted on each.
+  // "8-12ft" is printed on it.
+  { id:'cb_googan_recon', name:'Googan Squad Recon', boatTray:'deep',
+    type:'crankbait_mr', trollable:true, castable:true, weightOz:0.625, ratedDepthFt:{ min:8, max:12 } },
+  // Only "8" moulded on its wide bill, no maker: "Good with L3 being called at 8ft". A top depth, so 4-8; 1/4 oz is a
+  // common weight for the size (his rule for an unmarked bait, 11/21).
+  { id:'cb_crank_8ft_nolabel', name:'Medium Crankbait ~2-1/4" (8 ft bill, no maker)', boatTray:'deep',
+    type:'crankbait_mr', trollable:true, castable:true, weightOz:0.25, ratedDepthFt:{ min:4, max:8 } },
+  // Belly prints "Flicker Shad 7M" and "Flicker Shad 7M RCS"; Berkley's 2-3/4", 5/16 oz, 11-13 ft.
+  { id:'cb_flicker_shad_7', name:'Berkley Flicker Shad 7', boatTray:'deep',
+    type:'crankbait_mr', trollable:true, castable:true, weightOz:0.3125, ratedDepthFt:{ min:11, max:13 } },
+  // "Flicker Shad 5M RT"; Berkley's 2", 3/16 oz, 9-11 ft.
+  { id:'cb_flicker_shad_5', name:'Berkley Flicker Shad 5', boatTray:'deep',
+    type:'crankbait_mr', trollable:true, castable:true, weightOz:0.1875, ratedDepthFt:{ min:9, max:11 } },
+  // "Berkley FRITTSIDE 5" (not the Jr): 2-1/2", 3/7 oz, "to about 7 ft" (Bass Pro's figure), so 3-7.
+  { id:'cb_frittside_5', name:'Berkley Frittside 5', boatTray:'deep',
+    type:'crankbait_mr', trollable:true, castable:true, weightOz:0.4286, ratedDepthFt:{ min:3, max:7 } },
+  // "Berkley FRITTSIDE 9": 2-3/4", 1/2 oz, 7-10 ft.
+  { id:'cb_frittside_9', name:'Berkley Frittside 9', boatTray:'deep',
+    type:'crankbait_mr', trollable:true, castable:true, weightOz:0.5, ratedDepthFt:{ min:7, max:10 } },
+  // "Rapala Harvest Shad 07" on the belly. Rapala: HVSD07 2-3/4", 5/16 oz, 11-13 ft.
+  { id:'cb_harvest_shad_7', name:'Rapala Harvest Shad 7', boatTray:'deep',
+    type:'crankbait_mr', trollable:true, castable:true, weightOz:0.3125, ratedDepthFt:{ min:11, max:13 } },
+  // The number is worn off; his: "L10 is smaller than 9 which is why I said 5". Rapala: HVSD05 2", 3/16 oz, 8-10 ft.
+  { id:'cb_harvest_shad_5', name:'Rapala Harvest Shad 5', boatTray:'deep',
+    type:'crankbait_mr', trollable:true, castable:true, weightOz:0.1875, ratedDepthFt:{ min:8, max:10 } },
+  // "RAPALA" moulded on the long bill; the 05 by its size in his photos. Rapala: JSR05 2", 1/4 oz, 6-13 ft.
+  { id:'cb_rapala_jsr05', name:'Rapala Jointed Shad Rap 5', boatTray:'deep',
+    type:'crankbait_mr', trollable:true, castable:true, weightOz:0.25, ratedDepthFt:{ min:6, max:13 } },
+  // Balsa, "RAPALA FINLAND DEEP RUNNER" on the bill. The photo read 2.6", between the SR06 and the SR07; the SR07 is my
+  // pick (Rapala publishes its depth and weight, not the SR06's that I could find). Rapala: SR07 2-3/4", 5/16 oz, 5-11 ft.
+  { id:'cb_rapala_sr07', name:'Rapala Shad Rap 7', boatTray:'deep',
+    type:'crankbait_mr', trollable:true, castable:true, weightOz:0.3125, ratedDepthFt:{ min:5, max:11 } },
+  // "SALMO POLAND FLOATING" on the bill and nothing else; the Freediver 7 is my pick (a 7 cm body, the tie out on a long
+  // bill, a wire through to it). 2-3/4", 1/4 oz; "Range 8-20 ft" in the listings, 20 trolled, so 16-20.
+  { id:'cb_salmo_freediver_7', name:'Salmo Freediver 7', boatTray:'deep',
+    type:'crankbait_dd2', trollable:true, castable:true, weightOz:0.25, ratedDepthFt:{ min:16, max:20 } },
+  // "DEEP DIVING / Cotton Cordell's / CC SHAD" on the bill, three of them. Cordell: 2-1/2", 1/3 oz, 6-8 ft cranked on
+  // 10 lb, about 20 ft trolled with 150 ft out, so 16-20.
+  { id:'cb_cordell_cc_shad_deep', name:'Cotton Cordell Deep Diving C.C. Shad', boatTray:'deep',
+    type:'crankbait_dd2', trollable:true, castable:true, weightOz:0.3333, ratedDepthFt:{ min:16, max:20 } },
+  // "COTTON CORDELL / WALLY DIVER" on the bill; the CD6 by its size (3.1" on his tape's photo). Cordell: 3-1/8", 1/2 oz,
+  // 9-11 ft cranked, 14-18 ft trolled.
+  { id:'cb_cordell_wally_cd6', name:'Cotton Cordell Wally Diver CD6', boatTray:'deep',
+    type:'crankbait_dd1', trollable:true, castable:true, weightOz:0.5, ratedDepthFt:{ min:14, max:18 } },
+  // "Cotton Cordell" on the bill, the Grappler's moulded gill plates and 3D eyes; the CD14 by its size (2.4"). Cordell's
+  // 2005 catalog: 2-7/16", 1/4 oz, 5-6 ft cranked, 8-10 ft trolled on 12 lb.
+  { id:'cb_cordell_grappler_cd14', name:'Cotton Cordell Grappler Shad CD14', boatTray:'deep',
+    type:'crankbait_mr', trollable:true, castable:true, weightOz:0.25, ratedDepthFt:{ min:8, max:10 } },
+  // "BOMBER FAT FREE FINGERLING" on the belly. Bomber: 2-3/8", 8-10 ft; 3/8 oz is the shops'.
+  { id:'cb_bomber_bd5f', name:'Bomber Fat Free Fingerling', boatTray:'deep',
+    type:'crankbait_mr', trollable:true, castable:true, weightOz:0.375, ratedDepthFt:{ min:8, max:10 } },
+  // "Rapala Ott's Garage Tiny 04" on the belly. Rapala: OGT04 2-1/4", 5/16 oz, flat-sided balsa, running depth 4 ft.
+  // One running depth, not a top depth, and the shallow runner's band (3-5) already holds it, so it keeps the band.
+  { id:'cb_rapala_ogt04', name:'Rapala OG Tiny 4', boatTray:'deep',
+    type:'crankbait_sr', trollable:true, castable:true, weightOz:0.3125 },
   // Yo-Zuri F1154-C4, Crystal 3D Minnow Deep Diver (F), Silver Black: "150mm 6\" 40g 1-3/8oz" and "Range 6m / 20ft" on
   // his own package (his photos, 2026-12-15: "It's that exact color and size"). Yo-Zuri's page gives no depth, only a
   // trolling speed of 3-6 knots, so at his ~2 mph it runs shallower than 20. It was listed as the 130 mm (5-1/4", 7/8 oz)
