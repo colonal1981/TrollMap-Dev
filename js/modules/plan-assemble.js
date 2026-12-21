@@ -490,6 +490,30 @@ function capBaitDepth(rods, deploy, ceilingFt, speedMph, lureByName, runId, warn
         forThisLeg[id] = { ...(forThisLeg[id] || {}), leadFt };
       }
     }
+    // A BAIT THE LEAD SETS, ASKED FOR A DEPTH AND GIVEN NO LEAD, IS LEADED TO THAT DEPTH.
+    //
+    // Ryan's Moultrie plan for 12/21: R5, the A-rig on five 1/2 oz heads, asked for 22-26 ft with `leadFt: null`. The
+    // card printed 22-26 ft and a blank lead, while the plan's own words said the app's lead holds the A-rig off the
+    // bottom. The depth was asked for, so there is something to invert: the lead is the app's arithmetic, as for a bait
+    // behind a weight above, and the checks below (the bottom, the anoxic line) still shorten it.
+    if (!fit && asked && !(Number.isFinite(leadFt) && leadFt > 0)
+        && depthWindow(rigged, { speedMph, leadFt: null }).mode === 'lead') {
+      const reach = leadWithin(rigged, (asked[0] + asked[1]) / 2, Infinity, speedMph);
+      const want = Number.isFinite(reach) ? Math.min(reach, MAX_LEAD_FT) : null;
+      if (Number.isFinite(want) && want > 0) {
+        const at = depthWindow(rigged, { speedMph, leadFt: want });
+        const key = `${id}|${rod.lure}|no lead|${want}|${speedMph}`;
+        const saidFits = legDepth && legDepth.fitsSaid;
+        if (!(saidFits && saidFits.has(key))) {
+          if (saidFits) saidFits.add(key);
+          decisions.push(`${id} on ${runId}${saidFits ? ' and every leg after it at this speed' : ''}: `
+                      + `the plan asked for the ${rod.lure}${rigWords} at ${asked[0]}-${asked[1]} ft and named no `
+                      + `lead. ${want} ft of lead runs it ${at.min}-${at.max} ft (the app's number, not measured).`);
+        }
+        leadFt = want;
+        forThisLeg[id] = { ...(forThisLeg[id] || {}), leadFt };
+      }
+    }
     if (!Number.isFinite(leadFt)) continue;
     // AND NO LEAD THE APP WORKED OUT ITSELF GOES PAST IT EITHER. The model's own leads were held
     // to the line for the whole day before any leg was built (holdLeadsToTheLine()); what can still
