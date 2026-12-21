@@ -44,6 +44,10 @@ RUN_MAX_M, FLAT_FT, FLAT_S, MIN_PINGS = 12.0, 1.0, 3.0, 3   # clear_chirp.py's
 MIN_MPH = 1.0                                   # stage1.py's P['min_mph']
 SAME_M = 5.0                                    # mine: one thing seen on two passes
 HALF_S = 10.0                                   # the pictures' 20 s (cv_api_test)
+# PICTURES ONLY NEAR A BITE OR A SNAG (12/21). The Moultrie day drew a picture of every one of hundreds of things that
+# stood up over 30-50 ft, about 10 s each, and held its card back for most of an hour; nothing used them. Asked: pictures
+# only near snags and bites, or none: his "snags and bites works for me". The find still counts them all.
+NEAR_M = 100.0                                  # mine: the lures trail 30-40 m and a snag is marked late
 KIT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), '_scratch', 'cv_api_kit')
 
 
@@ -326,9 +330,31 @@ def rsd_pictures(folder, rsds, cands, out_dir, say):
         del Z, E, cv
 
 
-def run(folder, say=print):
+def near_of(cands, near):
+    """The candidates within NEAR_M of a bite or a snag, each marked with the nearest one ('near': 'snag 12:37, 41 m').
+    near: [{'lat', 'lon', 'why'}]; None pictures them all (a run by hand)."""
+    if near is None:
+        return list(cands)
+    pts = [p for p in near if p.get('lat') is not None and p.get('lon') is not None]
+    out = []
+    for c in cands:
+        best = None
+        for p in pts:
+            x, y = S.metres(np.array([c['lat'], p['lat']]), np.array([c['lon'], p['lon']]), c['lat'])
+            d = float(np.hypot(x[1] - x[0], y[1] - y[0]))
+            if d <= NEAR_M and (best is None or d < best[1]):
+                best = (str(p.get('why') or ''), d)
+        if best:
+            c['near'] = f'{best[0]}, {best[1]:.0f} m'
+            out.append(c)
+    return out
+
+
+def run(folder, say=print, near=None):
     """Find, keep and picture the trip's candidates. Returns {'candidates': n, 'answered': n} or None (no recordings).
-    TrollMap's own recordings when the trip has them, else the card's (12/19: the 17 trips before 12/18)."""
+    TrollMap's own recordings when the trip has them, else the card's (12/19: the 17 trips before 12/18).
+    near: the day's bites and snags [{'lat', 'lon', 'why'}]; only candidates within NEAR_M of one are pictured
+    (the trip reader passes them; None, a run by hand, pictures every one)."""
     bins = sorted(glob.glob(os.path.join(folder, 'sonar', 'echomap_cols_*.bin')))
     rsds = [] if bins else sorted(glob.glob(os.path.join(folder, '**', '*.RSD'), recursive=True))
     if not bins and not rsds:
@@ -367,9 +393,10 @@ def run(folder, say=print):
         for old in glob.glob(os.path.join(out_dir, 'img', 'w*.jpg')):
             os.remove(old)
     os.makedirs(os.path.join(out_dir, 'img'), exist_ok=True)
+    want = near_of(cands, near)
     if rsds:
-        rsd_pictures(folder, rsds, cands, out_dir, say)
-    for c in cands if not rsds else ():
+        rsd_pictures(folder, rsds, want, out_dir, say)
+    for c in want if not rsds else ():
         for t, Z, E, D, cv in beams:
             ch = strip(t, Z, E, D, c['t'])
             if ch is None:
@@ -399,11 +426,13 @@ def run(folder, say=print):
         with open(ans, encoding='utf-8') as fh:
             answered = len(json.load(fh))
     pics = sum(1 for c in cands if c.get('picture'))
-    say(f'Wood: {len(cands)} things stood up off the bottom under the boat ({pics} pictured, '
-        f'{sum(1 for c in cands if c.get("clearvu"))} with ClearVu), in {out_dir}. Wood or fish is the read: '
+    say(f'Wood: {len(cands)} things stood up off the bottom under the boat ({pics} pictured'
+        + (f', the ones within {NEAR_M:g} m of a bite or a snag' if near is not None else '')
+        + f', {sum(1 for c in cands if c.get("clearvu"))} with ClearVu), in {out_dir}. Wood or fish is the read: '
         f'python scripts\\wood_from_trip.py "{folder}" --read --dry first.')
     return {'candidates': len(cands), 'pictured': pics, 'answered': answered,
-            'clearvu': sum(1 for c in cands if c.get('clearvu'))}
+            'clearvu': sum(1 for c in cands if c.get('clearvu')),
+            **({'near_m': NEAR_M} if near is not None else {})}
 
 
 GRASS_KIND = '- "grass": weeds or grass growing up off the bed: a soft, ragged layer or many clumps along a stretch of bed'

@@ -96,6 +96,47 @@ class TestBites(unittest.TestCase):
         self.assertIsNone(T.bites_summary([{'sonar': False}]))
 
 
+class TestSnagsAndTheWoodNearThem(unittest.TestCase):
+    # 12/21: wood pictured only near snags and bites, his "snags and bites works for me".
+    def _secs(self, d, slow_from):
+        t0 = datetime(d.year, d.month, d.day, 12, 37, 0, tzinfo=T.S.EASTERN).timestamp()
+        # 1.9 mph, then from `slow_from` s the snag pulls it down to 1.0
+        return t0, [[t0 + s, 33.25 + s * 1e-5, -79.99, 26.0, 1.9 if s < slow_from else 1.0] for s in range(-60, 60)]
+
+    def _log(self, tmp, d, lines):
+        os.makedirs(os.path.join(tmp, 'phone'), exist_ok=True)
+        with open(os.path.join(tmp, 'phone', f'trollmap_autopilot_log_{d:%Y-%m-%d} (5).txt'), 'w') as fh:
+            fh.write('\n'.join(lines) + '\n')
+
+    def test_a_wrong_way_stop_with_the_boat_pulled_up_short_is_a_snag(self):
+        d = date(2026, 12, 21)
+        t0, secs = self._secs(d, 40)   # slowed 38-49 s past 12:37:00, as at 12:37:38-49
+        with tempfile.TemporaryDirectory() as tmp:
+            self._log(tmp, d, ['12:37:49.120 HOLD off: turning the wrong way? send X, then H', '12:37:49.300 CRUISE off: hold'])
+            g = T.snag_stops(tmp, d, secs)
+        self.assertEqual(len(g), 1)
+        self.assertEqual(g[0]['mph'], [1.9, 1.0])
+
+    def test_a_wrong_way_stop_at_speed_is_not(self):
+        d = date(2026, 12, 5)
+        t0, secs = self._secs(d, 999)  # never slowed: a rejoin that outran its turn
+        with tempfile.TemporaryDirectory() as tmp:
+            self._log(tmp, d, ['12:37:49.120 HOLD off: turning the wrong way? send X, then H'])
+            self.assertEqual(T.snag_stops(tmp, d, secs), [])
+
+    def test_only_what_stood_near_a_bite_or_a_snag_is_pictured(self):
+        cands = [{'no': 1, 'lat': 33.25929, 'lon': -79.99845}, {'no': 2, 'lat': 33.26929, 'lon': -79.99845},
+                 {'no': 3, 'lat': 33.24200, 'lon': -80.00448}]
+        near = [{'lat': 33.25950, 'lon': -79.99845, 'why': 'bite 13:13'}, {'lat': 33.24186, 'lon': -80.00448, 'why': 'snag 14:29'},
+                {'lat': None, 'lon': None, 'why': 'bite with no place'}]
+        got = W.near_of(cands, near)
+        self.assertEqual([c['no'] for c in got], [1, 3])
+        self.assertTrue(got[0]['near'].startswith('bite 13:13, '))
+        self.assertEqual(W.near_of(cands, []), [])
+        self.assertEqual(len(W.near_of(cands, None)), 3, 'a run by hand pictures them all')
+        self.assertEqual(W.NEAR_M, 100.0)
+
+
 class TestHisDepths(unittest.TestCase):
     def test_one_middle_reading_a_ten_metre_square(self):
         secs = [[0, 34.30000, -80.70000, 20.0, 2], [1, 34.30001, -80.70001, 22.0, 2], [2, 34.30002, -80.70000, 21.0, 2],

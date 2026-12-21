@@ -445,6 +445,58 @@ def fish_presses(folder, day):
     return [seen[t] for t in sorted(seen)]
 
 
+# A SNAG IN THE BOX'S LOG (12/21, for the wood pictures near snags and bites, his "snags and bites works for me"). On a
+# snag the box drops its hold with "turning the wrong way?" while the boat slows hard: 12/21 12:37, 1.9 to 1.0 mph; 12/5
+# 09:03, 2.0 to 1.2 (the 0061 snag). A rejoin that outran its turn drops the same way at its speed (eleven on 12/5).
+SNAG_SLOW_MPH = 0.5      # mine: the speed the 15-25 s before less the slowest from 10 s before to 3 s after
+
+
+def snag_stops(folder, day, secs):
+    """The box's "turning the wrong way?" stops that day with the boat slowing hard: [{t, lat, lon}], each once."""
+    rx = re.compile(r'^(\d\d):(\d\d):(\d\d(?:\.\d+)?) .*turning the wrong way')
+    seen = set()
+    for p in glob.glob(os.path.join(folder, 'phone', f'trollmap_autopilot_log_{day:%Y-%m-%d}*.txt')):
+        with open(p, encoding='utf-8', errors='replace') as fh:
+            for line in fh:
+                m = rx.match(line)
+                if m:
+                    local = datetime(day.year, day.month, day.day, int(m.group(1)), int(m.group(2)),
+                                     tzinfo=S.EASTERN) + timedelta(seconds=float(m.group(3)))
+                    seen.add(round(local.timestamp()))
+    sx = np.array(sorted(secs)) if secs else np.zeros((0, 5))
+    out = []
+    for t in sorted(seen):
+        if any(abs(t - o['t']) < 60 for o in out) or not len(sx):
+            continue
+        before = sx[(sx[:, 0] >= t - 25) & (sx[:, 0] <= t - 15), 4]
+        at = sx[(sx[:, 0] >= t - 10) & (sx[:, 0] <= t + 3), 4]
+        before, at = before[np.isfinite(before)], at[np.isfinite(at)]
+        if not before.size or not at.size or float(np.median(before)) - float(at.min()) < SNAG_SLOW_MPH:
+            continue
+        k = int(np.argmin(np.abs(sx[:, 0] - t)))
+        out.append({'t': t, 'lat': round(float(sx[k, 1]), 6), 'lon': round(float(sx[k, 2]), 6),
+                    'mph': [round(float(np.median(before)), 1), round(float(at.min()), 1)]})
+    return out
+
+
+def hazard_marks(day):
+    """His marks labelled "Hazard" on `day` (a snag he marked), from the app's sync store: [{t, lat, lon}]."""
+    out = []
+    lst = app_get('/sync/list-updates')
+    near = {day.isoformat(), (day + timedelta(days=1)).isoformat()}
+    for item in (lst or {}).get('items') or []:
+        key = str(item.get('key') or '')
+        if not key.startswith('mark/') or item.get('deleted') or not any(n in urllib.parse.unquote(key) for n in near):
+            continue
+        m = app_get('/sync/item/' + key)
+        if not m or m.get('label') != 'hazard' or str(m.get('date')) != day.isoformat():
+            continue
+        t = iso_t(m.get('time'))
+        if t is not None and num(m.get('lat')) is not None:
+            out.append({'t': t, 'lat': num(m.get('lat')), 'lon': num(m.get('lon'))})
+    return out
+
+
 def course(lat, lon):
     """Degrees from the first point to the last, or None if the boat moved under 5 m."""
     if len(lat) < 2:
@@ -716,9 +768,20 @@ def main():
         summary['arch_spots'] = [[round(lo, 6), round(la, 6), round(z, 1), int(tt)] for z, pk, h, ob, sol, tt, la, lo in all_marks if sol]
     summary['track'] = track
     summary['depths'] = {'cell_m': CELL_M, 'pts': depth_cells(secs)}
+    near = []                                   # the bites and snags the wood is pictured near (12/21)
     if t_first is not None:
-        bites = bites_for(folder, datetime.fromtimestamp(t_first, S.EASTERN).date(), secs, all_marks, say)
+        trip_day = datetime.fromtimestamp(t_first, S.EASTERN).date()
+        bites = bites_for(folder, trip_day, secs, all_marks, say)
         summary['bites'] = bites
+        snags = snag_stops(folder, trip_day, secs) + hazard_marks(trip_day)
+        if snags:
+            summary['snags'] = [{'t': int(round(g['t'])), 'lat': g['lat'], 'lon': g['lon']} for g in snags]
+            say(f'Snags ({len(snags)}): ' + ', '.join(datetime.fromtimestamp(g['t'], S.EASTERN).strftime('%H:%M')
+                                                      + (f' ({g["mph"][0]:g} to {g["mph"][1]:g} mph)' if g.get('mph') else ' (marked Hazard)')
+                                                      for g in snags) + '.')
+        near = ([{'lat': b.get('lat'), 'lon': b.get('lon'), 'why': f'bite {b["time"][:5]}'} for b in bites]
+                + [{'lat': g['lat'], 'lon': g['lon'],
+                    'why': f'snag {datetime.fromtimestamp(g["t"], S.EASTERN).strftime("%H:%M")}'} for g in snags])
         if bites:
             say('')
             say(f'BITES ({len(bites)}, from the journal, his "Missed bite" marks and the Fish button): what the sonar showed in the minute '
@@ -751,7 +814,7 @@ def main():
     if bins and not a.t_from and not a.t_to:
         try:
             import wood_from_trip
-            w = wood_from_trip.run(folder, say)
+            w = wood_from_trip.run(folder, say, near=near)
             if w:
                 summary['wood'] = w
         except Exception as e:                                  # never lose the summary over the wood
