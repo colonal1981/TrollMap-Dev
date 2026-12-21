@@ -2106,6 +2106,9 @@ export function assemblePlan(o) {
     // array in one function is one too many.
     const legEnvelope = c.envelope
       ? (flipped ? c.envelope.slice().reverse() : c.envelope) : null;
+    // and the water on the line itself, the same way round (depthCues())
+    const legEnvelopeLine = Array.isArray(c.envelopeLine) && c.envelopeLine.length
+      ? (flipped ? c.envelopeLine.slice().reverse() : c.envelopeLine) : null;
     const fresh = [];
     const freshDecisions = [];
     // THE CHART'S RISE AND THE WATER OVER IT TODAY. See `poolOff` at the top of this function.
@@ -2224,6 +2227,7 @@ export function assemblePlan(o) {
       // flipped leg meets the stations the other way round. Absent on candidates that never
       // measured one, and every reader treats absent as "not known".
       envelope: legEnvelope || undefined,
+      envelopeLine: legEnvelopeLine || undefined,
       envelopeStepM: c.envelopeStepM,
       stops,
       // WHAT THE LEG GOES BY, not just what the model chose to stop on.
@@ -2351,6 +2355,7 @@ export function assemblePlan(o) {
         coordinates: passCoords,
         trolledReversed: prev.trolledReversed ? undefined : true,
         envelope: prev.envelope ? prev.envelope.slice().reverse() : undefined,
+        envelopeLine: prev.envelopeLine ? prev.envelopeLine.slice().reverse() : undefined,
         // Mirrored off the pass before, for the same reason that one was mirrored off the line as
         // drawn: `atM` is distance along THIS pass, and this pass runs the other way.
         marks: (prev.marks || []).map((m) => ({
@@ -2694,7 +2699,12 @@ export function woodCues(plan, { spreadM = 27 } = {}) {
 export function depthCues(plan, { spreadM = 27 } = {}) {
   const out = [];
   for (const leg of ((plan && plan.legs) || [])) {
-    const env = leg.envelope;
+    // ON THE LINE, NOT BESIDE IT (2026-12-21). Ryan, on Moultrie with the box holding the line within a few metres:
+    // "I keep getting shallow water ahead but I am pretty sure it is talking about water way off to the side". He was
+    // right: `envelope` is the shallowest water within the wander (25 m) either side, and where the cards said 17-20 ft
+    // his sounder read 32-48 ft on the line (the box's logs). So the card reads the water on the line itself where the
+    // leg carries it (`envelopeLine`), and the wander only on a leg that does not.
+    const env = Array.isArray(leg.envelopeLine) && leg.envelopeLine.length >= 3 ? leg.envelopeLine : leg.envelope;
     const step = leg.envelopeStepM;
     if (!Array.isArray(env) || env.length < 3 || !(step > 0)) continue;
     const real = env.filter((d) => d >= 0);

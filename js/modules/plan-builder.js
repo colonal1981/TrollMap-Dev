@@ -688,6 +688,8 @@ export function collectPlan(){
         coordinates: Array.isArray(l.coordinates) && l.coordinates.length > 1 && inTroll.has(l.id)
           ? l.coordinates.map((q) => [Math.round(q[0] * 1e7) / 1e7, Math.round(q[1] * 1e7) / 1e7]) : undefined,
         envelope: Array.isArray(l.envelope) && l.envelope.length ? l.envelope : undefined,
+        // the water on the line itself, for the shallow-spot card (12/21, depthCues())
+        envelopeLine: Array.isArray(l.envelopeLine) && l.envelopeLine.length ? l.envelopeLine : undefined,
         envelopeStepM: Array.isArray(l.envelope) && l.envelope.length ? (l.envelopeStepM ?? undefined) : undefined,
         wood: Array.isArray(l.wood) && l.wood.length ? l.wood : undefined,
       })),

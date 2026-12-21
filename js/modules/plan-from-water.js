@@ -321,6 +321,9 @@ function legFrom(piece, i, ramp, slug, wind, extra = {}) {
     // decides whether a bait clears -- see plan-pieces.js.
     envelope: piece.envelope,
     envelopeStepM: piece.envelopeStepM,
+    // AND THE WATER ON THE LINE ITSELF, station for station (12/21): the shallow-spot card is about the water the boat
+    // and its baits go over, not the shallowest within the wander either side (depthCues() in plan-assemble.js).
+    envelopeLine: Array.isArray(piece.envelopeLine) && piece.envelopeLine.length ? piece.envelopeLine : undefined,
     // Carried so the prompt can say what this water offers without recomputing it.
     offers: piece.offers,
     partners: (piece.partners || []).length,
