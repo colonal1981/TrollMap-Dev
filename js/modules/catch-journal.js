@@ -25,6 +25,7 @@ import { solunarFor } from '../utils/solunar.js';
 import { parseGPX } from '../utils/parsers.js';
 import { distMiFromCoords } from '../utils/geo.js';
 import { groupPhotosByWaypoint, fishAtMark, waypointReadings, localIso, fmtGap } from '../utils/catch-waypoints.js';
+import { isDayLog, marksFromDayLogs } from '../utils/fish-press-marks.js';
 import { marksToAsk, markRecord, saveMark, loadMarks, MARK_LABELS } from './garmin-marks.js';
 import { claudeStatus, claudeLook } from './claude-bridge.js';
 import { SORT_PX, MEASURE_PX, jsonOf, sortPrompt, photoLabel, boardsOf, measurePrompt, aiFromMeasure } from '../utils/claude-fish-id.js';
@@ -692,9 +693,11 @@ function renderImport(body) {
   body.innerHTML = `
     <div class="card" style="margin:0 0 12px 0;border-color:var(--accent)">
       <h3>🌙 Nightly Catch Upload — live AI ID, no offline script needed</h3>
-      <p class="muted">Drop the day's photos <b>and the Garmin's GPX export</b> together. Each waypoint you marked at a bite becomes one catch: the first photo after it is the <b>lure shot</b>, the second is the <b>fish-on-board shot</b>, and the position, depth and water temperature come from the waypoint. Several fish at one waypoint (a double on an A-rig) is fine: with more than two photos after a mark, every board shot there is its own fish at that mark. Claude reads the species and length off each board shot, and at a several-fish mark first says which photos are on the board: through the Worker on your monthly API credit, or on this PC (the plan bridge window) when the credit is spent; when neither answers, Gemini reads the board shot instead. You pick the lure yourself while looking at the lure shot. Without a GPX, photos taken within 90 seconds of each other are paired the same way, lure first (🔄 swap in review if it guessed wrong).</p>
-      <div class="filebox" id="nightlyDropBox">Drop the photos and the .gpx here, or click to choose (select them all at once)</div>
-      <input id="nightlyPhotoInput" type="file" accept="image/*,.gpx" multiple class="hidden">
+      <p class="muted">Drop the day's photos <b>and the box's day log</b> (<code>trollmap_autopilot_log_…txt</code>, any or all of that day's) <b>or the Garmin's GPX export</b> together, or choose the whole trip folder. Each Fish on press in the log is a mark at the bite with the ECHOMAP's place, depth and water, the same as a waypoint. Each mark at a bite becomes one catch: the first photo after it is the <b>lure shot</b>, the second is the <b>fish-on-board shot</b>, and the position, depth and water temperature come from the mark. Several fish at one mark (a double on an A-rig) is fine: with more than two photos after a mark, every board shot there is its own fish at that mark. Claude reads the species and length off each board shot, and at a several-fish mark first says which photos are on the board: through the Worker on your monthly API credit, or on this PC (the plan bridge window) when the credit is spent; when neither answers, Gemini reads the board shot instead. You pick the lure yourself while looking at the lure shot. Without a day log or a GPX, photos taken within 90 seconds of each other are paired the same way, lure first (🔄 swap in review if it guessed wrong).</p>
+      <div class="filebox" id="nightlyDropBox">Drop the photos and the day log (or the .gpx) here, or click to choose (select them all at once)</div>
+      <input id="nightlyPhotoInput" type="file" accept="image/*,.gpx,.txt" multiple class="hidden">
+      <div class="row" style="margin-top:6px"><button id="nightlyTripBtn" class="small">Choose the trip folder</button><span class="muted" style="font-size:12px">e.g. F:\\TrollMapPipeline\\21Dec26_Trip: its photos and day logs, the sonar left alone</span></div>
+      <input id="nightlyTripInput" type="file" webkitdirectory multiple class="hidden">
       <div id="nightlyUploadStatus" class="muted" style="margin-top:8px">${esc(nightlyNote)}</div>
       <div id="nightlyMarks">${marksCardHtml()}</div>
     </div>
@@ -732,9 +735,14 @@ function renderImport(body) {
   nightlyBox.addEventListener('dragleave', () => nightlyBox.classList.remove('ok'));
   nightlyBox.addEventListener('drop', e => {
     e.preventDefault(); nightlyBox.classList.remove('ok');
-    handleNightlyPhotoUpload([...e.dataTransfer.files].filter(f => f.type.startsWith('image/') || isGpxFile(f)), body);
+    handleNightlyPhotoUpload([...e.dataTransfer.files].filter(isNightlyFile), body);
   });
   nightlyInput.addEventListener('change', e => handleNightlyPhotoUpload([...e.target.files], body));
+  // THE TRIP FOLDER in one pick (12/21): the phone puts the photos in <trip>\photos and the day logs in
+  // <trip>\phone, and a file picker reaches one folder at a time. The sonar .bin files are never read.
+  const tripInput = body.querySelector('#nightlyTripInput');
+  body.querySelector('#nightlyTripBtn')?.addEventListener('click', () => tripInput.click());
+  tripInput?.addEventListener('change', e => handleNightlyPhotoUpload([...e.target.files].filter(isNightlyFile), body));
   wireMarks(body.querySelector('#nightlyMarks'));
   const input = body.querySelector('#catchCsvInput');
   const box = body.querySelector('#csvDropBox');
@@ -1425,6 +1433,16 @@ function isGpxFile(f) {
   return /\.gpx$/i.test(String(f?.name || ''));
 }
 
+// A photo by its type or, from a folder pick where the type can be blank, its name.
+function isPhotoFile(f) {
+  return String(f?.type || '').startsWith('image/') || /\.(jpe?g|png|heic|heif|webp)$/i.test(String(f?.name || ''));
+}
+
+// What the nightly drop reads: photos, a GPX, the box's day logs. Anything else in a trip folder is left alone.
+function isNightlyFile(f) {
+  return isPhotoFile(f) || isGpxFile(f) || isDayLog(f?.name);
+}
+
 // Load exif-js ourselves — don't depend on catch_importer.js having already
 // injected it, since module load order isn't guaranteed.
 if (!document.querySelector('script[src*="exif-js"]')) {
@@ -1510,20 +1528,21 @@ function fileToDataUrl(file, maxPx = 1024) {
   });
 }
 
-// Why a photo with a GPX in the drop did not land on a waypoint -- said on the row, never dropped.
+// Why a photo with marks in the drop did not land on one -- said on the row, never dropped.
 const UNANCHORED_NOTE = {
-  no_photo_time: () => 'This photo has no time on it, so it could not be matched to a waypoint.',
-  no_waypoint_before: () => 'No waypoint in the GPX was marked before this photo.',
-  waypoint_other_day: (w) => `The last waypoint before this photo, ${w?.name || '(unnamed)'}, was marked on another day (${localIso(w.epochS).slice(0, 10)}).`,
+  no_photo_time: () => 'This photo has no time on it, so it could not be matched to a mark.',
+  no_waypoint_before: () => 'No mark (a Fish press in the day log or a waypoint in the GPX) was made before this photo.',
+  waypoint_other_day: (w) => `The last mark before this photo, ${w?.name || '(unnamed)'}, was made on another day (${localIso(w.epochS).slice(0, 10)}).`,
 };
 
 async function handleNightlyPhotoUpload(files, body) {
   const status = body?.querySelector('#nightlyUploadStatus') || document.getElementById('nightlyUploadStatus');
   if (!files.length) return;
   const gpxFiles = files.filter(isGpxFile);
-  const photoFiles = files.filter(f => !isGpxFile(f));
-  if (!photoFiles.length && !gpxFiles.length) {
-    if (status) status.textContent = 'Nothing to read in that drop. Drop the photos and the GPX together.';
+  const logFiles = files.filter(f => isDayLog(f.name));
+  const photoFiles = files.filter(isPhotoFile);
+  if (!photoFiles.length && !gpxFiles.length && !logFiles.length) {
+    if (status) status.textContent = 'Nothing to read in that drop. Drop the photos and the day log (or the GPX) together.';
     return;
   }
 
@@ -1539,18 +1558,35 @@ async function handleNightlyPhotoUpload(files, body) {
       console.warn('[catch-journal] could not read GPX', g.name, err);
     }
   }
+  // THE FISH PRESSES IN THE DAY LOG ARE MARKS TOO (12/21, js/utils/fish-press-marks.js): each once across the
+  // day's saves, and not again where a GPX waypoint in this drop marks the same bite.
+  let presses = { marks: [], presses: 0, sameAsGpx: 0 };
+  if (logFiles.length) {
+    if (status) status.textContent = `Reading ${logFiles.length} day log(s) for your Fish presses...`;
+    const logs = [];
+    for (const f of logFiles) {
+      try { logs.push({ name: f.name, text: await f.text() }); }
+      catch (err) { gpxUnread.push(f.name); console.warn('[catch-journal] could not read day log', f.name, err); }
+    }
+    presses = marksFromDayLogs(logs, waypoints);
+    waypoints.push(...presses.marks);
+  }
+  const haveMarks = gpxFiles.length > 0 || presses.marks.length > 0;
+  const pressSentence = logFiles.length
+    ? ` ${presses.presses} Fish press(es) in the day log${presses.sameAsGpx ? `, ${presses.sameAsGpx} already a waypoint in the GPX` : ''}.`
+    : '';
 
-  // A GPX WITH NO PHOTOS IS A DAY WITH NO FISH, and its marks are still worth having: a missed
+  // MARKS WITH NO PHOTOS ARE A DAY WITH NO FISH, and they are still worth having: a missed
   // bite is exactly the mark with no photos after it. It used to be refused here.
   if (!photoFiles.length) {
     const n = await collectMarks(waypoints, []);
-    nightlyNote = 'No photos in that drop, so no catches. '
+    nightlyNote = 'No photos in that drop, so no catches.' + pressSentence + ' '
       + (n ? `${n} mark(s) of yours to label below.` : 'No marks of yours in it that are not already labelled or a catch.')
       + (gpxUnread.length ? ` Could not read ${gpxUnread.join(', ')}.` : '');
     renderCatchSubtab();
     return;
   }
-  if (status) status.textContent = `Reading ${photoFiles.length} photo(s)${gpxFiles.length ? ` and ${gpxFiles.length} GPX` : ''}...`;
+  if (status) status.textContent = `Reading ${photoFiles.length} photo(s)${gpxFiles.length ? ` and ${gpxFiles.length} GPX` : ''}${presses.marks.length ? ` and ${presses.marks.length} Fish press(es)` : ''}...`;
   await ensureExifLoaded();
 
   const withExif = await Promise.all(photoFiles.map(extractExif));
@@ -1619,8 +1655,8 @@ async function handleNightlyPhotoUpload(files, body) {
       const u = why.get(board);
       plans.push({
         board, lure: isPair ? cluster[0] : null, waypoint: null,
-        flags: gpxFiles.length ? [u.reason] : [],
-        notes: gpxFiles.length ? [UNANCHORED_NOTE[u.reason](u.waypoint)] : [],
+        flags: haveMarks ? [u.reason] : [],
+        notes: haveMarks ? [UNANCHORED_NOTE[u.reason](u.waypoint)] : [],
       });
     }
   }
@@ -1644,17 +1680,21 @@ async function handleNightlyPhotoUpload(files, body) {
     const dt = w ? localIso(w.epochS) : (board.isoDatetime || localIso(board.timestamp));
     const { date, time } = splitDateTime(dt.replace('T', ' '));
     const readings = waypointReadings(w);
-    const lat = w ? w.lat : (board.lat ?? '');
-    const lon = w ? w.lon : (board.lon ?? '');
+    // A Fish press with no place (no ECHOMAP or box GPS that second) still dates the bite; the photo's place stands in.
+    const wPlaced = !!w && Number.isFinite(w.lat) && Number.isFinite(w.lon);
+    const lat = wPlaced ? w.lat : (board.lat ?? '');
+    const lon = wPlaced ? w.lon : (board.lon ?? '');
 
     if (w) {
-      const got = [readings.depthFt != null ? `depth ${readings.depthFt} ft` : '',
+      const press = w.source === 'fish_press';
+      const got = [wPlaced ? 'position' : '', readings.depthFt != null ? `depth ${readings.depthFt} ft` : '',
                    readings.waterTempF != null ? `water ${readings.waterTempF} °F` : ''].filter(Boolean);
-      notes.unshift(`Garmin waypoint ${w.name || '(unnamed)'} at ${displayTime(dt.slice(11))}: position${got.length ? `, ${got.join(', ')}` : ''} from the sounder.`
+      notes.unshift((press ? `Fish press at ${displayTime(dt.slice(11))} (day log)` : `Garmin waypoint ${w.name || '(unnamed)'} at ${displayTime(dt.slice(11))}`)
+        + (got.length ? `: ${got.join(', ')} from ${press ? 'the ECHOMAP' : 'the sounder'}.` : ': no place, depth or water on it, so the position is the phone\'s.')
         + (lure ? ` Lure photo ${fmtGap(lure.timestamp - w.epochS)} after it,` : '')
         + ` board photo ${fmtGap(board.timestamp - w.epochS)} after it.`
-        + (Number.isFinite(board.lat) && Number.isFinite(board.lon)
-          ? ` The phone put the board photo ${distMiFromCoords(board.lat, board.lon, w.lat, w.lon).toFixed(2)} mi from the waypoint.`
+        + (wPlaced && Number.isFinite(board.lat) && Number.isFinite(board.lon)
+          ? ` The phone put the board photo ${distMiFromCoords(board.lat, board.lon, w.lat, w.lon).toFixed(2)} mi from the ${press ? 'press' : 'waypoint'}.`
           : ''));
     }
 
@@ -1664,7 +1704,7 @@ async function handleNightlyPhotoUpload(files, body) {
       try {
         // A several-fish mark's rig shot holds more than this fish, so only the board shot goes.
         ai = await claudeMeasure(board, plans[i].several ? null : lure,
-                                 { day: date, time: dt.slice(11, 16), lat: w ? w.lat : board.lat, lon: w ? w.lon : board.lon });
+                                 { day: date, time: dt.slice(11, 16), lat: wPlaced ? w.lat : board.lat, lon: wPlaced ? w.lon : board.lon });
         byClaude++;
       } catch (e) {
         offClaude(e);
@@ -1676,8 +1716,8 @@ async function handleNightlyPhotoUpload(files, body) {
       ai = await identifyFishWithGemini(board.file, {
         lake: document.getElementById('planLake')?.value || '',
         date,
-        lat: w ? w.lat : board.lat,
-        lon: w ? w.lon : board.lon,
+        lat: wPlaced ? w.lat : board.lat,
+        lon: wPlaced ? w.lon : board.lon,
       });
     } catch (e) {
       console.warn('[catch-journal] Nightly AI ID failed:', e.message);
@@ -1761,15 +1801,16 @@ async function handleNightlyPhotoUpload(files, body) {
     });
     await saveQueue();
   }
-  const toLabel = gpxFiles.length ? await collectMarks(waypoints, grouped.catches.map(c => c.waypoint)) : 0;
+  const toLabel = haveMarks ? await collectMarks(waypoints, grouped.catches.map(c => c.waypoint)) : 0;
   if (status) {
     // Counted off the plans, not the marks: one mark can carry several fish.
     const onMarks = plans.filter(p => p.waypoint).length;
     status.textContent = `✓ Added ${created} catch(es) to review queue. AI ID ran on ${aiCalled}${aiFailed ? ` (${aiFailed} failed — check flagged items)` : ''}`
       + (byClaude === aiCalled ? (aiCalled ? ', all by Claude.' : '.')
         : `: ${byClaude} by Claude, ${aiCalled - byClaude} by Gemini (${claudeWhy || 'Claude did not answer for those'}).`)
-      + (gpxFiles.length
-        ? ` ${onMarks} on a Garmin waypoint${created > onMarks ? `, ${created - onMarks} without one (flagged)` : ''}.`
+      + pressSentence
+      + (haveMarks
+        ? ` ${onMarks} on a mark (a Fish press or a Garmin waypoint)${created > onMarks ? `, ${created - onMarks} without one (flagged)` : ''}.`
           + (grouped.loaded ? ` ${grouped.loaded} waypoints in the GPX share one timestamp, so they were loaded onto the unit, not marked, and were not used.` : '')
         : '')
       + (gpxUnread.length ? ` Could not read ${gpxUnread.join(', ')}.` : '')

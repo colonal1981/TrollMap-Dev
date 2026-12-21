@@ -275,8 +275,10 @@ describe('the drop is wired to it', () => {
   });
 
   it('the drop box and the file picker take a .gpx', () => {
-    expect(journal.includes('accept="image/*,.gpx"')).toBe(true);
-    expect(journal.includes("f.type.startsWith('image/') || isGpxFile(f)")).toBe(true);
+    // 12/21: and the box's day log (.txt), whose Fish presses are marks too (fish-presses-are-the-marks.test.js).
+    expect(journal.includes('accept="image/*,.gpx,.txt"')).toBe(true);
+    expect(journal.includes('return isPhotoFile(f) || isGpxFile(f) || isDayLog(f?.name);')).toBe(true);
+    expect(journal.includes('[...e.dataTransfer.files].filter(isNightlyFile)')).toBe(true);
   });
 
   it('a sonar depth is not looked up again off a chart', () => {
