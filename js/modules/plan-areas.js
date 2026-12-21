@@ -152,6 +152,43 @@ const mPerDegLon = (lat) => 111320.0 * Math.cos((lat * Math.PI) / 180);
 const lineM = (c) => { let m = 0; for (let k = 1; k < c.length; k++) m += metresBetween(c[k - 1], c[k]); return m; };
 const fin = (v) => v != null && v !== '' && Number.isFinite(Number(v));
 
+/**
+ * THE RUN COMES INTO WHERE THE LINES GO IN, NOT PAST IT AND BACK (2026-12-21).
+ *
+ * Ryan, on Moultrie from Short Stay: "Entry into sweep 1 was horrible turned me almost all the way around in a circle
+ * with lines out". The run out was ramp, 23 m, 320 m south (167°) to a point 23 m past where the lines go in, then 23 m
+ * back (318°) to it; sweep 1 goes out at 209°. The grid path had gone through the deeper cell beyond the start and
+ * stepped back, and the box, at the run's speed, went round that point instead of reaching it. So where a line's last
+ * turn doubles back (more than a right angle), the point before its end goes and the line runs straight into the end,
+ * as long as every reading along that straight line is water no shallower than `floorFt` (a point with no reading is
+ * not water, so a line over a point of land keeps its bend). Again while it still doubles back.
+ *
+ * @param {number[][]} coords   [[lon, lat], ...]
+ * @param {(pt:number[]) => number|null} depthAt
+ * @param {{floorFt?:number, stepM?:number}} [o]
+ * @returns {number[][]} a new line; the same points where nothing doubles back
+ */
+export function noDoubleBackAtEnd(coords, depthAt, { floorFt = 0, stepM = 10 } = {}) {
+  const c = (coords || []).slice();
+  const brg = (a, b) => Math.atan2((b[0] - a[0]) * mPerDegLon(a[1]), (b[1] - a[1]) * M_PER_DEG_LAT);
+  const holds = (a, e) => {
+    const k = Math.max(1, Math.ceil(metresBetween(a, e) / stepM));
+    for (let q = 0; q <= k; q++) {
+      const ft = Number(depthAt([a[0] + ((e[0] - a[0]) * q) / k, a[1] + ((e[1] - a[1]) * q) / k]));
+      if (!Number.isFinite(ft) || ft <= 0 || ft < floorFt) return false;
+    }
+    return true;
+  };
+  while (c.length >= 3) {
+    const n = c.length, a = c[n - 3], b = c[n - 2], e = c[n - 1];
+    let turn = Math.abs(brg(a, b) - brg(b, e)) % (2 * Math.PI);
+    if (turn > Math.PI) turn = 2 * Math.PI - turn;
+    if (turn <= Math.PI / 2 || !holds(a, e)) break;
+    c.splice(n - 2, 1);
+  }
+  return c;
+}
+
 /** The crankbaits in his bag that can go out on a run, with the depth each is rated to. */
 export function runCrankbaits(inventory) {
   const seen = new Set();
@@ -543,8 +580,17 @@ export function layAreas(o) {
   /** A run along `cells` (a grid path): its line, where the lines go in, and the two divers. */
   const runOf = (cells, { fromCove = true } = {}) => {
     if (!cells || cells.length < 2) return null;
-    const coords = straighten(G, runCost, cells).map(G.lonLat);
+    let coords = straighten(G, runCost, cells).map(G.lonLat);
     if (fromCove) coords[0] = ramp;
+    // Into where the lines go in, not past it and back (noDoubleBackAtEnd()): straight over water no shallower than the
+    // two pieces it replaces less his steering band, or than where the lines go in -- the gap rule the turns keep.
+    if (coords.length >= 3) {
+      const n = coords.length;
+      const was = shallowestAlong(coords.slice(n - 3), (pt) => G.at(pt), cellM / 2);
+      const atEnd = Number(G.at(coords[n - 1]));
+      const floorFt = Math.min(was == null ? Infinity : was, Number.isFinite(atEnd) ? atEnd : Infinity) - steer;
+      if (Number.isFinite(floorFt)) coords = noDoubleBackAtEnd(coords, (pt) => G.at(pt), { floorFt, stepM: cellM / 2 });
+    }
     const pr = profile(G, coords);
     const lengthM = Math.round(pr.cum[pr.cum.length - 1] || 0);
     const div = runDivers(pr.depths, pr.cum, cranks, { steerFt: steer, fishFt });

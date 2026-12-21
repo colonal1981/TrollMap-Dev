@@ -28,6 +28,7 @@
 
 import { planToTimeline } from './plan-to-timeline.js';
 import { planCues } from './plan-assemble.js';
+import { SAME_WAY_DEG } from './turn-spots.js';
 
 /** About a minute ahead, at the boat's own speed. */
 export const LEAD_S = 60;
@@ -153,8 +154,11 @@ export function planPopups(plan) {
       const water = Number.isFinite(c.depthMin) && Number.isFinite(c.depthMax)
         ? (c.depthMin === c.depthMax ? `Water ${c.depthMin} ft` : `Water ${c.depthMin}-${c.depthMax} ft`) : null;
       const kind = linesIn ? 'in' : rodsChanged ? 'rods' : speedChanged ? 'speed' : 'lead';
+      // The way the leg goes from its start, for the lines going in (popupsDue()).
+      const ahead = along(leg.coordinates, LEAD_MIN_M);
+      const headingDeg = ahead && metres(at, ahead) > 1 ? Math.round(bearing(at, ahead)) : null;
       out.push({
-        id: `leg:${leg.id}`, kind, at, legId: leg.id, atM, once: true,
+        id: `leg:${leg.id}`, kind, at, legId: leg.id, atM, once: true, ...(kind === 'in' ? { headingDeg } : {}),
         title: kind === 'in' ? 'Lines in' : kind === 'rods' ? 'Change rods' : kind === 'speed' ? `Speed to ${leg.speedMph} mph`
           : (leadMoves.length === 1 ? leadText(leadMoves[0]).replace(/ \(was \d+\)$/, '') : 'Leads change'),
         sub: legName(leg, c),
@@ -234,9 +238,10 @@ export function leadM(mph) {
  * @param {{fired:Set<string>}} st
  * @param {object} [o]
  * @param {Set<string>|null} [o.legIds]  only these legs' popups (the lap the box is on and the next); null for all
+ * @param {Set<string>|null} [o.nowLegIds]  the legs of the piece the box is on now; with it, the lines go in only there
  * @returns {object[]}  the ones to show, in the order the boat meets them
  */
-export function popupsDue(pops, boat, st, { legIds = null } = {}) {
+export function popupsDue(pops, boat, st, { legIds = null, nowLegIds = null } = {}) {
   if (!boat || !Number.isFinite(boat.lat) || !Number.isFinite(boat.lon)) return [];
   const here = [boat.lon, boat.lat];
   const lead = leadM(boat.mph);
@@ -248,6 +253,24 @@ export function popupsDue(pops, boat, st, { legIds = null } = {}) {
       continue;
     }
     if (legIds && p.legId && !legIds.has(p.legId)) continue;
+    // THE LINES GO IN WHEN THE SWEEP HAS STARTED, NOT A MINUTE BEFORE (2026-12-21). Ryan, on Moultrie: "Entry into
+    // sweep 1 was horrible turned me almost all the way around in a circle with lines out because the app tells me to
+    // put lines out before we actually start sweep 1". A minute ahead at the run's 3.5 mph was 94 m before its start,
+    // before the turn onto it and with the box still at the run's speed. So on a day the box follows piece by piece,
+    // "Lines in" waits until the box is on the piece that leg is in (the run is done and the sweep is in, at its own
+    // speed), the boat is near the leg's start (LEAD_MAX_M) and going the way the leg goes (within SAME_WAY_DEG, mine).
+    // Past its start is no matter: the boat may have come round onto the line beyond it.
+    if (p.kind === 'in' && nowLegIds) {
+      if (!nowLegIds.has(p.legId) || d > LEAD_MAX_M) continue;
+      if (Number.isFinite(boat.courseDeg) && Number.isFinite(p.headingDeg)) {
+        let off = Math.abs(p.headingDeg - boat.courseDeg) % 360;
+        if (off > 180) off = 360 - off;
+        if (off > SAME_WAY_DEG) continue;
+      }
+      st.fired.add(p.id);
+      due.push(p);
+      continue;
+    }
     if (d > lead) continue;
     if (d > ON_IT_M && Number.isFinite(boat.courseDeg)) {
       let off = Math.abs(bearing(here, p.at) - boat.courseDeg) % 360;

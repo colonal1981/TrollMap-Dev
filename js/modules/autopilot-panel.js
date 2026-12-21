@@ -791,9 +791,12 @@ function checkPops() {
   if (!P.list.length) return;
   const s = S.status;
   const legIds = dayLegIds();
+  // The piece the box is on now: "Lines in" waits for it (12/21, popupsDue()), not for a minute ahead of its start.
+  const cur = S.day && S.day.pieces[S.day.i];
+  const nowLegIds = cur ? new Set(cur.legIds || []) : null;
   // A course from the GPS at a standstill is noise: then a popup comes up on distance alone.
   const boat = { lat: s.lat, lon: s.lon, mph: s.mph, courseDeg: s.mph != null && s.mph >= 0.5 ? s.courseDeg : null };
-  const due = popupsDue(P.list, boat, P.st, { legIds });
+  const due = popupsDue(P.list, boat, P.st, { legIds, nowLegIds });
   if (!due.length) return;
   for (const p of due) P.queue.push({ ...p, next: nextAfter(P.list, p, { legIds }) });
   if (!P.showing) showNextPop();
