@@ -267,12 +267,19 @@ export function rodsAtLaunch(p) {
  * they stood when the plan was made (plan.onBoat); without it, nothing to load. Same reach as packList(): what the rods
  * fish, their backup colours, the A-rig trailers and what to try if a rod is not producing.
  * Returns [{tray, items: [{lure, color, uses}]}], in the card's tray order.
+ *
+ * A SOFT PLASTIC IS PACKED BY THE BAG, NOT LOADED BY THE BOX (2026-12-20). Ryan, of the "Garage plastics bag" tray (mine,
+ * 11/30): "the garage plastics bag doesn't really exist in a way that can be loaded onto the boat. this is the bag that
+ * the plastics in my garage are in" -- a KastKing Hawg bag that holds twelve 3700 trays. Every soft-plastic colour names
+ * its own bag (item 90), and "Soft plastics to pack" already lists each one the plan rigs, so a colour with a bag is left
+ * out here and the garage bag is never a box to load.
  */
 export function traysToLoad(rods, loadout, snap) {
   if (!snap || !Array.isArray(snap.trays)) return [];
   const idOf = (name) => (TACKLE_INVENTORY.find((l) => l.name === name) || {}).id || null;
   const by = new Map();
-  const add = (lure, color, use) => {
+  const add = (lure, color, use, bag) => {
+    if (str(bag)) return;                                   // on "Soft plastics to pack" (packList())
     const t = trayToLoad(snap, idOf(str(lure)), str(color) || null);
     if (!t) return;
     if (!by.has(t.id)) by.set(t.id, { tray: t.name, items: [] });
@@ -285,17 +292,17 @@ export function traysToLoad(rods, loadout, snap) {
     if (r.status !== 'fishes' && r.status !== 'backup') continue;
     const lo = loadout && loadout.get(r.id);
     if (!lo) continue;
-    add(lo.lure, lo.color, r.id);
-    if (lo.backup) add(lo.lure, lo.backup.color, `${r.id} backup colour`);
+    add(lo.lure, lo.color, r.id, lo.bag);
+    if (lo.backup) add(lo.lure, lo.backup.color, `${r.id} backup colour`, lo.backup.bag);
     const t = lo.trailers;
-    if (t && t.outside) add(t.outside.lure, t.outside.color, `${r.id} A-rig, 4 outside`);
-    if (t && t.middle) add(t.middle.lure, t.middle.color, `${r.id} A-rig middle`);
+    if (t && t.outside) add(t.outside.lure, t.outside.color, `${r.id} A-rig, 4 outside`, t.outside.bag);
+    if (t && t.middle) add(t.middle.lure, t.middle.color, `${r.id} A-rig middle`, t.middle.bag);
     for (const a of (Array.isArray(lo.tryInstead) ? lo.tryInstead : [])) {
       if (!a) continue;
-      add(a.lure, a.color, `${r.id} if not producing`);
+      add(a.lure, a.color, `${r.id} if not producing`, a.bag);
       const at = a.trailers;
-      if (at && at.outside) add(at.outside.lure, at.outside.color, `${r.id} if not producing, A-rig outside`);
-      if (at && at.middle) add(at.middle.lure, at.middle.color, `${r.id} if not producing, A-rig middle`);
+      if (at && at.outside) add(at.outside.lure, at.outside.color, `${r.id} if not producing, A-rig outside`, at.outside.bag);
+      if (at && at.middle) add(at.middle.lure, at.middle.color, `${r.id} if not producing, A-rig middle`, at.middle.bag);
     }
   }
   const order = snap.trays.map((t) => t.id);

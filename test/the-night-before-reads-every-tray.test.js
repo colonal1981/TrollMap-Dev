@@ -104,3 +104,32 @@ describe('the night before, the plan reads every tray', () => {
     assert.match(ui, /data-boat-planfrom/);
   });
 });
+
+// Ryan, 2026-12-20: "the garage plastics bag doesn't really exist in a way that can be loaded onto the boat. this is the
+// bag that the plastics in my garage are in", and "that bag has literally everything that is not in a tray or not already
+// on the boat in some way". A soft plastic is packed by its bag ("Soft plastics to pack"), never loaded by the box.
+describe('the garage plastics bag is never a box to load', () => {
+  it('leaves a soft plastic with its bag off the boxes, and keeps it on the packing list', () => {
+    let boat = hisBoat();
+    boat = { ...boat, trays: [...boat.trays, { id: 'garage', name: 'Garage plastics bag', items: [] }] };
+    boat = moveBait(boat, 'swimbait_4in', 'garage');           // Swimbait 4.6", all of it in the garage bag (11/30)
+    const snap = boatSnapshot(boat);
+    assert.deepEqual(trayToLoad(snap, 'swimbait_4in', 'pearl'), { id: 'garage', name: 'Garage plastics bag' });
+    const middle = { lure: 'Swimbait 4.6" – Jighead', color: 'pearl', bag: 'Truscend swimbait card 4.3-4.5"' };
+    const loadout = new Map([
+      ['R5', { id: 'R5', lure: 'A-Rig – five 1/2oz heads (~4.1oz)', color: '',
+        trailers: { outside: { lure: SW4, color: 'Live Threadfin Shad', bag: 'BioBait Shadow Swimmer 4"' }, middle } }],
+      ['R4', { id: 'R4', lure: CHATTER, color: '' }],
+    ]);
+    const rods = [{ id: 'R5', status: 'fishes' }, { id: 'R4', status: 'fishes' }];
+    const load = traysToLoad(rods, loadout, snap);
+    assert.deepEqual(load.map((g) => g.tray), ['Other boxes'], 'the chatterbait still comes out of Other boxes');
+    assert.ok(!JSON.stringify(load).includes('Garage plastics bag'));
+    const p = { plan: { loadout: { rods: [...loadout.values()] }, onBoat: snap }, timeline: [
+      { type: 'troll', key: 'L1', estStartTime: '07:00', rods: [{ rod: 'R5', side: 'Port', lure: 'A-Rig – five 1/2oz heads (~4.1oz)' }, { rod: 'R4', side: 'Stbd', lure: CHATTER }] },
+    ] };
+    const html = rodsAtLaunchHtml(p, (x) => String(x));
+    assert.doesNotMatch(html, /Garage plastics bag/);
+    assert.match(html, /Truscend swimbait card 4\.3-4\.5"<\/b><\/td><td>pearl<\/td>/, 'the pack to grab from the garage');
+  });
+});
