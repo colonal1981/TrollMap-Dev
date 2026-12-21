@@ -132,9 +132,11 @@ export function applyLine(s, line, now = Date.now()) {
   if (/^HOVER off:/.test(t)) { s.hover = { on: false }; return { type: 'hover-off', text: t }; }
   if (/^HOVER /.test(t)) return { type: 'hover', text: t };
   // THE SPEED (12/13).
-  if ((m = /^CRUISE ([\d.]+) gps (--|[\d.]+) thr (\d+)% (go|wait) (\S+)/.exec(t))) {
+  if ((m = /^CRUISE ([\d.]+) gps (--|[\d.]+) thr (\d+)% (go|wait) (\S+)(?: moved ([\d.]+))?/.exec(t))) {
+    // `moved` (box 12/21w): the speed by the distance covered over the last 8 s, the one the box holds. Absent from a
+    // box before it, and while the box has too few fixes for it (then it holds the GPS's speed).
     s.speed = { ...(s.speed || {}), cruise: true, setMph: Number(m[1]), gpsMph: m[2] === '--' ? null : Number(m[2]),
-                thrPct: Number(m[3]), go: m[4] === 'go', motor: m[5] };
+                thrPct: Number(m[3]), go: m[4] === 'go', motor: m[5], movedMph: m[6] != null ? Number(m[6]) : null };
     return null;
   }
   if ((m = /^THR lever ([+-]?\d+)% motor (\S+)/.exec(t))) {
@@ -242,4 +244,24 @@ export function distText(m) {
 export function motorText(deg) {
   if (!Number.isFinite(deg)) return '--';
   return deg === 0 ? 'straight' : `${Math.abs(deg)}° ${deg > 0 ? 'right' : 'left'}`;
+}
+
+/**
+ * THE SPEED LINE WHILE THE BOX HOLDS ONE (2026-12-21): "holding 1.8 mph · going 1.71 · ECHOMAP 1.70 · throttle 36%".
+ * With a box from 12/21w, `going` is the speed it holds (the distance covered over the last 8 s) and the ECHOMAP's
+ * speed, worked the same way (echomapMph()), stands beside it so he can see they agree; Ryan's "Sure" to that. The
+ * GPS's own speed, which read about 0.1 mph high on 12/21, is left off then. With a box before it, the line is as it
+ * was: the GPS's speed.
+ *
+ * @param {object} sp       status.speed
+ * @param {number|null} echoMph  the ECHOMAP's speed, or null
+ */
+export function holdingText(sp, echoMph = null) {
+  const n1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : '--');
+  const n2 = (v) => (Number.isFinite(v) ? v.toFixed(2) : '--');
+  const s = sp || {};
+  const thr = `throttle ${Number.isFinite(s.thrPct) ? s.thrPct : '--'}%`;
+  const echo = Number.isFinite(echoMph) ? ` · ECHOMAP ${n2(echoMph)}` : '';
+  if (Number.isFinite(s.movedMph)) return `holding ${n1(s.setMph)} mph · going ${n2(s.movedMph)}${echo} · ${thr}`;
+  return `holding ${n1(s.setMph)} mph · GPS ${n1(s.gpsMph)}${echo} · ${thr}`;
 }

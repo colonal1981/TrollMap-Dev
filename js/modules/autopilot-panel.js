@@ -69,7 +69,7 @@
  */
 import { state } from '../core/state.js';
 import { createLink } from './autopilot-ble.js';
-import { newStatus, applyLine, bowTrue, offLineText, distText, motorText } from '../utils/autopilot-status.js';
+import { newStatus, applyLine, bowTrue, offLineText, distText, motorText, holdingText } from '../utils/autopilot-status.js';
 // THE RAMP CHECK (12/19, his "The launch check can be done"): cards, no sound but the buzz every card has.
 import { newLaunchCheck, feedEcho, feedBox, launchItems, newProblems, launchLine } from '../utils/launch-check.js';
 // THE FISH BUTTON (12/19): 1 mph and straight while he reels in the other line; Back to trolling puts back what was going.
@@ -83,7 +83,7 @@ import { planPopups, popupsDue, nextAfter, setPopupsLive } from './plan-popups.j
 import { keepDay, keptDay } from '../utils/kept-day.js';
 import { downloadGpx, gpxFileName, tappedRouteGpx } from '../utils/gpx-download.js';
 import { pairBattery, disconnectBattery, batteryState, batteryLine, BATTERY_STALE_MS } from './ble-motor.js';
-import { echomapState, echomapLine, echomapWarn, setEchomapEnabled, echomapWantsWifi, askEchomapWifi } from './echomap-depth.js';
+import { echomapState, echomapLine, echomapWarn, setEchomapEnabled, echomapWantsWifi, askEchomapWifi, echomapMph } from './echomap-depth.js';
 import { legSpeedNear } from '../utils/plan-speed.js';
 import { startGPS } from './gps.js';
 
@@ -1394,7 +1394,7 @@ function draw() {
     ? `backing straight · ${n1(rv.setMph)} mph · GPS ${n1(rv.gpsMph)} · reverse ${Number.isFinite(rv.thrPct) ? rv.thrPct : '--'}%`
     : rv.zero ? 'motor stopped until your lever leaves reverse'
     : cruise
-    ? `holding ${n1(sp.setMph)} mph · GPS ${n1(sp.gpsMph)} · throttle ${Number.isFinite(sp.thrPct) ? sp.thrPct : '--'}%`
+    ? holdingText(sp, echomapMph(8))     // 12/21: the speed the box holds, and the ECHOMAP's beside it
       + (sp.go ? '' : ' · waiting: your lever a little forward, power on')
     : (Number.isFinite(sp.leverPct) ? `off · your lever ${sp.leverPct > 0 ? '+' : ''}${sp.leverPct}% · motor ${sp.motor || '--'}`
       : (on ? "the box hasn't heard your throttle" : '--'));

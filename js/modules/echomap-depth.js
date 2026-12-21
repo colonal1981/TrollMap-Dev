@@ -31,7 +31,35 @@
 import { keepLine } from '../utils/autopilot-log.js';
 
 export const ECHO_STALE_MS = 10000;
-const E = { here: false, enabled: false, state: 'off', why: '', depthM: NaN, tempC: NaN, lat: NaN, lon: NaN, t: 0, depthT: 0, pic: null, wifi: null };
+const E = { here: false, enabled: false, state: 'off', why: '', depthM: NaN, tempC: NaN, lat: NaN, lon: NaN, t: 0, depthT: 0, pic: null, wifi: null,
+            track: [] };
+/** Readings kept for the ECHOMAP's speed: more than the window at one a second. */
+const TRACK_KEEP = 20;
+
+/**
+ * THE ECHOMAP'S OWN SPEED, beside the box's (2026-12-21). Asked whether the box should hold the ECHOMAP's speed, Ryan's
+ * "Sure" to the box holding its own distance covered and the panel showing the ECHOMAP's beside it, so he can see they
+ * agree. Worked the box's way (CRUISE_TRACK_S in the firmware): the distance between the ECHOMAP's positions over the
+ * last `windowS` seconds, in pieces of at least 2 s, over their time. On 12/21 (09:33-09:48) it read 1.70 where the
+ * box's fixes read 1.71 and the GPS's speed 1.80. Null with too few readings, a gap of more than 3 s, or nothing fresh.
+ */
+export function echomapMph(windowS = 8, s = E, now = Date.now()) {
+  const tr = (s && s.track) || [];
+  if (tr.length < 3) return null;
+  const nw = tr[tr.length - 1];
+  if (now - nw.t > ECHO_STALE_MS) return null;
+  const k = Math.cos((nw.lat * Math.PI) / 180);
+  const m = (a, b) => Math.hypot((b.lat - a.lat) * 111320, (b.lon - a.lon) * 111320 * k);
+  let metres = 0, secs = 0, prev = tr.length - 1;
+  for (let i = tr.length - 2; i >= 0; i--) {
+    if ((tr[i + 1].t - tr[i].t) / 1000 > 3) break;          // a gap: nothing older counts
+    if ((nw.t - tr[i].t) / 1000 > windowS + 0.5) break;
+    const piece = (tr[prev].t - tr[i].t) / 1000;
+    if (piece >= 1.99) { metres += m(tr[i], tr[prev]); secs += piece; prev = i; }
+  }
+  if (secs < windowS - 1.5) return null;
+  return (metres / secs) * 2.23694;
+}
 
 /** The app's Wi-Fi state (1.6), or null from an app before it. */
 function wifiFrom(o) {
@@ -79,7 +107,12 @@ export function onEchomapEvent(ev, keep = keepLine) {
     E.t = t;
     if (Number.isFinite(ev.depthM)) { E.depthM = ev.depthM; E.depthT = t; }
     if (Number.isFinite(ev.tempC)) E.tempC = ev.tempC;
-    if (Number.isFinite(ev.lat) && Number.isFinite(ev.lon)) { E.lat = ev.lat; E.lon = ev.lon; }
+    if (Number.isFinite(ev.lat) && Number.isFinite(ev.lon)) {
+      E.lat = ev.lat; E.lon = ev.lon;
+      // kept for its speed (echomapMph()): one place a reading, the last TRACK_KEEP
+      E.track.push({ t, lat: ev.lat, lon: ev.lon });
+      if (E.track.length > TRACK_KEEP) E.track.splice(0, E.track.length - TRACK_KEEP);
+    }
     if (E.state !== 'on') E.state = 'on';
     const line = echoLogLine(ev);
     if (line) keep(line, 'in', t);
@@ -95,7 +128,9 @@ export function onEchomapEvent(ev, keep = keepLine) {
   try { document.dispatchEvent(new CustomEvent('trollmap-echomap-state')); } catch (e) { /* no DOM */ }
 }
 
-export function echomapState() { return { ...E, pic: E.pic ? { ...E.pic } : null, wifi: E.wifi ? { ...E.wifi } : null }; }
+export function echomapState() {
+  return { ...E, pic: E.pic ? { ...E.pic } : null, wifi: E.wifi ? { ...E.wifi } : null, track: E.track.slice() };
+}
 
 /** What the line says while nothing is coming in and the app is not on the ECHOMAP's Wi-Fi. */
 function waitingText(w) {
@@ -179,6 +214,7 @@ export function startEchomapDepth(w = typeof window !== 'undefined' ? window : n
 
 /** For tests: back to the start. */
 export function _resetEchomapForTest() {
-  Object.assign(E, { here: false, enabled: false, state: 'off', why: '', depthM: NaN, tempC: NaN, lat: NaN, lon: NaN, t: 0, depthT: 0, pic: null, wifi: null });
+  Object.assign(E, { here: false, enabled: false, state: 'off', why: '', depthM: NaN, tempC: NaN, lat: NaN, lon: NaN, t: 0, depthT: 0, pic: null, wifi: null,
+                     track: [] });
   started = false;
 }
