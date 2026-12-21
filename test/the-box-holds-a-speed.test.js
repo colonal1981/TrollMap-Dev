@@ -91,7 +91,8 @@ describe('the box holds a speed', () => {
     const panel = readFileSync(new URL('../js/modules/autopilot-panel.js', import.meta.url), 'utf8');
     // The ECHOMAP's depth line (12/18) sits between the battery and the speed.
     assert.match(panel, /'batt', (?:'echo', )?'speed', 'mph', 'btns', 'adjust', 'route'/);
-    assert.match(panel, /data-ap-cmd="Uh;"/);
+    // 12/21: "Hold this speed" and the typed speed are one button (data-ap="speed-set"); left empty it sends Uh;.
+    assert.match(panel, /else if \(!typed\) send\('Uh;'\)/);
     assert.match(panel, /data-ap-cmd="U\+;"/);
     assert.match(panel, /data-ap-cmd="U-;"/);
     assert.match(panel, /data-ap-cmd="Uo;"/);

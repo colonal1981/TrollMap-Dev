@@ -8,7 +8,9 @@
  * autopilot". His answers in that doc decide the shape:
  *
  *   - THE PANEL SLIDES OUT FROM THE SIDE OF THE MAP and folds to one line: "maybe a popup on the side of the
- *     map... so i can still see the map and the controls... phone screen isn't huge".
+ *     map... so i can still see the map and the controls... phone screen isn't huge". SINCE 12/21 IT IS A DOCK ALONG
+ *     THE BOTTOM that never scrolls (Left / Stop / Right, Fish on, the speed, Hold / Follow / More), with the rest in
+ *     More, after a day on Moultrie with the side panel covering the map and Stop a scroll away (see CSS).
  *   - A ROUTE IS ONE LOOP AT A TIME: "route typically has been one lazy loop then there should be a way to
  *     choose to head to the next one maybe... end of the route, popup on phone asking if i am ready to head to
  *     the next leg maybe? select ok and it routes me there over water not over land". So the plan's day is
@@ -88,7 +90,7 @@ import { legSpeedNear } from '../utils/plan-speed.js';
 import { startGPS } from './gps.js';
 
 const S = {
-  open: false, folded: false, built: false,
+  open: false, folded: false, built: false, moreOpen: false, moreEl: null, wasFollowing: false,
   status: newStatus(),
   link: null, linkState: 'off', linkWhy: '',
   tapping: false, tapPts: [], tapLoop: true, clickTimer: 0,
@@ -122,7 +124,7 @@ const S = {
   planSpeedSent: null,
 };
 
-const $q = (sel) => (S.el ? S.el.querySelector(sel) : null);
+const $q = (sel) => (S.el && S.el.querySelector(sel)) || (S.moreEl && S.moreEl.querySelector(sel)) || null;
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const map = () => state.MAP || null;
 const ll = (c) => [c[1], c[0]];
@@ -708,6 +710,10 @@ function drawBoat() {
   L.circleMarker(at, { radius: 7, color: '#000', weight: 2.5, fillColor: '#ffeb3b', fillOpacity: 1, interactive: false }).addTo(boatLayer);
   boatLayer.addTo(m);
   if (S.linkState === 'on') S.boxFixT = Date.now();   // a lost link's last place is not the boat's
+  // 12/21 (item 123): following a route, the map follows the boat by itself and comes in close.
+  const followingNow = s.mode === 'following';
+  if (followingNow && !S.wasFollowing) autoFollow(at);
+  S.wasFollowing = followingNow;
   followTo(at);
 }
 
@@ -720,11 +726,42 @@ function drawBoat() {
 // zoom does not pause it. Kept on or off on this phone.
 
 const FOLLOW_KEY = 'trollmap-follow-boat';
+// 12/21 (item 123). Ryan on Moultrie: "Also the map needs to auto zoom and follow when I am following a route". When the
+// box starts following, the map follows the boat (as ◎) and comes to FOLLOW_ZOOM: about 2 m a pixel at Moultrie's
+// latitude, so with the boat in the middle of the map above the dock about 400 m ahead of it shows (mine, the distance
+// drawn on the redesign; his call how near). A pinch afterwards is kept; a drag pauses it as before.
+const FOLLOW_ZOOM = 16;
+
+/** How much of the map the dock covers at the bottom (the panel along the bottom, 12/21). */
+function dockPx() {
+  return S.open && S.el && S.el.style.display !== 'none' ? S.el.offsetHeight || 0 : 0;
+}
+
+/** The map's centre that puts `at` in the middle of the part of the map above the dock. */
+function centreAbove(m, at) {
+  const p = m.latLngToContainerPoint(at);
+  return m.containerPointToLatLng([p.x, p.y + dockPx() / 2]);
+}
 
 function followTo(at) {
   const m = map();
   if (!m || !S.follow || S.followPaused || !at) return;
-  if (!m.getBounds().pad(-0.25).contains(at)) m.panTo(at, { animate: true });
+  // In the middle half of the map above the dock, it stays; else the map moves to put the boat in the middle of it.
+  const size = m.getSize();
+  const h = Math.max(80, size.y - dockPx());
+  const p = m.latLngToContainerPoint(at);
+  const inside = p.x > size.x * 0.25 && p.x < size.x * 0.75 && p.y > h * 0.25 && p.y < h * 0.75;
+  if (!inside) m.panTo(centreAbove(m, at), { animate: true });
+}
+
+function autoFollow(at) {
+  const m = map();
+  if (!m) return;
+  S.follow = true;
+  S.followPaused = false;
+  drawFollow();
+  if (m.getZoom() !== FOLLOW_ZOOM) m.setView(at, FOLLOW_ZOOM, { animate: false });
+  m.panTo(centreAbove(m, at), { animate: false });
 }
 
 function followPhone() {
@@ -748,7 +785,7 @@ function toggleFollow() {
   if (!S.follow) return;
   const s = S.status;
   const m = map();
-  if (m && Date.now() - (S.boxFixT || 0) < 10000 && Number.isFinite(s.lat)) m.panTo([s.lat, s.lon], { animate: true });
+  if (m && Date.now() - (S.boxFixT || 0) < 10000 && Number.isFinite(s.lat)) m.panTo(centreAbove(m, [s.lat, s.lon]), { animate: true });
   else followPhone();
 }
 
@@ -847,8 +884,10 @@ function showNextPop() {
   if (P.showing) buzz();
 }
 
+// The cards sit at the top of the screen, over the map (12/21): the steering dock is along the bottom, and a card there
+// would cover Stop.
 const POP_CSS = `
-.ap-pop{position:fixed;left:12px;right:12px;bottom:16px;z-index:20000;max-width:560px;margin:0 auto;max-height:80vh;overflow:auto;
+.ap-pop{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top, 0px) + 56px);z-index:20000;max-width:560px;margin:0 auto;max-height:55vh;overflow:auto;
   background:#0b1623;color:#f3f7fa;border:3px solid #ffd54f;border-radius:14px;padding:14px 16px 12px;
   font:16px/1.35 system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.6)}
 .ap-pop.k-stop{border-color:#ffb300}.ap-pop.k-in,.ap-pop.k-up{border-color:#69f0ae}
@@ -1048,38 +1087,50 @@ function ask(a) {
   if (S.el) S.el.scrollTop = 0;
 }
 
+// THE DOCK (12/21, item 122). Ryan on Moultrie: "the steering panel covers the entire map", "The steering panel also has
+// wayyyyy too much stuff on it I have to scroll to do something then can't see the buttons for turning or stopping or
+// fish mode", and "while on the water I am not going to remove the only thing that controls my boat from the screen".
+// Then, to the redesign: "just make and push the changes and if it needs to be tweaked we can do that". The panel is a
+// dock along the bottom of the map that never scrolls: the status, the numbers, the speed, Left / Stop / Right, Fish on
+// and Hold / Follow / More. Everything else is in More, a sheet over the map above the dock, never over it.
 const CSS = `
-.ap-panel{position:absolute;right:8px;top:70px;z-index:1000;width:236px;max-height:calc(100% - 170px);overflow:auto;
-  background:rgba(11,22,35,.96);color:#e8eff4;border:1px solid rgba(232,239,244,.25);border-radius:10px;
-  font:12px/1.4 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.45)}
-.ap-head{display:flex;align-items:center;gap:6px;padding:7px 8px;cursor:pointer}
-.ap-head b{font-size:13px}
-.ap-chip{flex:1;text-align:right;color:#9fb3c3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ap-panel{position:absolute;left:0;right:0;bottom:0;z-index:1000;max-width:560px;margin:0 auto;
+  background:rgba(11,22,35,.97);color:#e8eff4;border:1px solid rgba(232,239,244,.25);border-bottom:0;border-radius:12px 12px 0 0;
+  font:13px/1.35 system-ui,sans-serif;box-shadow:0 -4px 18px rgba(0,0,0,.45);padding-bottom:env(safe-area-inset-bottom, 0px)}
+.ap-more{position:absolute;left:0;right:0;top:0;z-index:1001;max-width:560px;margin:0 auto;overflow:auto;box-sizing:border-box;
+  background:#102033;color:#e8eff4;font:13px/1.35 system-ui,sans-serif;padding:10px 12px 14px}
+.ap-more-h{display:flex;align-items:center;gap:8px}.ap-more-h b{flex:1;font-size:17px}
+.ap-status{display:flex;gap:8px;align-items:baseline;font-size:12px;color:#9fb3c3;white-space:nowrap;overflow:hidden}
+.ap-chip{flex:1;color:#9fb3c3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ap-chip.on{color:#69f0ae}.ap-chip.warn{color:#ffd54f}.ap-chip.bad{color:#ff8a80}
-.ap-body{padding:0 8px 8px}
-.ap-nums{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin:6px 0}
-.ap-nums div{display:flex;flex-direction:column}.ap-nums span{color:#9fb3c3;font-size:10.5px}
-.ap-nums b{font-size:15px;font-variant-numeric:tabular-nums}
-.ap-btns{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:6px 0}
-.ap-panel button{min-height:40px;border-radius:7px;border:1px solid rgba(232,239,244,.28);background:#1c3349;color:#e8eff4;
-  font:600 13px system-ui,sans-serif;cursor:pointer;padding:4px 6px}
-.ap-panel button:disabled{opacity:.38;cursor:default}
-.ap-panel button.ap-on{background:#2e7d32;border-color:#69f0ae}
-.ap-panel button.ap-go{background:#0277bd}
-.ap-panel button.ap-stop{background:#8e2424}
+.ap-body{padding:6px 10px 10px;display:flex;flex-direction:column}
+.ap-nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px 6px;margin:5px 0 2px}
+.ap-nums div{display:flex;flex-direction:column;min-width:0}
+.ap-nums span{color:#9fb3c3;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ap-nums b{font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ap-btns{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0}
+.ap-panel button,.ap-more button{min-height:44px;border-radius:8px;border:1px solid rgba(232,239,244,.28);background:#1c3349;
+  color:#e8eff4;font:600 15px system-ui,sans-serif;cursor:pointer;padding:4px 6px}
+.ap-panel button:disabled,.ap-more button:disabled{opacity:.38;cursor:default}
+.ap-panel button.ap-on,.ap-more button.ap-on{background:#2e7d32;border-color:#69f0ae}
+.ap-panel button.ap-go,.ap-more button.ap-go{background:#0277bd}
+.ap-panel button.ap-stop,.ap-more button.ap-stop{background:#8e2424;border-color:#ff8a80}
+.ap-panel .ap-steer button.ap-stop{font-size:18px;font-weight:800}
+.ap-panel input,.ap-more input{min-height:44px;border-radius:8px;border:1px solid rgba(232,239,244,.28);background:#0b1623;
+  color:#e8eff4;font:600 15px system-ui,sans-serif;padding:0 8px;box-sizing:border-box}
 .ap-wide{width:100%}
 .ap-sec{border-top:1px solid rgba(232,239,244,.15);margin-top:7px;padding-top:6px}
 .ap-row{display:flex;gap:5px;margin-top:5px}.ap-row button{flex:1}
 .ap-day{margin-top:5px;display:flex;flex-direction:column;gap:3px}
 .ap-day button{min-height:32px;text-align:left;font-weight:500}
 .ap-day button.ap-cur{border-color:#ff4081;background:#3a1a2a}
-.ap-msg{margin-top:6px;color:#ffd54f;min-height:1em}.ap-msg.bad{color:#ff8a80}
+.ap-msg{margin-top:4px;color:#ffd54f}.ap-msg.bad{color:#ff8a80}
 .ap-ask{background:#263d55;border:2px solid #ffd54f;border-radius:8px;padding:8px;margin:6px 0}
 .ap-ask b{display:block;font-size:14px}.ap-ask p{margin:4px 0;color:#cfd8dc}
 .ap-muted{color:#9fb3c3}
 .ap-warn{color:#ffd54f}
-.ap-panel button.ap-small{min-height:34px;font-weight:500;flex:0 0 auto;padding:4px 10px}
-.ap-batt{display:flex;align-items:center;gap:6px;margin:2px 0 4px}.ap-batt-t{flex:1;font-size:11.5px;line-height:1.3}
+.ap-panel button.ap-small,.ap-more button.ap-small{min-height:38px;font-weight:500;flex:0 0 auto;padding:4px 10px;font-size:14px}
+.ap-batt{display:flex;align-items:center;gap:6px;margin:4px 0}.ap-batt-t{flex:1;font-size:13px;line-height:1.3}
 .ap-toggle a{display:block;width:30px;height:30px;line-height:30px;text-align:center;font-size:18px;background:#fff;color:#000;text-decoration:none}
 .ap-follow a.on{background:#2e7d32;color:#fff}.ap-follow a.paused{background:#ffd54f;color:#000}
 `;
@@ -1124,24 +1175,29 @@ function build() {
   // element is replaced between the finger going down and coming up gets no click, and Stop has to
   // work the first time. So each part is its own box, rewritten only when its own text changes:
   // the numbers every line, the buttons when the mode does.
+  // The dock (12/21) holds DOCK_PARTS in that order; the More sheet holds the rest.
   const el = document.createElement('div');
   el.className = 'ap-panel';
   el.style.display = 'none';
-  el.innerHTML = '<div class="ap-head" data-ap="fold"><b>🧭 Autopilot</b><span class="ap-chip"></span><span class="ap-muted ap-arrow">▾</span></div>'
-    + `<div class="ap-body">${PARTS.map((p) => `<div data-part="${p}"></div>`).join('')}</div>`;
+  el.innerHTML = `<div class="ap-body">${DOCK_PARTS.map((p) => `<div data-part="${p}"></div>`).join('')}</div>`;
+  const more = document.createElement('div');
+  more.className = 'ap-more';
+  more.style.display = 'none';
+  more.innerHTML = '<div class="ap-more-h"><b>More</b><button class="ap-small" data-ap="more">Close ▾</button></div>'
+    + PARTS.filter((p) => !DOCK_PARTS.includes(p)).map((p) => `<div data-part="${p}"></div>`).join('');
   S.parts = {};
-  for (const p of PARTS) S.parts[p] = el.querySelector(`[data-part="${p}"]`);
-  S.chipEl = el.querySelector('.ap-chip');
-  S.arrowEl = el.querySelector('.ap-arrow');
-  S.bodyEl = el.querySelector('.ap-body');
-  m.getContainer().appendChild(el);
-  L.DomEvent.disableClickPropagation(el);
-  L.DomEvent.disableScrollPropagation(el);
-  el.addEventListener('click', onPanelClick);
-  el.addEventListener('change', (e) => {
-    if (e.target && e.target.matches('[data-ap="loop"]')) { S.tapLoop = e.target.checked; drawTap(); }
-  });
+  for (const p of PARTS) S.parts[p] = el.querySelector(`[data-part="${p}"]`) || more.querySelector(`[data-part="${p}"]`);
+  for (const box of [el, more]) {
+    m.getContainer().appendChild(box);
+    L.DomEvent.disableClickPropagation(box);
+    L.DomEvent.disableScrollPropagation(box);
+    box.addEventListener('click', onPanelClick);
+    box.addEventListener('change', (e) => {
+      if (e.target && e.target.matches('[data-ap="loop"]')) { S.tapLoop = e.target.checked; drawTap(); }
+    });
+  }
   S.el = el;
+  S.moreEl = more;
   m.on('click', onMapClick);
   m.on('dblclick', () => clearTimeout(S.clickTimer));
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wakeLock(); });
@@ -1165,6 +1221,7 @@ function build() {
 function toggle() {
   S.open = !S.open;
   if (S.el) S.el.style.display = S.open ? '' : 'none';
+  if (!S.open) { S.moreOpen = false; if (S.moreEl) S.moreEl.style.display = 'none'; }
   if (S.open) countLines().then((n) => { S.logCount = n; render(); });
   wakeLock();
   render();
@@ -1183,6 +1240,9 @@ async function onPanelClick(e) {
     }
     if (c === 'G' && S.day) { S.ask = null; dropPopAsks(); S.planSpeed = true; S.planSpeedSent = null; }
     if (c === 'Uo;') S.planSpeed = false;
+    // Stop stops the throttle too (firmware 12/21x, his "Stop should stop both steering and throttle"), so the plan's
+    // speed is not sent again after it.
+    if (c === 'S') S.planSpeed = false;
     send(c).catch((er) => say(er.message, true));
     return;
   }
@@ -1190,6 +1250,7 @@ async function onPanelClick(e) {
   if (a.hasAttribute('data-ap-option')) { sendOption(Number(a.getAttribute('data-ap-option'))); return; }
   const what = a.getAttribute('data-ap');
   if (what === 'fold') { S.folded = !S.folded; render(); }
+  else if (what === 'more') { S.moreOpen = !S.moreOpen; render(); }
   else if (what === 'adjust') { S.adjustOpen = !S.adjustOpen; render(); }
   else if (what === 'save-center') {
     ask({ text: 'Save where the rod is now as center?', sub: 'Best on a straight run: Hold, let it settle a minute, Stop, then this.',
@@ -1200,7 +1261,14 @@ async function onPanelClick(e) {
   }
   else if (what === 'close') toggle();
   else if (what === 'connect') {
-    try { await link().connect(); } catch (er) { if (!/cancel/i.test(er.message)) say(`Not connected: ${er.message}`, true); }
+    try { await link().connect(); } catch (er) { if (!/cancel/i.test(er.message)) say(`Not connected: ${er.message}`, true); return; }
+    // ONE CONNECT (12/21). Ryan: "Pairing the app to the box and battery should be one button the battery powers the box
+    // so it can't have box without battery while on the boat". The box first, then the battery if it isn't on already
+    // (its own Pair stays in More, for a battery let go to the XZNY app).
+    const bs = batteryState();
+    if (bs.here && bs.state !== 'on' && bs.state !== 'connecting') {
+      try { await pairBattery(); } catch { /* its line in More says why */ }
+    }
   } else if (what === 'disconnect') link().disconnect();
   else if (what === 'batt-pair') pairBattery();
   else if (what === 'batt-off') disconnectBattery();
@@ -1220,13 +1288,17 @@ async function onPanelClick(e) {
   else if (what === 'hover') hoverPress();
   else if (what === 'log') { const n = await saveLogFile(); say(n ? `Saved ${n} lines from the day.` : 'Nothing kept yet.'); }
   else if (what === 'speed-set') {
-    const v = Number((S.el.querySelector('[data-ap="mph"]') || {}).value);
+    // ONE HOLD (12/21): the box empty holds the speed the boat is going now (Uh;); a typed speed holds that.
+    const box = $q('[data-ap="mph"]');
+    const typed = box && String(box.value).trim();
+    const v = Number(typed);
     if (S.linkState !== 'on') say('Not connected.', true);
-    else if (!Number.isFinite(v) || v < 0.5 || v > 6) say('Type a speed, 0.5 to 6 mph.', true);
-    else send(`Us${v.toFixed(1)};`).catch((er) => say(er.message, true));
+    else if (!typed) send('Uh;').catch((er) => say(er.message, true));
+    else if (!Number.isFinite(v) || v < 0.5 || v > 6) say('Type a speed, 0.5 to 6 mph, or leave it empty for the speed now.', true);
+    else { send(`Us${v.toFixed(1)};`).catch((er) => say(er.message, true)); box.value = ''; }
   }
   else if (what === 'set-bow') {
-    const v = Number((S.el.querySelector('[data-ap="bow"]') || {}).value);
+    const v = Number(($q('[data-ap="bow"]') || {}).value);
     if (S.linkState !== 'on') say('Not connected.', true);
     else if (!Number.isFinite(v) || v < 0 || v >= 360) say("Type the bow's true bearing, 0 to 359.", true);
     else send(`B${Math.round(v) % 360};`).catch((er) => say(er.message, true));
@@ -1270,7 +1342,10 @@ function render() {
   requestAnimationFrame(() => { S.renderQueued = false; draw(); });
 }
 
-const PARTS = ['ask', 'conn', 'check', 'fish', 'nums', 'batt', 'echo', 'speed', 'mph', 'btns', 'adjust', 'route', 'compass', 'bow', 'log', 'msg'];
+const PARTS = ['ask', 'conn', 'check', 'fish', 'nums', 'batt', 'echo', 'speed', 'mph', 'btns', 'adjust', 'route', 'compass', 'bow', 'log', 'msg',
+  'status', 'steer', 'bar'];
+// The dock along the bottom (12/21), top to bottom; every other part is in More.
+const DOCK_PARTS = ['ask', 'msg', 'status', 'check', 'nums', 'speed', 'mph', 'steer', 'fish', 'bar'];
 // The speed's settings under Adjust (12/13): the most throttle the box uses; and his rule against full steering with full
 // throttle, the throttle above which the steering is held in, and to how much of its travel.
 const MAXES = [30, 40, 50, 60, 80, 100];
@@ -1293,16 +1368,11 @@ function draw() {
   const on = S.linkState === 'on';
   const steering = s.mode === 'holding' || s.mode === 'following';
   const [chipText, chipCls] = chip();
-  S.chipEl.textContent = chipText;
-  S.chipEl.className = `ap-chip ${chipCls}`;
-  S.arrowEl.textContent = S.folded ? '▸' : '▾';
-  const showBody = !S.folded || !!S.ask;
-  S.bodyEl.style.display = showBody ? '' : 'none';
-  if (!showBody) return;
+  const live = on || S.linkState === 'lost';   // the steering rows show while the box is on, or steering on its own
+  if (S.moreEl) S.moreEl.style.display = S.moreOpen ? '' : 'none';
 
   const target = s.mode === 'following' ? s.aimTrue : (s.mode === 'holding' ? bowTrue(s.targetBox) : null);
-  const gps = s.fix ? `${s.sats} sats · ${s.mph != null ? s.mph.toFixed(1) : '--'} mph`
-    : (s.sats != null ? `no fix (${s.sats})` : '--');
+  const gps = s.fix ? `${s.mph != null ? s.mph.toFixed(1) : '--'} mph` : (s.sats != null ? `no fix (${s.sats})` : '--');
   const following = s.mode === 'following';
   const askHtml = S.ask ? `<div class="ap-ask"><b>${esc(S.ask.text)}</b>${S.ask.sub ? `<p>${esc(S.ask.sub)}</p>` : ''}`
     + `<div class="ap-row"><button class="ap-go" data-ap="yes">${esc(S.ask.yesLabel || 'Yes')}</button><button data-ap="no">Not yet</button></div></div>` : '';
@@ -1339,9 +1409,10 @@ function draw() {
   put('ask', askHtml);
   // THE RAMP CHECK (12/19), one line under Connect while the box is connected: what is right, what is wrong (its card is
   // up), and what waits for the boat to move.
+  // In the dock (12/21) only while something is wrong or waiting; all good, it gives the room back to the map.
   const rc = on && S.lc ? launchLine(S.lcItems.length ? S.lcItems : launchItems(S.lc, s)) : null;
-  put('check', rc ? `<div class="ap-check ${rc.cls === 'bad' ? 'ap-msg bad' : rc.cls === 'warn' ? 'ap-warn' : 'ap-muted'}" `
-    + `style="margin:4px 0;${rc.cls === 'ok' ? 'color:#7ee787' : ''}">${esc(rc.text)}</div>` : '');
+  put('check', rc && rc.cls !== 'ok' ? `<div class="ap-check ${rc.cls === 'bad' ? 'ap-msg bad' : rc.cls === 'warn' ? 'ap-warn' : 'ap-muted'}" `
+    + `style="margin:4px 0">${esc(rc.text)}</div>` : '');
   // THE FISH BUTTON (12/19), big and near the top: one tap on a bite.
   const bigBtn = 'style="min-height:54px;font-size:18px;font-weight:700"';
   const hovering = !!(s.hover && s.hover.on);
@@ -1350,18 +1421,22 @@ function draw() {
       + (hovering ? '' : `<div class="ap-row"><button class="ap-wide" data-ap="hover" ${bigBtn}>Hover here</button></div>`)
       + `<div class="ap-row"><button class="ap-wide ap-go" data-ap="fish-back" ${bigBtn}>Back to trolling</button></div></div>`
     : `<div class="ap-row"><button class="ap-wide" data-ap="fish" ${bigBtn}>Fish on</button></div>`);
-  put('conn', (on || S.linkState === 'lost'
-      ? `<button class="ap-wide" data-ap="disconnect">Disconnect${S.link && S.link.name ? ` (${esc(S.link.name)})` : ''}</button>`
-      : `<button class="ap-wide ap-go" data-ap="connect" ${S.linkState === 'connecting' || !bluetoothHere() ? 'disabled' : ''}>Connect to the box</button>`
+  // More, Connection: the box's Disconnect (the battery's is on its own line under it).
+  put('conn', `<div class="ap-sec"><b>Connection</b>`
+    + (on || S.linkState === 'lost'
+      ? `<div class="ap-row"><button data-ap="disconnect">Disconnect the box${S.link && S.link.name ? ` (${esc(S.link.name)})` : ''}</button></div>`
+      : `<div class="ap-row"><button class="ap-go" data-ap="connect" ${S.linkState === 'connecting' || !bluetoothHere() ? 'disabled' : ''}>Connect the box and battery</button></div>`
         + (!bluetoothHere() ? '<div class="ap-msg bad">Web Bluetooth is not on here. Chrome on the phone, over https.</div>' : ''))
-    + (S.linkState === 'lost' ? `<div class="ap-msg bad">${esc(S.linkWhy)}</div>` : ''));
-  put('nums', `<div class="ap-nums">`
+    + (S.linkState === 'lost' ? `<div class="ap-msg bad">${esc(S.linkWhy)}</div>` : '') + '</div>');
+  // The dock's numbers, four across: Heading, Steering to (or Target), then Off the line and Next point while
+  // following, the Motor and GPS otherwise.
+  put('nums', !live ? '' : `<div class="ap-nums">`
     + `<div><span>Heading</span><b>${bowTrue(s.headingBox) ?? '--'}${bowTrue(s.headingBox) != null ? '°' : ''}</b></div>`
     + `<div><span>${following ? 'Steering to' : 'Target'}</span><b>${target ?? '--'}${target != null ? '°' : ''}</b></div>`
-    + `<div><span>Motor</span><b>${steering ? motorText(s.motorDeg) : '--'}</b></div>`
-    + `<div><span>GPS</span><b style="font-size:12px">${esc(gps)}</b></div>`
-    + (following ? `<div><span>Next point</span><b>${s.wp}/${s.wpOf} · ${distText(s.toNextM)}</b></div>`
-      + `<div><span>Off the line</span><b>${offLineText(s.xteM)}</b></div>` : '')
+    + (following ? `<div><span>Off the line</span><b>${offLineText(s.xteM)}</b></div>`
+      + `<div><span>Next point</span><b>${s.wp}/${s.wpOf}</b></div>`
+      : `<div><span>Motor</span><b>${steering ? motorText(s.motorDeg) : '--'}</b></div>`
+        + `<div><span>GPS</span><b style="font-size:13px">${esc(gps)}</b></div>`)
     + `</div>`);
   // THE BATTERY (12/5), one line under the numbers: "moving this to the steering page or somewhere closer to the steering
   // page now makes sense since that screen is always going to be open", and a Disconnect so the XZNY app can have it.
@@ -1402,36 +1477,56 @@ function draw() {
       + (sp.go ? '' : ' · waiting: your lever a little forward, power on')
     : (Number.isFinite(sp.leverPct) ? `off · your lever ${sp.leverPct > 0 ? '+' : ''}${sp.leverPct}% · motor ${sp.motor || '--'}`
       : (on ? "the box hasn't heard your throttle" : '--'));
-  put('speed', `<div class="ap-sec"><b>Speed</b> <span class="ap-muted ${(cruise && !sp.go && !rv.on) || rv.zero ? 'ap-warn' : ''}">${esc(speedSub)}`
-    + `${sp.limitOn ? ' · steering held in' : ''}</span>`
+  // The dock's speed: the line, and -0.1 / the set mph / +0.1 while the box holds a speed. Speed off is in More, away
+  // from -0.1 (12/21 at 13:06:57 it was hit between thirteen -0.1 taps). Fish on hides it, for Hover and Back to trolling.
+  put('speed', !live || S.fish ? '' : `<div class="ap-muted ${(cruise && !sp.go && !rv.on) || rv.zero ? 'ap-warn' : ''}" `
+    + `style="font-size:12px;margin-top:4px">${esc(speedSub)}${sp.limitOn ? ' · steering held in' : ''}</div>`
     + (cruise
       ? `<div class="ap-row"><button data-ap-cmd="U-;" ${on ? '' : 'disabled'}>− 0.1</button>`
-        + `<button class="ap-on" disabled>${n1(sp.setMph)} mph</button>`
+        + `<button class="ap-on" disabled style="flex:1.3">${n1(sp.setMph)} mph</button>`
         + `<button data-ap-cmd="U+;" ${on ? '' : 'disabled'}>+ 0.1</button></div>`
-        + `<div class="ap-row"><button class="ap-stop" data-ap-cmd="Uo;" ${on ? '' : 'disabled'}>Speed off (your lever drives)</button></div>`
-      : `<div class="ap-row"><button class="ap-go" data-ap-cmd="Uh;" ${on ? '' : 'disabled'}>Hold this speed</button></div>`)
-    + `</div>`);
-  // The typed speed is drawn once, so a number being typed is never redrawn away (as the bow's).
-  put('mph', '<div class="ap-row"><input data-ap="mph" type="number" inputmode="decimal" step="0.1" min="0.5" max="6" placeholder="mph" '
-    + 'style="width:84px;min-height:40px;border-radius:7px;border:1px solid rgba(232,239,244,.28);background:#0b1623;'
-    + 'color:#e8eff4;font:600 15px system-ui,sans-serif;padding:0 8px">'
-    + '<button data-ap="speed-set">Hold this mph</button></div>');
-  put('btns', `<div class="ap-btns">`
-    + `<button data-ap-cmd="H" class="${steering ? 'ap-on' : ''}" ${on && !steering ? '' : 'disabled'}>Hold</button>`
-    + `<button data-ap-cmd="G" class="${following ? 'ap-on' : ''}" ${on && s.route.n > 1 && !following && !S.sending ? '' : 'disabled'}>Follow</button>`
-    // WHILE IT STEERS, Left and Right move the heading it holds 10 degrees. WHEN IT DOES NOT, they turn the
-    // motor by hand, a step of the rod each tap (the terminal's + and -, about 1/4" or 6 degrees). Ryan,
-    // 2026-11-26: "there is no way to manually steer the boat with that screen". + (extend) turns the
-    // bow left on his mount (garage_test.ino, steerSign, measured 11/26).
+      : ''));
+  // ONE HOLD (12/21): "Hold this speed" and the typed "Hold this mph" are one button; the box left empty holds the speed
+  // the boat is going now. Drawn only when the speed hold is off, and redrawn only then, so a number being typed stays.
+  put('mph', !live || cruise || S.fish ? '' : '<div class="ap-row"><input data-ap="mph" type="number" inputmode="decimal" step="0.1" '
+    + 'min="0.5" max="6" placeholder="now" aria-label="Speed to hold, mph (empty: the speed now)" style="width:96px;flex:0 0 96px">'
+    + `<button class="ap-go" data-ap="speed-set" ${on ? '' : 'disabled'}>Hold speed</button></div>`);
+  // WHILE IT STEERS, Left and Right move the heading it holds 10 degrees. WHEN IT DOES NOT, they turn the
+  // motor by hand, a step of the rod each tap (the terminal's + and -, about 1/4" or 6 degrees). Ryan,
+  // 2026-11-26: "there is no way to manually steer the boat with that screen". + (extend) turns the
+  // bow left on his mount (garage_test.ino, steerSign, measured 11/26).
+  // STOP (12/21): one button for the steering and the throttle (firmware 12/21x: the speed hold ends, and with his lever
+  // forward the motor stays stopped until the lever comes back to off). Ryan: "Stop should stop both steering and
+  // throttle". Always in the dock, in the middle.
+  put('steer', !live ? '' : `<div class="ap-row ap-steer">`
     + (steering
       ? `<button data-ap-cmd="<" ${on ? '' : 'disabled'}>◀ Left 10°</button>`
+        + `<button data-ap-cmd="S" class="ap-stop" ${on ? '' : 'disabled'}>Stop</button>`
         + `<button data-ap-cmd=">" ${on ? '' : 'disabled'}>Right 10° ▶</button>`
       : `<button data-ap-cmd="+" ${on ? '' : 'disabled'}>◀ Turn left</button>`
+        + `<button data-ap-cmd="S" class="ap-stop" ${on ? '' : 'disabled'}>Stop</button>`
         + `<button data-ap-cmd="-" ${on ? '' : 'disabled'}>Turn right ▶</button>`)
-    + `<button data-ap-cmd="S" class="ap-stop" ${on ? '' : 'disabled'}>Stop</button>`
-    + `<button data-ap-cmd="C" ${on ? '' : 'disabled'}>Center</button>`
-    + `<button data-ap-cmd="R" ${on ? '' : 'disabled'} style="grid-column:1/3">Park (rod all the way in)</button>`
     + `</div>`);
+  // The dock's last row: Hold / Follow / More, or Connect (the box and the battery together, 12/21) / More.
+  put('bar', `<div class="ap-row">`
+    + (live
+      ? `<button data-ap-cmd="H" class="${steering ? 'ap-on' : ''}" ${on && !steering ? '' : 'disabled'}>Hold</button>`
+        + `<button data-ap-cmd="G" class="${following ? 'ap-on' : ''}" ${on && s.route.n > 1 && !following && !S.sending ? '' : 'disabled'}>Follow</button>`
+      : `<button class="ap-go" data-ap="connect" style="flex:2" ${S.linkState === 'connecting' || !bluetoothHere() ? 'disabled' : ''}>`
+        + `${S.linkState === 'connecting' ? 'Connecting…' : 'Connect the box and battery'}</button>`)
+    + `<button data-ap="more" class="${S.moreOpen ? 'ap-on' : ''}">${S.moreOpen ? 'More ▾' : 'More ▴'}</button></div>`);
+  // The dock's top line: what it is doing, the battery and the ECHOMAP's depth (their full lines are in More).
+  const bShort = bOn && b.last ? `Battery ${b.last.soc}%` : b.state === 'connecting' ? 'Battery…' : 'Battery not paired';
+  const eShort = ec.here ? (echomapLine(ec).split(' · ')[0] || '') : '';
+  put('status', `<div class="ap-status"><span class="ap-chip ${chipCls}">${esc(chipText)}</span>`
+    + `<span class="${bWarn ? 'ap-warn' : ''}">${esc(bShort)}</span>`
+    + (eShort ? `<span class="${echomapWarn(ec) ? 'ap-warn' : ''}">${esc(eShort)}</span>` : '') + `</div>`);
+  // More: Speed off, Center and Park.
+  put('btns', `<div class="ap-sec"><b>Speed and steering</b><div class="ap-btns">`
+    + `<button class="ap-stop" data-ap-cmd="Uo;" ${on && cruise ? '' : 'disabled'} style="grid-column:1/3">Speed off (your lever drives)</button>`
+    + `<button data-ap-cmd="C" ${on ? '' : 'disabled'}>Center</button>`
+    + `<button data-ap-cmd="R" ${on ? '' : 'disabled'}>Park (rod all the way in)</button>`
+    + `</div></div>`);
   // THE ADJUSTMENTS (11/30), folded under the steering buttons: "so I don't have to switch apps out on the water".
   const set = s.set || {};
   const seg = (k, vals, cur, fmt) => vals.map((v) => `<button data-ap-set="${k}:${v}" class="${Number.isFinite(cur) && Math.abs(cur - v) < 0.01 ? 'ap-on' : ''}" `
@@ -1475,7 +1570,9 @@ function draw() {
     + '<button data-ap="set-bow">The bow points here</button></div>');
   put('log', `<div class="ap-sec"><span class="ap-muted">Log: ${S.logCount} lines on this phone</span>`
     + `<div class="ap-row"><button data-ap="log">Save the day's log</button></div></div>`);
-  put('msg', `<div class="ap-msg ${S.msgBad ? 'bad' : ''}">${esc(S.msg)}</div>`);
+  put('msg', S.msg ? `<div class="ap-msg ${S.msgBad ? 'bad' : ''}">${esc(S.msg)}</div>` : '');
+  // More sits over the map from its top down to the dock, never over the dock (12/21).
+  if (S.moreEl && S.moreOpen) S.moreEl.style.bottom = `${S.el.offsetHeight || 0}px`;
 }
 
 // ── START ────────────────────────────────────────────────────────────────────────────────────────
