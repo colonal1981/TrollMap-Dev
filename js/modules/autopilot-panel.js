@@ -1042,6 +1042,10 @@ function ask(a) {
   S.folded = false;
   if (!S.open) toggle();
   render();
+  // 12/21: the card is drawn at the top of the panel, so a button low in a scrolled panel (Save center, Park, Clear the
+  // route) asked off screen and nothing was sent. Ryan: "I hit the button to save center don't know why it didn't
+  // work", then "I pressed it before I told you to load it". The panel comes back to its top, where the card is.
+  if (S.el) S.el.scrollTop = 0;
 }
 
 const CSS = `
