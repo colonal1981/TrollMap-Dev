@@ -114,8 +114,8 @@ describe('the garage plastics bag is never a box to load', () => {
     boat = { ...boat, trays: [...boat.trays, { id: 'garage', name: 'Garage plastics bag', items: [] }] };
     boat = moveBait(boat, 'swimbait_4in', 'garage');           // Swimbait 4.6", all of it in the garage bag (11/30)
     const snap = boatSnapshot(boat);
-    assert.deepEqual(trayToLoad(snap, 'swimbait_4in', 'pearl'), { id: 'garage', name: 'Garage plastics bag' });
-    const middle = { lure: 'Swimbait 4.6" – Jighead', color: 'pearl', bag: 'Truscend swimbait card 4.3-4.5"' };
+    assert.deepEqual(trayToLoad(snap, 'swimbait_4in', 'Green Pumpkin D'), { id: 'garage', name: 'Garage plastics bag' });
+    const middle = { lure: 'Swimbait 4.6" – Jighead', color: 'Green Pumpkin D', bag: 'Missile Baits Bomb Shad 4.5"' };
     const loadout = new Map([
       ['R5', { id: 'R5', lure: 'A-Rig – five 1/2oz heads (~4.1oz)', color: '',
         trailers: { outside: { lure: SW4, color: 'Live Threadfin Shad', bag: 'BioBait Shadow Swimmer 4"' }, middle } }],
@@ -130,6 +130,6 @@ describe('the garage plastics bag is never a box to load', () => {
     ] };
     const html = rodsAtLaunchHtml(p, (x) => String(x));
     assert.doesNotMatch(html, /Garage plastics bag/);
-    assert.match(html, /Truscend swimbait card 4\.3-4\.5"<\/b><\/td><td>pearl<\/td>/, 'the pack to grab from the garage');
+    assert.match(html, /Missile Baits Bomb Shad 4\.5"<\/b><\/td><td>Green Pumpkin D<\/td>/, 'the pack to grab from the garage');
   });
 });

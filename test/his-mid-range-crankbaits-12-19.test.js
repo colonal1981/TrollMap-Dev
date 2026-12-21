@@ -124,7 +124,7 @@ test('in a box already set up, the Jet Diver moves to the bag once, and a move o
   const r = reconcileBoat(saved, TACKLE_INVENTORY).boat;
   assert.ok(r.trays.find((t) => t.id === 'plastics').items.includes('diver_jet_20'));
   assert.ok(!r.trays.find((t) => t.id === 'striper').items.includes('diver_jet_20'));
-  assert.equal(r.movesApplied.length, 1);
+  assert.ok(r.movesApplied.includes('diver_jet_20>plastics 2026-12-19'));
   // He puts it back in the striper box and saves: it stays there.
   const his = moveBait(r, 'diver_jet_20', 'striper');
   const again = reconcileBoat(his, TACKLE_INVENTORY).boat;

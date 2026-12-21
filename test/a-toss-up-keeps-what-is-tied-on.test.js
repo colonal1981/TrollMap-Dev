@@ -50,7 +50,7 @@ const TEN_PM = [
   { id: 'R4', role: 'cast', lure: LIP, color: 'sexy shad', rig: 'fluoro' },
   { id: 'R5', role: 'troll', lure: ARIG, color: '', rig: 'snap',
     trailers: { outside: { lure: SB4, color: 'Chartreuse/Pearl', bag: 'BioBait Shadow Swimmer 4"', n: 6, headOz: 0.5 },
-                middle: { lure: SB46, color: 'silver shad', bag: 'Truscend swimbait card 4.3-4.5"', n: 1, headOz: 0.5 } } },
+                middle: { lure: SB46, color: 'Green Pumpkin D', bag: 'Missile Baits Bomb Shad 4.5"', n: 5, headOz: 0.5 } } },
   { id: 'R6', role: 'troll', lure: SB5, color: 'Plum/Chart Tail', rig: 'snap', bag: 'Saltwater Assassin Sea Shad 5"' },
 ];
 const saved = (savedAt, rods, o = {}) => ({
@@ -75,7 +75,7 @@ test('1. what is tied on is the newest saved plan for this water and this day, a
   assert.equal(t.rods.length, 6);
   assert.equal(t.rods.find((r) => r.id === 'R6').lure, SB5);
   assert.deepEqual(t.rods.find((r) => r.id === 'R5').trailers,
-    { outside: { lure: SB4, color: 'Chartreuse/Pearl' }, middle: { lure: SB46, color: 'silver shad' } });
+    { outside: { lure: SB4, color: 'Chartreuse/Pearl' }, middle: { lure: SB46, color: 'Green Pumpkin D' } });
   // a staged rod is not tied on as far as the plan knows
   const staged = tiedOnFrom([saved('2026-11-29T03:00:40Z', [...TEN_PM.slice(0, 5), { id: 'R6', staged: true, lure: null }])], WANT);
   assert.deepEqual(staged.rods.map((r) => r.id), ['R1', 'R2', 'R3', 'R4', 'R5']);
@@ -89,7 +89,7 @@ test('1. what is tied on is the newest saved plan for this water and this day, a
   // the same bait: lure, colour, and an A-rig's trailers
   const r5 = t.rods.find((r) => r.id === 'R5');
   assert.equal(sameBait(r5, { ...r5 }), true);
-  assert.equal(sameBait(r5, { ...r5, trailers: { ...r5.trailers, middle: { lure: SB46, color: 'pearl' } } }), false);
+  assert.equal(sameBait(r5, { ...r5, trailers: { ...r5.trailers, middle: { lure: SB46, color: 'black back, gold sides' } } }), false);
   assert.equal(baitSaid(t.rods.find((r) => r.id === 'R4')), `${LIP} · sexy shad`);
 });
 
@@ -151,9 +151,9 @@ test('3b. the answer is held to it: kept, changed with a reason, and what to try
       tryInstead: [{ lure: 'Imaginary Lure 9000' }, { lure: LASER, color: 'pink' }] },
     { id: 'R4', lure: LIP, color: 'firetiger', role: 'cast', why: 'birds' },                    // changed, no reason
     { id: 'R5', lure: ARIG, role: 'troll', why: 'his bait',
-      trailers: { outside: { lure: SB4, color: 'Chartreuse/Pearl' }, middle: { lure: SB46, color: 'silver shad' } },
+      trailers: { outside: { lure: SB4, color: 'Chartreuse/Pearl' }, middle: { lure: SB46, color: 'Green Pumpkin D' } },
       tryInstead: [{ lure: ARIG, why: 'more natural in the sun',
-                     trailers: { outside: { lure: SB4, color: 'Live Threadfin Shad' }, middle: { lure: SB46, color: 'pearl' } } }] },
+                     trailers: { outside: { lure: SB4, color: 'Live Threadfin Shad' }, middle: { lure: SB46, color: 'black back, gold sides' } } }] },
     { id: 'R3', lure: SPOON, color: 'super shad', role: 'troll', why: 'flash',
       changed: 'the pressure has fallen 6 hPa and the water is muddy: flash carries farther than the plum body',
       tryInstead: [{ lure: FLICK, color: 'firetiger' },                                        // tie-only, R6 is a snap rod

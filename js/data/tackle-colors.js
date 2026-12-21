@@ -173,11 +173,17 @@ export const COLORS_BY_ID = {
     // From the same photo: the top row, and the middle row's five. Of the top rows, "they show really gold here but they
     // aren't in real life lol".
     ['clear/gold flake', 3, 'loose (ribbed, small containers)'], ['white, silver glitter', 2, 'loose (small containers)'],
-    ['white', 1, 'loose (small containers)'], ['pearl/clear, silver flake', 2, 'loose (small containers)']],
-  swimbait_4in: [['Green Pumpkin D', 5, 'Missile Baits Bomb Shad 4.5"'], ['pearl', 1, 'Truscend swimbait card 4.3-4.5"'],
-    ['gold', 3, 'Truscend swimbait card 4.3-4.5"'], ['olive/gold', 1, 'Truscend swimbait card 4.3-4.5"'],
-    ['green back', 1, 'Truscend swimbait card 4.3-4.5"'], ['silver shad', 1, 'Truscend swimbait card 4.3-4.5"'],
-    ['pearl, orange tail', 1, 'Truscend swimbait card 4.3-4.5"'], ['silver, orange belly', 1, 'Truscend swimbait card 4.3-4.5"'],
+    ['white', 1, 'loose (small containers)'], ['pearl/clear, silver flake', 2, 'loose (small containers)'],
+    // THE TRUSCEND CARD IS 4". Filed under the 4.6" from my read of his tape (4.3-4.5", 11/21) until his photo of the
+    // card's back, 12/20: "TRB10X, 4in (10cm), 0.3oz (9g), Sinking, 12". The card is six colours, two of each (his
+    // screenshot of Truscend's page for it), and "Definitely 2 pearly ones in here and I only count 8 baits": two pearl,
+    // two gold, one of each of the other four, from his photo of the card. The pearl is "pearl (Truscend)" here, beside
+    // the swimbait box's own pearl. On a box already set up they stay where the card was (HIS_MOVES, on-the-boat.js).
+    ['pearl (Truscend)', 2, 'Truscend TRB10X 4" (10 cm) card'], ['gold', 2, 'Truscend TRB10X 4" (10 cm) card'],
+    ['olive, pepper flake', 1, 'Truscend TRB10X 4" (10 cm) card'], ['silver shad', 1, 'Truscend TRB10X 4" (10 cm) card'],
+    ['chartreuse/pearl, orange tail', 1, 'Truscend TRB10X 4" (10 cm) card'],
+    ['dark back, orange belly', 1, 'Truscend TRB10X 4" (10 cm) card']],
+  swimbait_4in: [['Green Pumpkin D', 5, 'Missile Baits Bomb Shad 4.5"'],
     ['black back, gold sides', 6, 'loose (most on jigheads)'], ['dark green pumpkin flake', 1, 'loose'],
     ['dark green pumpkin/gold', null, 'in the swimbait box']],
   swimbait_5in: [['Purple Demon', 4, 'Z-Man DieZel MinnowZ 5"'], ['Mulletron', 4, 'Z-Man DieZel MinnowZ 5"'],

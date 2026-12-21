@@ -87,16 +87,32 @@ function renameShippedTrays(boat) {
 const HIS_MOVES = Object.freeze([
   // 12/19: "The jet diver is going into the bag it doesn't fit in the box".
   { key: 'diver_jet_20>plastics 2026-12-19', id: 'diver_jet_20', to: 'plastics' },
+  // 12/20: the Truscend card is 4" (his photo of its back: "TRB10X, 4in (10cm)"), so its colours moved from the 4.6"
+  // swimbait to the 4" in tackle-colors.js. They stay where the card is: each colour goes where it lived under the 4.6"
+  // (on his box, the Garage plastics bag), not where the 4" rides. Old name first: "olive/gold" and "green back" were
+  // my two reads of the one olive bait ("I only count 8 baits").
+  { key: 'truscend 4.6>4 2026-12-20', colourFrom: 'swimbait_4in', colourTo: 'swimbait_4_0in', names: [
+    ['pearl', 'pearl (Truscend)'], ['gold', 'gold'], ['olive/gold', 'olive, pepper flake'],
+    ['green back', 'olive, pepper flake'], ['silver shad', 'silver shad'],
+    ['pearl, orange tail', 'chartreuse/pearl, orange tail'], ['silver, orange belly', 'dark back, orange belly']] },
 ]);
 
 function applyHisMoves(boat, inventory) {
   const done = new Set(boat.movesApplied || []);
   const have = new Set((inventory || []).filter((l) => l && l.id).map((l) => l.id));
-  const todo = HIS_MOVES.filter((m) => !done.has(m.key) && have.has(m.id) && boat.trays.some((t) => t.id === m.to));
+  const placedAt = (id) => (boat.home || []).includes(id) || boat.trays.some((t) => (t.items || []).includes(id));
+  const todo = HIS_MOVES.filter((m) => !done.has(m.key) && (m.colourFrom
+    ? have.has(m.colourTo) : have.has(m.id) && boat.trays.some((t) => t.id === m.to)));
   if (!todo.length) return boat;
   for (const m of todo) {
-    const placed = (boat.home || []).includes(m.id) || boat.trays.some((t) => (t.items || []).includes(m.id));
-    if (placed) boat = moveBait(boat, m.id, m.to);   // one not placed yet goes in by its `boatTray` (reconcileBoat)
+    if (m.colourFrom) {
+      // Only in a box that had the old bait placed; a new box files them by the 4"'s own place.
+      if (!placedAt(m.colourFrom) || !placedAt(m.colourTo)) continue;
+      const before = boat;
+      for (const [was, now] of m.names) boat = moveColour(boat, m.colourTo, now, colourPlace(before, m.colourFrom, was));
+      continue;
+    }
+    if (placedAt(m.id)) boat = moveBait(boat, m.id, m.to);   // one not placed yet goes in by its `boatTray` (reconcileBoat)
   }
   return { ...boat, movesApplied: [...done, ...todo.map((m) => m.key)] };
 }
@@ -138,7 +154,9 @@ export function newBoat(inventory) {
  */
 export function reconcileBoat(boat, inventory) {
   if (!boat || !Array.isArray(boat.trays) || !boat.trays.length) return { boat, added: 0 };
-  boat = applyHisMoves(renameShippedTrays(pruneColours(boat, inventory)), inventory);
+  // His moves first: a colour that moved between baits is placed off its old bait's place, before pruneColours() drops
+  // what the old bait no longer has.
+  boat = pruneColours(applyHisMoves(renameShippedTrays(boat), inventory), inventory);
   const placed = new Set([...(boat.home || []), ...boat.trays.flatMap((t) => t.items || [])]);
   const missing = (inventory || []).filter((l) => l && l.id && !placed.has(l.id));
   if (!missing.length) return { boat, added: 0 };
