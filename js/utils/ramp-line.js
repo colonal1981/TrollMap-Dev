@@ -39,6 +39,12 @@ function apartM(a, b) {
   return Math.hypot(x, (b[1] - a[1]) * 110540);
 }
 
+/** The place `m` metres down a measured lane from where he launches. */
+function downTheLane(d, m) {
+  const b = (d.out * Math.PI) / 180;
+  return [d.at[0] + (m * Math.sin(b)) / (111320 * Math.cos((d.at[1] * Math.PI) / 180)), d.at[1] + (m * Math.cos(b)) / 110540];
+}
+
 /** The middle of some bearings: the one the rest are nearest to in all. */
 function middle(degs) {
   let best = null, sum = Infinity;
@@ -77,8 +83,10 @@ export function rampLines(trips, docks = RAMP_DOCKS) {
     out.push({ at: s.at, deg, readings: ok.length, of: s.ways.length, days,
                from: Math.round(w360(mid + Math.min(...off))) % 360, to: Math.round(w360(mid + Math.max(...off))) % 360 });
   }
-  const measured = (docks || []).map((d) => ({ at: d.at.slice(0, 2), deg: d.out, docks: true, endM: d.endM }));
-  return [...measured, ...out.filter((l) => !measured.some((d) => apartM(d.at, l.at) <= SAME_RAMP_M))];
+  // The box is given a place half way down the lane, not the launch: it uses the line within 40 m of that place each
+  // time the lever goes back, and a lane like Short Stay's is 36 m, so a stop part way out still goes on along it.
+  const measured = (docks || []).map((d) => ({ at: downTheLane(d, d.endM / 2), deg: d.out, docks: true, endM: d.endM }));
+  return [...measured, ...out.filter((l) => !measured.some((d) => apartM(d.at, l.at) <= SAME_RAMP_M + d.endM / 2))];
 }
 
 /** The ramp line the boat is at, or null. */
@@ -102,9 +110,7 @@ export const PAST_DOCKS_M = 20;
 export function pastTheDocks(launch, docks = RAMP_DOCKS) {
   if (!Array.isArray(launch) || !fin(launch[0]) || !fin(launch[1])) return null;
   const d = (docks || []).find((x) => apartM(x.at, launch) <= SAME_RAMP_M);
-  if (!d) return null;
-  const m = d.endM + PAST_DOCKS_M, b = (d.out * Math.PI) / 180;
-  return [d.at[0] + (m * Math.sin(b)) / (111320 * Math.cos((d.at[1] * Math.PI) / 180)), d.at[1] + (m * Math.cos(b)) / 110540];
+  return d ? downTheLane(d, d.endM + PAST_DOCKS_M) : null;
 }
 
 /** A water router that takes the launch's end of a route through `out`. Everything else about it is the router's own. */

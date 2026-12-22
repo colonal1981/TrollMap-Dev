@@ -127,12 +127,30 @@ describe('the box backs out along the ramp', () => {
     const cw = rampLineNear(lines, CW[1], CW[0]);
     assert.equal(cw.deg, 236);                       // his trips said 230: the stern into the dock on his right
     assert.equal(cw.docks, true);
-    assert.equal(lines.filter((l) => l.deg > 200).length, 1);          // and not both
+    assert.equal(lines.filter((l) => Math.abs(l.at[1] - CW[1]) < 0.001).length, 1);          // and not both
     assert.ok(rampLineNear(lines, SS[1], SS[0]).deg <= 187);           // the rest still off the trips
     assert.equal(rampLineNear(allLines([]), CW[1], CW[0]).deg, 236);   // and with no trips on the phone yet
-    assert.equal(rampCommand(cw), 'Ub34.38043,-80.73079,236;');
+    assert.match(rampCommand(cw), /^Ub34\.380\d\d,-80\.730\d\d,236;$/);
     // the public ramp across the cove, 220 m off, is not this one
     assert.equal(rampLineNear(lines, 34.379271, -80.728814), null);
+  });
+
+  it('at Short Stay goes by the dock, and holds all the way past it', () => {
+    const SHORT = [-79.988716, 33.254519];           // the landing in his Moultrie plans
+    // his three readings there, the middle 187: toward the rocks
+    const trips = [trip('2026-11-08', off(SHORT, -8, -19), ['out', 187], ['in', 175]), trip('2026-12-21', off(SHORT, -5, -12), ['out', 182], ['in', 197])];
+    const near = allLines(trips).filter((l) => Math.abs(l.at[1] - SHORT[1]) < 0.01);
+    assert.deepEqual(near.map((l) => l.deg), [204]);
+    // the box uses the line within 40 m of the place it is given (rampline.h NEAR_M): from the launch to past the end
+    const s = (204 * Math.PI) / 180;
+    for (const m of [0, 20, 40, 50]) {
+      const p = off(SHORT, m * Math.sin(s), m * Math.cos(s));
+      const d = Math.hypot((p[0] - near[0].at[0]) * 111320 * Math.cos((p[1] * Math.PI) / 180), (p[1] - near[0].at[1]) * 110540);
+      assert.ok(d < 40, `${m} m out is ${d.toFixed(0)} m from it`);
+      assert.ok(rampLineNear(allLines(trips), p[1], p[0]));
+    }
+    const c = rampCommand(near[0]);
+    assert.ok(c.length < 47 && c.endsWith(',204;'), c);
   });
 
   // metres out along the docks and to their right as he looks out, from where he launches
