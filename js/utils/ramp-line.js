@@ -12,7 +12,8 @@
  * WHERE IT COMES FROM. He leaves a ramp along it and comes back in along it, so each trip reads it twice (`ramp_ways` in
  * the trip's summary, Scripts/trip_reader.py ramp_ways()), both kept as the way OUT. Clearwater: 10 readings over 6
  * trips, all 222-238 degrees. A ramp's line is used only where the readings agree; anywhere else the box backs straight
- * on where the bow points, as it did.
+ * on where the bow points, as it did. A ramp whose docks have been measured (js/data/ramp-docks.js) goes by the docks:
+ * at Clearwater they run 236, and the trips' 230 would have put his stern into the one on his right.
  *
  * The box is told the place and the way out ("Ub<lat>,<lon>,<deg>;") once it is near one, and only a box that says it
  * knows the command ("TSET ... ramp"): an older one overruns on it and reads the rest as steering presses.
@@ -20,6 +21,7 @@
  * The numbers are mine. Pure: no DOM, no database, no link.
  */
 import { tripDay } from './trip-summary.js';
+import { RAMP_DOCKS } from '../data/ramp-docks.js';
 
 export const SAME_RAMP_M = 40;     // two readings this near each other are one ramp (Clearwater's 10 are; an eleventh ended farther off)
 export const AGREE_DEG = 15;       // a reading agrees within this of the middle one
@@ -47,8 +49,11 @@ function middle(degs) {
   return best;
 }
 
-/** His ramps' lines from the trips: [{at: [lon, lat], deg (the way out, true), readings, of, days, from, to}]. */
-export function rampLines(trips) {
+/**
+ * His ramps' lines: [{at: [lon, lat], deg (the way out, true), readings, of, days, from, to}] from the trips, and
+ * {at, deg, docks: true, endM} for one whose docks are measured, in place of the trips' there.
+ */
+export function rampLines(trips, docks = RAMP_DOCKS) {
   const spots = [];
   for (const rec of trips || []) {
     const day = tripDay(rec);
@@ -72,7 +77,8 @@ export function rampLines(trips) {
     out.push({ at: s.at, deg, readings: ok.length, of: s.ways.length, days,
                from: Math.round(w360(mid + Math.min(...off))) % 360, to: Math.round(w360(mid + Math.max(...off))) % 360 });
   }
-  return out;
+  const measured = (docks || []).map((d) => ({ at: d.at.slice(0, 2), deg: d.out, docks: true, endM: d.endM }));
+  return [...measured, ...out.filter((l) => !measured.some((d) => apartM(d.at, l.at) <= SAME_RAMP_M))];
 }
 
 /** The ramp line the boat is at, or null. */
@@ -84,6 +90,45 @@ export function rampLineNear(lines, lat, lon) {
     if (d <= m) { m = d; best = l; }
   }
   return best;
+}
+
+/**
+ * THE RUN OUT GOES DOWN BETWEEN THE DOCKS, AND THE RUN HOME COMES IN BETWEEN THEM (12/22). On his screenshot the plan's
+ * run out left his launch across the shore and over the end of the outside dock: the water graph's points are 44 m apart
+ * and know no docks. So from a launch with measured docks the day starts from a point down the lane clear of their ends,
+ * PAST_DOCKS_M (mine: about a boat's turn), and its line there is straight. Null where the docks are not measured.
+ */
+export const PAST_DOCKS_M = 20;
+export function pastTheDocks(launch, docks = RAMP_DOCKS) {
+  if (!Array.isArray(launch) || !fin(launch[0]) || !fin(launch[1])) return null;
+  const d = (docks || []).find((x) => apartM(x.at, launch) <= SAME_RAMP_M);
+  if (!d) return null;
+  const m = d.endM + PAST_DOCKS_M, b = (d.out * Math.PI) / 180;
+  return [d.at[0] + (m * Math.sin(b)) / (111320 * Math.cos((d.at[1] * Math.PI) / 180)), d.at[1] + (m * Math.cos(b)) / 110540];
+}
+
+/** A water router that takes the launch's end of a route through `out`. Everything else about it is the router's own. */
+export function byTheLane(route, launch, out) {
+  if (!Array.isArray(launch) || !Array.isArray(out)) return route;
+  const atLaunch = (p) => Array.isArray(p) && apartM(p, launch) < 2;
+  // The router's first point is the graph's nearest, as likely back by the docks as on the way. It goes where it is a
+  // short jog (25 m, as RUN_END_JOG_M in plan-areas.js), or within a cell and a half (66 m) and a turn aside for it.
+  const trim = (c) => {
+    const k = c.slice();
+    const brg = (a, b) => (Math.atan2((b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180), b[1] - a[1]) * 180) / Math.PI;
+    while (k.length > 1 && apartM(out, k[0]) < 66 && (apartM(out, k[0]) < 25 || Math.abs(w180(brg(k[0], k[1]) - brg(out, k[0]))) > 30)) k.shift();
+    return k;
+  };
+  return async (from, to) => {
+    const a = atLaunch(from), b = atLaunch(to);
+    if (a === b) return route(from, to);
+    const r = await route(a ? out : from, b ? out : to);
+    if (!r || !Array.isArray(r.coordinates)) return route(from, to);      // no answer from there: the old way, from the launch
+    const legM = apartM(launch, out);
+    const way = a ? r.coordinates : r.coordinates.slice().reverse();
+    const c = [launch, out, ...trim(way)];
+    return { ...r, distanceM: (Number(r.distanceM) || 0) + legM, coordinates: a ? c : c.reverse() };
+  };
 }
 
 /** What the box is sent for it. */

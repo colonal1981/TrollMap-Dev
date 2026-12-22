@@ -442,6 +442,8 @@ export function diversStretch(depths, cum, needFt, minM = MIN_MOVE_M) {
  *
  * @param {object}   o
  * @param {number[]} o.ramp         [lon, lat]
+ * @param {number[]} [o.rampOut]    [lon, lat] down the lane past the ramp's docks: the run out goes there first, straight,
+ *                                  and the run home comes in by it (ramp-line.js pastTheDocks())
  * @param {object[]} o.daFeatures   depth_areas.geojson features -- REQUIRED
  * @param {object[]} [o.koFeatures], [o.shoreFeatures]
  * @param {number}   [o.offsetFt]   the lake below its chart, ft
@@ -518,8 +520,9 @@ export function layAreas(o) {
     }
     return c;
   };
+  const lane = Array.isArray(o.rampOut) && o.rampOut.length === 2 && o.rampOut.every(fin) && Number(G.at(o.rampOut)) > 0 ? o.rampOut.map(Number) : null;
   const rampCell = (g, cost) => {
-    let rc = g.cellOf(ramp);
+    let rc = g.cellOf(lane || ramp);
     if (rc < 0) return -1;
     if (cost[rc] < Infinity) return rc;
     const ri = rc % g.w, rj = (rc - ri) / g.w;
@@ -598,7 +601,7 @@ export function layAreas(o) {
   const runOf = (cells, { fromCove = true } = {}) => {
     if (!cells || cells.length < 2) return null;
     let coords = straighten(G, runCost, cells).map(G.lonLat);
-    if (fromCove) coords[0] = ramp;
+    if (fromCove) coords[0] = lane || ramp;
     // Into where the lines go in, not past it and back (noDoubleBackAtEnd()): straight over water no shallower than the
     // two pieces it replaces less his steering band, or than where the lines go in -- the gap rule the turns keep.
     if (coords.length >= 3) {
@@ -608,6 +611,7 @@ export function layAreas(o) {
       const floorFt = Math.min(was == null ? Infinity : was, Number.isFinite(atEnd) ? atEnd : Infinity) - steer;
       if (Number.isFinite(floorFt)) coords = noDoubleBackAtEnd(coords, (pt) => G.at(pt), { floorFt, stepM: cellM / 2 });
     }
+    if (fromCove && lane) coords.unshift(ramp);
     const pr = profile(G, coords);
     const lengthM = Math.round(pr.cum[pr.cum.length - 1] || 0);
     const div = runDivers(pr.depths, pr.cum, cranks, { steerFt: steer, fishFt });

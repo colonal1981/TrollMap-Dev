@@ -97,6 +97,7 @@ import { tiedOnNow } from '../utils/tied-on.js';
 import { boatForPlan } from './on-the-boat-ui.js';
 import { hisSonarFor, loadTrips } from './trip-sonar.js';
 import { sonarFloor } from '../utils/trip-summary.js';
+import { pastTheDocks, byTheLane } from '../utils/ramp-line.js';
 
 const $ = (id) => document.getElementById(id);
 const mi = (m) => m / 1609.34;
@@ -1526,7 +1527,7 @@ export async function trollForMe(opts = {}) {
                                          lureByName, (l) => depthWindow(l, { speedMph: 2.0, leadFt: null })) : null;
     } catch (e) { console.warn('[pick-water] his crankbaits for the floor:', e && e.message); bait = null; }
     const lay = (withBait) => layAreas({
-      ramp: T.ramp, daFeatures: T.daFeatures, koFeatures: T.koFeatures, shoreFeatures: T.shoreFeatures,
+      ramp: T.ramp, rampOut: pastTheDocks(T.ramp), daFeatures: T.daFeatures, koFeatures: T.koFeatures, shoreFeatures: T.shoreFeatures,
       offsetFt: T.offsetFt || 0, places, waterFt, fishFt: RA ? RA.fishFt : (rep && rep.fishFt) || null,
       windowMin: T.windowMin, stopMin: stopsWanted() * DEFAULT_STOP_MIN, cranks: runCrankbaits(TACKLE_INVENTORY),
       marks: T.spots, launchTime: T.launchTime, landings, turnSpots, linesIn,
@@ -2231,7 +2232,8 @@ export async function buildFromPicked() {
       // Handing the fetcher over as `transit` is half of what broke the build on 2026-08-11 —
       // see the note in plan-from-water.js.
       // HIS FLOOR, ASKED FOR DIRECTLY. See waterRouter() for why nobody had ever sent one.
-      routeWater: waterRouter(CF_WORKER_URL, T.r2Key, { minDepthFt: TRANSIT_MIN_DEPTH_FT }),
+      // and out between the docks where they are measured, home in between them (ramp-line.js, 12/22)
+      routeWater: byTheLane(waterRouter(CF_WORKER_URL, T.r2Key, { minDepthFt: TRANSIT_MIN_DEPTH_FT }), T.ramp, pastTheDocks(T.ramp)),
     });
   } catch (e) { return say(`Failed: ${e.message}`, true); }
 

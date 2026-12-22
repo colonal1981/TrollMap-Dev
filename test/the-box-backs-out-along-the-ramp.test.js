@@ -11,12 +11,15 @@
 // What these hold:
 //   1. a ramp's line is used only where his readings agree: Clearwater and Short Stay do, the rest do not yet;
 //   2. the box is told once, only near the ramp, and only a box that says it knows the command;
-//   3. the panel says which of the two it is doing.
+//   3. the panel says which of the two it is doing;
+//   4. (12/22, his two photos from above: "is there any way to tell from these photos whether you have the right heading")
+//      a ramp whose docks are measured goes by the docks, not the trips, and the plan's run out and run home go between them.
 
 import { describe, it } from './expect-shim.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { rampLines, rampLineNear, rampCommand } from '../js/utils/ramp-line.js';
+import { rampLines as allLines, rampLineNear, rampCommand, pastTheDocks, byTheLane } from '../js/utils/ramp-line.js';
+import { RAMP_DOCKS } from '../js/data/ramp-docks.js';
 import { newStatus, applyLine } from '../js/utils/autopilot-status.js';
 
 const CW = [-80.73077, 34.38044];     // the Clearwater Cove ramp, a public landing
@@ -25,6 +28,7 @@ const off = (at, eM, nM) => [at[0] + eM / (111320 * Math.cos((at[1] * Math.PI) /
 const trip = (date, at, ...ways) => ({ kind: 'trip_summary', trip: date, date,
   ramp_ways: ways.map(([way, deg], i) => ({ way, deg, at: off(at, (i ? 5 : -4), (i ? -6 : 3)) })) });
 // what trip_reader.py read off his trips on 12/22
+const rampLines = (t) => allLines(t, []);   // off the trips alone, no docks measured
 const TRIPS = [
   trip('2026-09-26', CW, ['out', 226]), trip('2026-11-09', CW, ['out', 231]),
   trip('2026-11-11', CW, ['out', 231], ['in', 238]), trip('2026-11-15', CW, ['out', 227], ['in', 235]),
@@ -116,5 +120,61 @@ describe('the box backs out along the ramp', () => {
     assert.match(panel, /S\.rampSent = null; S\.status\.ramp = null; loadTrips\(\)/);
     assert.match(panel, /rampOut != null\) return \['Backing out', 'on'\]/);
     assert.match(panel, /With Hold on, your lever back takes you out along it/);
+  });
+
+  it('goes by the docks where they are measured, not by the trips', () => {
+    const lines = allLines(TRIPS);
+    const cw = rampLineNear(lines, CW[1], CW[0]);
+    assert.equal(cw.deg, 236);                       // his trips said 230: the stern into the dock on his right
+    assert.equal(cw.docks, true);
+    assert.equal(lines.filter((l) => l.deg > 200).length, 1);          // and not both
+    assert.ok(rampLineNear(lines, SS[1], SS[0]).deg <= 187);           // the rest still off the trips
+    assert.equal(rampLineNear(allLines([]), CW[1], CW[0]).deg, 236);   // and with no trips on the phone yet
+    assert.equal(rampCommand(cw), 'Ub34.38043,-80.73079,236;');
+    // the public ramp across the cove, 220 m off, is not this one
+    assert.equal(rampLineNear(lines, 34.379271, -80.728814), null);
+  });
+
+  // metres out along the docks and to their right as he looks out, from where he launches
+  const D = RAMP_DOCKS[0], B = (D.out * Math.PI) / 180;
+  const lane = (p) => {
+    const x = (p[0] - D.at[0]) * 111320 * Math.cos((D.at[1] * Math.PI) / 180), y = (p[1] - D.at[1]) * 110540;
+    return [x * Math.sin(B) + y * Math.cos(B), x * Math.cos(B) - y * Math.sin(B)];
+  };
+  const LAUNCH = [-80.730667, 34.380474];            // Launch in his Dec 22 plan
+  const TO = [-80.73744, 34.37579];
+
+  it("takes the plan's run out between the docks, clear of their ends, before it turns", async () => {
+    const out = pastTheDocks(LAUNCH);
+    const [m, side] = lane(out);
+    assert.ok(m > D.endM + 15 && Math.abs(side) < 1, `${m} ${side}`);
+    assert.equal(pastTheDocks([-80.728814, 34.379271]), null);         // the public ramp: no docks measured, as before
+    assert.equal(pastTheDocks(null), null);
+    // the graph's nearest point is back by the outside dock, as it was on his screenshot
+    const back = [-80.730443, 34.380268], on = [-80.7340, 34.3780];
+    const asked = [];
+    const route = async (a, b) => { asked.push([a, b]); return { distanceM: 700, coordinates: a === TO ? [on, back] : [back, on] }; };
+    const r = byTheLane(route, LAUNCH, out);
+    const go = await r(LAUNCH, TO), home = await r(TO, LAUNCH);
+    assert.deepEqual(asked, [[out, TO], [TO, out]]);
+    assert.deepEqual(go.coordinates, [LAUNCH, out, on]);
+    assert.deepEqual(home.coordinates, [on, out, LAUNCH]);
+    assert.ok(go.distanceM > 730 && go.distanceM < 760, `${go.distanceM}`);
+    // a route between two places on the water is the router's own, and so is every route where no docks are measured
+    await r(TO, on);
+    assert.deepEqual(asked[2], [TO, on]);
+    assert.equal(byTheLane(route, LAUNCH, null), route);
+  });
+
+  it('falls back to the route from the launch where the router has none from the lane', async () => {
+    const out = pastTheDocks(LAUNCH);
+    const r = byTheLane(async (a) => (a === out ? null : { distanceM: 5, coordinates: [LAUNCH, TO] }), LAUNCH, out);
+    assert.deepEqual((await r(LAUNCH, TO)).coordinates, [LAUNCH, TO]);
+  });
+
+  it('gives both the laid day and the built one the lane', () => {
+    const ui = readFileSync(new URL('../js/modules/plan-water-ui.js', import.meta.url), 'utf8');
+    assert.match(ui, /ramp: T\.ramp, rampOut: pastTheDocks\(T\.ramp\), daFeatures/);
+    assert.match(ui, /routeWater: byTheLane\(waterRouter\([^\n]*, T\.ramp, pastTheDocks\(T\.ramp\)\),/);
   });
 });
