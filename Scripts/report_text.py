@@ -26,8 +26,20 @@ def depths(text):
         after = text[m.end():m.end() + 25].lower()
         before = text[max(0, m.start() - 40):m.start()].lower()
         # "the middle of the water column in 15-30 feet" is where the fish are, not the water under them
+        # "N FEET DEEP" IS HOW DEEP THE FISH OR THE BAIT ARE (12/22). Read as water until then, it put half the striper
+        # figures on Wateree's December sweeps: "suspended about 10-18 feet deep", "down-lines about 20 feet deep",
+        # "seeing them at 20-feet deep", "baits to be 16- or 17-feet deep". Ryan, asked on the water whether the reports'
+        # depths were the water's: "I feel like I should be in 30-40 ft of water fishing 15-20 ft down". It is the
+        # water only as "N feet deep water" (a hole, a channel, a flat) or after the water itself ("water 20 feet deep",
+        # "the water is 20 feet deep").
+        deep = re.match(r'\s*deep\b', after)
+        deep_water = deep and (re.match(r'\s*deep\s+(?:water|holes?|channels?|flats?|ledges?|drop)', after)
+                               or re.search(r'\bwater(?:\s+\w+){0,2}?\s+(?:that\s+is|that\'s|is|was|runs?)\s+'
+                                            r'(?:about\s+|around\s+|roughly\s+|only\s+)?$|\bwater\s+$', before))
         kind = ('fish' if re.search(r'(column|down|suspended)\s+(?:in|at|around)?\s*$', before)
-                else 'water' if re.match(r'\s*(of water|deep\b|of depth)', after) or re.search(r'\bin\s*$', before)
+                else 'water' if re.match(r'\s*(of water|of depth)', after) or deep_water
+                else 'fish' if deep
+                else 'water' if re.search(r'\bin\s*$', before)
                 else 'fish' if re.search(r'(suspend|down\s*$|at\s*$|around\s*$|holding)', before)
                 or re.match(r'\s*down\b', after) else 'unclear')
         out.append({'ft': [a, b] if b else [a], 'kind': kind,
