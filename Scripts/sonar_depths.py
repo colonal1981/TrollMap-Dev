@@ -36,6 +36,14 @@ EVERY RULE BELOW WAS MEASURED ON HIS OWN RECORDINGS, and each says where:
     (9/28), which on 30-60 ft of water was not his screen.
   - THE BIGGER MARKS are the solid arches: peak 0.5 or more on that scale and 15 pings or more (11/9). Until 11/9 they
     were the brightest quarter of the day's marks, which is always a quarter whatever was there.
+  - BAIT IS NOT A FISH, AND A LONG ARCH IS LONG OVER THE WATER, NOT IN PINGS (12/22, his five screen photos from
+    Wateree drawn against the recording). A mark lit more than 0.75 ft deep in a ping (the middle of its pings) is bait or
+    a pod, not one fish: every fish arch on his screens was 0.1-0.6 ft a ping, every bait mass 1.0-4.7. A solid arch
+    is also seen across 30 degrees or more (the ground the boat covered over it, against its depth), so it means the same
+    at 1 mph as at 2: his "smaller ones" at 14:32 were seen across 8-28 degrees, the arches in the minute before his
+    striper 31-34. Marks now count from 1 ft off the bottom, not 2: the arches sitting 1-2 ft over it were fish on his
+    screens, with nothing of the bottom's own in that foot. A bottom that jumps more than 3 ft in one ping and comes
+    back is the bait read as the bottom (his 15:06), and those pings have no bottom.
   - WHERE THEY SAT is said plainly as well: depth and height off the bottom as quartiles, and the share within 6 ft of
     the bottom, for all marks and for the solid arches (11/9: a median 29 ft, 6 ft off the bottom).
   - PER VOLUME OF WATER. The beam is narrow at the transducer and wide at depth, so a layer at 20 ft
@@ -377,12 +385,76 @@ MAX_TALL_FT = 8.0
 # photo. A count by brightness rank always found a quarter; this finds what is there.
 SOLID_PEAK = 0.5
 SOLID_PINGS = 15
+# BAIT, A LONG ARCH, THE FOOT OVER THE BOTTOM AND A FALSE BOTTOM (12/22). Ryan on Wateree: "I am seeing bait at about
+# 10-15 ft and big fish under it"; "Big blobs of bait"; of a striper on his screen, "they look like those arches just
+# longer usually"; of a Lowrance screen of a school, "He is probably barely moving which is why they are much longer
+# returns"; and "The sonar thought the bait were the bottom". His five photos that day, drawn against the recording
+# (_scratch\sonar_1222\review.py), gave each number here; all are MINE, read off those screens:
+#  - MAX_THICK_FT: the middle of a mark's pings lit no deeper than this. Fish arches on his screens: 0.1-0.6 ft. Bait
+#    masses and flames: 1.0-4.7 ft. Before this the reader counted the bait masses at 15:04 as its solid arches.
+#  - SOLID_DEG: a solid arch is seen across this angle or more: the ground covered while it was lit (its seconds times
+#    the boat's speed) against its depth. A fish is lit while it is in the cone, so a bigger echo is lit further out
+#    and draws longer, at any speed; counted in pings it was longer when he slowed down. His 14:32 screen, "pretty much
+#    all fish and smaller ones at that": 8-28 degrees. The arches in the minute before his striper at 14:03: 31-34.
+#    SOLID_PINGS stays as the floor for a whole arch, not a fragment (close to the surface the cone is so narrow that
+#    any tick is seen across a wide angle).
+#  - BOTTOM_GAP_FT: marks count from this far over the bottom. 2 ft until 12/22; the arches 1-2 ft over it were fish on
+#    his 14:32 and 15:04 screens, with nothing of the bottom's own drawn in that foot.
+#  - JUMP_FT, JUMP_BACK_S: a bottom that moves more than JUMP_FT in one ping (about 0.1 m of water at 2 mph; no lake
+#    bottom is a wall like that) and comes back within JUMP_BACK_S is something else read as the bottom: 15:06:10,
+#    30.0 to 11.2 ft for 6 s under a bait ball; 13:39:56, 22.6 to 12.7 for 1 s; 11:07:16, 26.6 to 14.2 for 3 s.
+MAX_THICK_FT = 0.75
+SOLID_DEG = 30.0
+BOTTOM_GAP_FT = 1.0
+JUMP_FT = 3.0
+JUMP_BACK_S = 30.0
 
 
-def screen_marks(Z, E, D, tsec):
-    """Marks on the screen's scale: [(ping, depth ft, peak 0-1, pings, tall ft)], the valid water, windows used."""
+def seen_deg(secs, mph, z_ft):
+    """The angle a mark was seen across: the ground the boat covered while it was lit, against its depth."""
+    if not (np.isfinite(mph) and mph > 0 and z_ft > 0):
+        return float('nan')
+    return float(np.degrees(2 * np.arctan(secs * mph * 0.44704 / (2 * z_ft * 0.3048))))
+
+
+def solid(pk, npg, secs, mph, z_ft):
+    """A solid arch, the bigger marks: bright, a whole arch, and seen across SOLID_DEG or more. With no speed to measure
+    the ground by (a recording with no track), the 11/9 rule in pings."""
+    if pk < SOLID_PEAK or npg < SOLID_PINGS:
+        return False
+    a = seen_deg(secs, mph, z_ft)
+    return bool(a >= SOLID_DEG) if np.isfinite(a) else True
+
+
+def no_false_bottom(D, t):
+    """The bottom with the stretches something else was read as it taken out (NaN), and how many stretches."""
+    D = np.array(D, dtype=float)
+    idx = np.nonzero(np.isfinite(D))[0]
+    if idx.size < 3:
+        return D, 0
+    Dn, tn = D[idx], np.asarray(t, float)[idx]
+    bad = np.zeros(len(Dn), bool)
+    spans, i = 0, 1
+    while i < len(Dn):
+        if abs(Dn[i] - Dn[i - 1]) > JUMP_FT:
+            base, k = Dn[i - 1], i
+            while k < len(Dn) and tn[k] - tn[i] <= JUMP_BACK_S and abs(Dn[k] - base) > JUMP_FT:
+                k += 1
+            if k < len(Dn) and tn[k] - tn[i] <= JUMP_BACK_S:
+                bad[i:k] = True
+                spans += 1
+                i = k + 1
+                continue
+        i += 1
+    D[idx[bad]] = np.nan
+    return D, spans
+
+
+def screen_marks(Z, E, D, tsec, bait=None):
+    """Marks on the screen's scale: [(ping, depth ft, peak 0-1, pings, tall ft, seconds lit)], the valid water, windows
+    used. A mark lit deeper than MAX_THICK_FT a ping is bait: not a mark, and added to `bait` when a list is given."""
     dz = float(Z[1] - Z[0])
-    valid = (Z[None, :] >= ZTOP) & (Z[None, :] <= D[:, None] - 2.0) & np.isfinite(E)
+    valid = (Z[None, :] >= ZTOP) & (Z[None, :] <= D[:, None] - BOTTOM_GAP_FT) & np.isfinite(E)
     win = np.floor((tsec - tsec[0]) / WIN_S).astype(int)
     out, used = [], 0
     for k in np.unique(win):
@@ -409,11 +481,20 @@ def screen_marks(Z, E, D, tsec):
         for j, sl in enumerate(ndimage.find_objects(lab)):
             p0, p1, z0, z1 = sl[0].start, sl[0].stop, sl[1].start, sl[1].stop
             tall = (z1 - z0) * dz
-            if p1 - p0 < MIN_PINGS or tall > MAX_TALL_FT:
+            if p1 - p0 < MIN_PINGS:
                 continue
             sub = lab[sl] == j + 1
             zc = float(Z[z0:z1][np.argmax(sub.sum(axis=0))])
-            out.append((int(m[(p0 + p1) // 2]), zc, float(pk[j]), int(p1 - p0), float(tall)))
+            # the time it was lit: n pings stand for n ping intervals, not the n - 1 between the first and the last
+            secs = float(tsec[m[p1 - 1]] - tsec[m[p0]]) * (p1 - p0) / max(p1 - p0 - 1, 1)
+            mark = (int(m[(p0 + p1) // 2]), zc, float(pk[j]), int(p1 - p0), float(tall), secs)
+            if float(np.median(sub.sum(axis=1))) * dz > MAX_THICK_FT:
+                if bait is not None:
+                    bait.append(mark)
+                continue
+            if tall > MAX_TALL_FT:
+                continue
+            out.append(mark)
     return out, valid, used
 
 
@@ -545,6 +626,7 @@ def main():
         t0 = start_of(f)
         off, gap = align(d, t0, log)
         t = (t0 or 0) + off + d['clock'] / 1000
+        d['D'], _ = no_false_bottom(d['D'], t)
         Z, E, top = column(d)
         marks, valid, used = screen_marks(Z, E, d['D'], t)
         if not used:
@@ -592,9 +674,10 @@ def main():
                 per_hour[h]['dist'][i] += sw[hours == h].sum()
         for lid in legs:
             per_leg[lid]['D'].extend(d['D'][(on_leg == lid) & slow].tolist())
-        for p, z, pk, npg, tall in marks:
+        sog_at = sog if len(log) > 1 else np.full(len(t), np.nan)
+        for p, z, pk, npg, tall, secs in marks:
             if slow[p]:
-                all_marks.append((z, pk, on_leg[p], hours[p], float(d['D'][p]) - z, npg >= SOLID_PINGS and pk >= SOLID_PEAK))
+                all_marks.append((z, pk, on_leg[p], hours[p], float(d['D'][p]) - z, solid(pk, npg, secs, sog_at[p], z)))
         say(f'{os.path.basename(f)}: down beam ch {ch}, {len(t):,} pings, '
             f'{datetime.fromtimestamp(t[0], EASTERN):%H:%M}-{datetime.fromtimestamp(t[-1], EASTERN):%H:%M}, '
             f'clock {off:+.1f} s{f" (median {gap:.1f} m off the track)" if gap is not None else " (not checked)"}, '
@@ -606,7 +689,7 @@ def main():
     else:
         M = np.array([(z, ob, sol) for z, _, _, _, ob, sol in all_marks], float)
         say(f'{len(M):,} marks at trolling speed, {int(M[:, 2].sum()):,} of them solid arches (peak {SOLID_PEAK} or more on '
-            f'the screen\'s scale, {SOLID_PINGS} pings or more): "bigger" below.')
+            f'the screen\'s scale, {SOLID_PINGS} pings or more, seen across {SOLID_DEG:g} degrees or more): "bigger" below.')
         say(f'  all marks: {where_they_sat(M[:, 0], M[:, 1])}.')
         say(f'  solid arches: {where_they_sat(M[M[:, 2] > 0, 0], M[M[:, 2] > 0, 1])}.')
         for z, pk, lid, h, ob, sol in all_marks:

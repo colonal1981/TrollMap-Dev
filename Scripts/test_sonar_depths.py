@@ -175,16 +175,58 @@ def as_column(S):
 class ScreenMarks(unittest.TestCase):
     def test_a_bright_arch_is_a_mark_and_a_solid_one(self):
         Z, S, D, t = water()
-        zz = (Z > 28.5) & (Z < 30.0)
-        S[100:130, zz] = 3000.0                   # a fish at 29 ft, 30 pings
+        zz = (Z > 28.9) & (Z < 29.3)
+        S[100:130, zz] = 3000.0                   # a fish at 29 ft, 30 pings, lit 0.4 ft a ping as his arches were
         marks, valid, used = SD.screen_marks(Z, as_column(S), D, t)
         self.assertEqual(used, 2)
         fish = [m for m in marks if 27 < m[1] < 31 and 95 <= m[0] <= 135]
         self.assertEqual(len(fish), 1, marks[:5])
-        _, z, pk, npg, tall = fish[0]
+        _, z, pk, npg, tall, lit = fish[0]
         self.assertGreaterEqual(pk, SD.SOLID_PEAK)
         self.assertGreaterEqual(npg, SD.SOLID_PINGS)
         self.assertLessEqual(tall, 2.0)
+        self.assertAlmostEqual(lit, 30 * 0.2, places=6)    # 30 pings at 5 a second
+        # 6 s over a fish at 29 ft: seen across 30 degrees or more at 2 mph, not at 0.75
+        self.assertTrue(SD.solid(pk, npg, lit, 2.0, z))
+        self.assertFalse(SD.solid(pk, npg, lit, 0.75, z))
+
+    def test_bait_is_not_a_fish(self):
+        """12/22: his "Big blobs of bait" at 15:04 were counted as the day's solid arches. A mark lit deeper than
+        MAX_THICK_FT a ping is bait: not a mark, and handed back as bait."""
+        Z, S, D, t = water()
+        S[500:540, (Z > 10.0) & (Z < 14.0)] = 3000.0   # a mass 4 ft deep in every ping, 40 pings
+        S[700:730, (Z > 20.0) & (Z < 20.4)] = 3000.0   # a fish under it
+        bait = []
+        marks, _, _ = SD.screen_marks(Z, as_column(S), D, t, bait=bait)
+        self.assertFalse([m for m in marks if 495 <= m[0] <= 545])
+        self.assertTrue([m for m in bait if 495 <= m[0] <= 545 and 9 < m[1] < 15])
+        self.assertTrue([m for m in marks if 695 <= m[0] <= 735 and 19 < m[1] < 21])
+
+    def test_a_long_arch_is_long_over_the_water_not_in_pings(self):
+        """His "He is probably barely moving which is why they are much longer returns": the same fish draws twice the
+        pings at half the speed, and is the same size."""
+        z = 22.0
+        self.assertAlmostEqual(SD.seen_deg(4.5, 2.0, z), SD.seen_deg(9.0, 1.0, z), places=6)
+        self.assertGreater(SD.seen_deg(4.5, 2.0, z), SD.SOLID_DEG)      # the arches before his striper: 3.9-4.2 m at 22-23 ft
+        self.assertLess(SD.seen_deg(2.5, 1.9, 19.0), SD.SOLID_DEG)      # his "smaller ones" at 14:32: about 2.1 m at 19 ft
+        self.assertFalse(SD.solid(0.9, 10, 9.0, 2.0, 10.0))            # under SOLID_PINGS: a fragment, whatever its length
+        self.assertTrue(SD.solid(0.6, 20, 1.0, float('nan'), 20.0))    # no track to measure by: the 11/9 rule in pings
+
+    def test_the_bait_read_as_the_bottom_is_no_bottom(self):
+        """15:06:10 on 12/22: 30.0 ft to 11.2 for 6 s under a bait ball, then 30 again."""
+        t = np.arange(0, 60, 0.125)
+        D = np.full(len(t), 30.0)
+        ball = (t >= 20) & (t < 26)
+        D[ball] = 11.2
+        D2, n = SD.no_false_bottom(D, t)
+        self.assertEqual(n, 1)
+        self.assertTrue(np.isnan(D2[ball]).all())
+        self.assertFalse(np.isnan(D2[~ball]).any())
+        # a real slope, half a foot a second, is kept; so is a step that never comes back (a ledge it found again)
+        slope = 30.0 - 0.5 * t
+        self.assertEqual(SD.no_false_bottom(slope, t)[1], 0)
+        ledge = np.where(t < 30, 30.0, 20.0)
+        self.assertEqual(SD.no_false_bottom(ledge, t)[1], 0)
 
     def test_the_speckle_and_a_dim_smear_are_not_marks_and_a_wall_is_too_tall(self):
         Z, S, D, t = water()
@@ -194,11 +236,14 @@ class ScreenMarks(unittest.TestCase):
         self.assertFalse([m for m in marks if 195 <= m[0] <= 245 and 14 < m[1] < 17])
         self.assertFalse([m for m in marks if 395 <= m[0] <= 425 and m[4] > SD.MAX_TALL_FT])
 
-    def test_nothing_within_two_feet_of_the_bottom(self):
+    def test_nothing_within_a_foot_of_the_bottom_and_a_fish_two_feet_over_it_counts(self):
+        """1 ft since 12/22 (2 until then): the arches 1-2 ft over the bottom were fish on his screens."""
         Z, S, D, t = water()
-        S[300:330, (Z > 38.5) & (Z < 39.5)] = 3000.0
+        S[300:330, (Z > 39.3) & (Z < 39.6)] = 3000.0   # under a foot off the 40 ft bottom
+        S[800:830, (Z > 38.2) & (Z < 38.5)] = 3000.0   # 1.5-1.8 ft off it
         marks, _, _ = SD.screen_marks(Z, as_column(S), D, t)
-        self.assertFalse([m for m in marks if m[1] > 38.0])
+        self.assertFalse([m for m in marks if m[1] > 39.0])
+        self.assertTrue([m for m in marks if 795 <= m[0] <= 835 and 38.0 < m[1] < 38.6])
 
     def test_where_they_sat_says_depth_and_height_off_the_bottom(self):
         s = SD.where_they_sat(np.r_[np.full(10, 29.0), np.full(10, 31.0)], np.r_[np.full(15, 6.0), np.full(5, 12.0)])

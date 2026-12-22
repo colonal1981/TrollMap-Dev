@@ -636,14 +636,20 @@ def main():
     day = {'dist': np.zeros(len(S.LAYERS)), 'all': np.zeros(len(S.LAYERS)), 'big': np.zeros(len(S.LAYERS))}
     per_hour = defaultdict(lambda: {'dist': np.zeros(len(S.LAYERS)), 'all': np.zeros(len(S.LAYERS)), 'big': np.zeros(len(S.LAYERS))})
     all_marks, track, temps, bottoms, zones = [], [], [], [], set()
+    bait_z, false_bottoms = [], 0           # 12/22: the bait, kept apart from the fish; the bait read as the bottom
     secs = []                   # one sample a second: [t, lat, lon, bottom ft, mph], for the bites and his depths
     files_out, slow_s, rec_s = [], 0.0, 0.0
     t_first, t_last = None, None
     source = bin_recordings(folder, bins, a, say) if bins else rsd_recordings(folder, rsds, a, say)
     for rec in source:
         name, ch, d, t, lat, lon, log, how = (rec[k] for k in ('name', 'ch', 'd', 't', 'lat', 'lon', 'log', 'how'))
+        # THE BAIT READ AS THE BOTTOM (12/22, his 15:06 photo: "The sonar thought the bait were the bottom"): those
+        # pings have no bottom: no 11 ft reading goes into his depths, and no fish is measured off a bait ball.
+        d['D'], fb = S.no_false_bottom(d['D'], t)
+        false_bottoms += fb
         Z, E, top = S.column(d)
-        marks, valid, used = S.screen_marks(Z, E, d['D'], t)
+        bait = []
+        marks, valid, used = S.screen_marks(Z, E, d['D'], t, bait=bait)
         lat0 = float(np.nanmedian(lat))
         lx, ly = S.metres(log[:, 1], log[:, 2], lat0)
         cum = np.r_[0, np.cumsum(np.hypot(np.diff(lx), np.diff(ly)))]
@@ -667,10 +673,11 @@ def main():
             day['dist'][i] += sw.sum()
             for h in np.unique(hours):
                 per_hour[h]['dist'][i] += sw[hours == h].sum()
-        for p, z, pk, npg, tall in marks:
+        for p, z, pk, npg, tall, lit in marks:
             if slow[p]:
-                all_marks.append((z, pk, int(hours[p]), float(d['D'][p]) - z, npg >= S.SOLID_PINGS and pk >= S.SOLID_PEAK,
+                all_marks.append((z, pk, int(hours[p]), float(d['D'][p]) - z, S.solid(pk, npg, lit, float(sog[p]), z),
                                   float(t[p]), float(lat[p]), float(lon[p])))
+        bait_z.extend(mk[1] for mk in bait if slow[mk[0]])
         bottoms.extend(d['D'][np.isfinite(d['D']) & slow].tolist())
         t_first = float(t[0]) if t_first is None else min(t_first, float(t[0]))
         t_last = float(t[-1]) if t_last is None else max(t_last, float(t[-1]))
@@ -702,6 +709,20 @@ def main():
     say(f'Recorded {rec_s / 60:.0f} min, {slow_s / 60:.0f} min of it at trolling speed ({S.DRIFT_MPH}-{a.slow} mph).'
         + (f' Bottom {summary["bottom_ft"][0]:.0f}-{summary["bottom_ft"][2]:.0f} ft (p10-p90) at trolling speed.' if bottoms else '')
         + (f' Water {summary["water_f"][0]:.1f}-{summary["water_f"][2]:.1f} F.' if temps else ''))
+    # THE BAIT, APART FROM THE FISH (12/22, his "I am seeing bait at about 10-15 ft and big fish under it"): marks lit
+    # deeper than S.MAX_THICK_FT a ping, which are not counted as marks. Where it sat, for him to read beside the fish.
+    if bait_z:
+        bq = [round(float(x), 1) for x in np.percentile(bait_z, [25, 50, 75])] if len(bait_z) >= 10 else None
+        summary['bait_marks'] = len(bait_z)
+        if bq:
+            summary['bait_depth_ft_q'] = bq
+        say(f'Bait (marks lit deeper than {S.MAX_THICK_FT:g} ft a ping, not counted as fish): {len(bait_z):,}'
+            + (f', depth {bq[0]:g}/{bq[1]:g}/{bq[2]:g} ft (quartiles).' if bq else '.'))
+    if false_bottoms:
+        summary['false_bottoms'] = false_bottoms
+        say(f'The bottom jumped more than {S.JUMP_FT:g} ft in one ping and came back {false_bottoms} time'
+            f'{"s" if false_bottoms != 1 else ""} (something read as the bottom, as the bait at 15:06 on 12/22): '
+            'no bottom there.')
     if not all_marks:
         say('No marks at trolling speed.')
         summary['marks'] = 0
