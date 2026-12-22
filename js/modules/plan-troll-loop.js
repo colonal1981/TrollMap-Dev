@@ -230,14 +230,17 @@ export function depthGrid(daFeatures, o) {
 
   // Bands NEST, and the shallowest band covering a cell is its depth (depthSampler()): paint the
   // deepest first and let each shallower band paint over it.
-  const polys = [];
+  const polys = [], his = [];
   for (const f of (daFeatures || [])) {
     const ft = Number(f && f.properties && f.properties.depth_max_ft);
     if (!Number.isFinite(ft)) continue;
-    for (const rings of ringsOf(f.geometry)) polys.push({ rings, ft });
+    // HIS SONAR'S SQUARES (his-depths.js, 12/21) are laid last, IN PLACE OF the chart under them, deeper or shallower.
+    const to = f.properties.his_depth === true ? his : polys;
+    for (const rings of ringsOf(f.geometry)) to.push({ rings, ft });
   }
   polys.sort((a, b) => b.ft - a.ft);
   for (const p of polys) fill(p.rings, p.ft - off);
+  for (const p of his) fill(p.rings, p.ft - off);
   for (const f of (o.keepOut || [])) for (const rings of ringsOf(f && f.geometry)) fill(rings, NaN);
 
   // THE CHARTED SHORE IS A WALL even where the bands say water on both sides of it (the Pinopolis

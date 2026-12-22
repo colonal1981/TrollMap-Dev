@@ -168,7 +168,8 @@ describe('a trip on the sonar reaches the plan', () => {
     for (const f of ['plan-water-ui.js', 'smart-plan-v2-wiring.js']) {
       const src = readFileSync(new URL(`../js/modules/${f}`, import.meta.url), 'utf8');
       assert.match(src, /const depth = await hisSonarFor\(depthBandFor\(/, f);
-      assert.match(src, /import \{ hisSonarFor \} from '\.\/trip-sonar\.js';/, f);
+      // 12/21: Pick Water also loads the trips for his squares (his-depths.js)
+      assert.match(src, /import \{ hisSonarFor(, loadTrips)? \} from '\.\/trip-sonar\.js';/, f);
     }
     const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
     assert.match(html, /<details id="tripSonarCard"/);

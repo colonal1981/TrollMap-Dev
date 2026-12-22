@@ -68,6 +68,9 @@ import { trollShape, asTrolled } from './plan-troll-day.js';
 import { marksForPlan } from './garmin-marks.js';
 import { loadTurnSpots, turnSpotsFor, linesInFor, launchFor } from './turn-spots.js';
 import { soundingFeatures } from '../data/his-soundings.js';
+import { hisDepthFeatures } from '../utils/his-depths.js';
+import { baitFloorFrom } from '../utils/bait-floor.js';
+import { getAll as dbGetAll, isReady as dbIsReady } from '../utils/db.js';
 import { trollLoopAsync, loopPieces, loopSteps, loopLine, linesSaid, marksAlong, SAME_WATER_M } from './plan-troll-loop.js';
 import { ACROSS_M, MIN_ACROSS_M } from './plan-turns.js';
 import { hasPosition, oneFishEach } from '../utils/catch-pins.js';
@@ -85,14 +88,14 @@ import { materialisePlan, HAND_STEER_BAND_FT } from './plan-tracks.js';
 import { keepPlan } from '../utils/kept-day.js';
 import { loadSessionFromPlan, isEnabled, launchFrom } from './notifications.js';
 import { renderAll } from '../core/map-init.js';
-import { TACKLE_INVENTORY } from '../data/tackle-inventory.js';
-import { connectionFor, snapEligibleFrom, snapFirst } from '../data/lure-knowledge.js';
+import { TACKLE_INVENTORY, lureByName } from '../data/tackle-inventory.js';
+import { connectionFor, snapEligibleFrom, snapFirst, depthWindow } from '../data/lure-knowledge.js';
 import { readInputs, rampCoords, preparePlanInputs, keepToThePool } from './smart-plan-v2-wiring.js';
 import { esc } from '../utils/escape.js';
 import { stepTimer, timingNote } from '../utils/step-timer.js';
 import { tiedOnNow } from '../utils/tied-on.js';
 import { boatForPlan } from './on-the-boat-ui.js';
-import { hisSonarFor } from './trip-sonar.js';
+import { hisSonarFor, loadTrips } from './trip-sonar.js';
 import { sonarFloor } from '../utils/trip-summary.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1109,8 +1112,24 @@ export async function findWater() {
     reasons: 'Measuring the water… writing the reasons',
     spots: 'Measuring the water… the cast spots',
   };
-  // ONE SAMPLER, KEPT. The joins sound their gaps with it, and so does trollForMe() later.
-  const depthAt = daFc && daFc.features ? depthSampler(daFc.features) : null;
+  // HIS OWN SONAR IN PLACE OF THE CHART where the two disagree (his-depths.js, 12/21: "go ahead and make the changes",
+  // after his Dec 22 Wateree plan took his Deep Hit Sticks off for two 19 ft chart stretches): from every trip the PC
+  // read, each on the chart's level by its own day's median difference. None where he has no trips here.
+  let hisSq = [];
+  try {
+    if (daFc && Array.isArray(daFc.features) && daFc.features.length) {
+      let w = 180, s = 90, e = -180, n = -90;
+      for (const f of daFc.features) {
+        const r = f && f.geometry && f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : null;
+        if (r) for (const p of r) { if (p[0] < w) w = p[0]; if (p[0] > e) e = p[0]; if (p[1] < s) s = p[1]; if (p[1] > n) n = p[1]; }
+      }
+      hisSq = hisDepthFeatures(await loadTrips(), depthSampler(daFc.features), { bbox: [w, s, e, n] });
+    }
+  } catch (e) { console.warn('[pick-water] his depths:', e && e.message); hisSq = []; }
+  // ONE SAMPLER, KEPT. The joins sound their gaps with it, and so does trollForMe() later. The chart, with his sounder's
+  // bottom where it read shallower (his-soundings.js) and his sonar's squares where it disagreed (his-depths.js), so the
+  // water a leg is said to cross, and the ceiling its baits get, are the bottom he has measured where he has.
+  const depthAt = daFc && daFc.features ? depthSampler([...daFc.features, ...soundingFeatures(r2Key), ...hisSq]) : null;
   let out;
   try {
     out = await offerWaterAsync(lanes, {
@@ -1162,7 +1181,7 @@ export async function findWater() {
     // Sticks found at 17-19 ft where the chart said 21+), laid over it so the shallower wins and the sweeps keep off them;
     // and the wood, as deep as its top less his 5 ft (wood.js woodAsDepth(), 12/6: "i should be able to troll a lure
     // without loosing it as long as our numbers for how deep it runs are right").
-    daFeatures: [...((daFc && daFc.features) || []), ...soundingFeatures(r2Key),
+    daFeatures: [...((daFc && daFc.features) || []), ...soundingFeatures(r2Key), ...hisSq,
                  ...woodAsDepth(woodFc, { belowTodayFt: belowFullPoolTodayFt(levelState), offsetFt: offsetFt || 0 })],
     shoreFeatures: (slFc && slFc.features) || [],
     // FOR trollForMe(): the sampler the joins used, the zones a hop may not enter, which lanes are
@@ -1498,13 +1517,24 @@ export async function trollForMe(opts = {}) {
                                                              radiusM: AREA_R_M, landings });
       places = withYourFish(RA ? RA.turns : rampPlace, yours, AREA_R_M);
     } catch (e) { console.warn('[pick-water] his fish as an area:', e && e.message); }
+    // THE SWEEPS NO SHALLOWER THAN HIS CRANKBAITS RUN (bait-floor.js, 12/21: "the crankbaits that i used last time dont
+    // work here?"): the deepest bill bait on the plan of his last day on this water, and on this day's if he saved one.
+    // Where no day fits with that floor, the day is laid on the reports' water alone, as before.
+    let bait = null;
     try {
-      day = layAreas({
-        ramp: T.ramp, daFeatures: T.daFeatures, koFeatures: T.koFeatures, shoreFeatures: T.shoreFeatures,
-        offsetFt: T.offsetFt || 0, places, waterFt, fishFt: RA ? RA.fishFt : (rep && rep.fishFt) || null,
-        windowMin: T.windowMin, stopMin: stopsWanted() * DEFAULT_STOP_MIN, cranks: runCrankbaits(TACKLE_INVENTORY),
-        marks: T.spots, launchTime: T.launchTime, landings, turnSpots, linesIn,
-      });
+      bait = dbIsReady() ? baitFloorFrom(await dbGetAll('plans'), { slug: T.r2Key, date: T.dateStr },
+                                         lureByName, (l) => depthWindow(l, { speedMph: 2.0, leadFt: null })) : null;
+    } catch (e) { console.warn('[pick-water] his crankbaits for the floor:', e && e.message); bait = null; }
+    const lay = (withBait) => layAreas({
+      ramp: T.ramp, daFeatures: T.daFeatures, koFeatures: T.koFeatures, shoreFeatures: T.shoreFeatures,
+      offsetFt: T.offsetFt || 0, places, waterFt, fishFt: RA ? RA.fishFt : (rep && rep.fishFt) || null,
+      windowMin: T.windowMin, stopMin: stopsWanted() * DEFAULT_STOP_MIN, cranks: runCrankbaits(TACKLE_INVENTORY),
+      marks: T.spots, launchTime: T.launchTime, landings, turnSpots, linesIn,
+      ...(withBait && bait ? { baitFloorFt: bait.ft, baitFloorBait: bait.bait } : {}),
+    });
+    try {
+      day = lay(true);
+      if (bait && (!day || day.error || !(day.options || []).length)) day = lay(false);
     } catch (e) { console.warn('[pick-water] the day in the areas could not be laid:', e); day = { error: e.message }; }
     if (day && !day.error && day.options.length) {
       T.areaDay = day;

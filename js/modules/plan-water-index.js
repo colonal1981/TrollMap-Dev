@@ -34,9 +34,18 @@ const m_per_deg_lon = (lat) => 111320.0 * Math.cos((lat * Math.PI) / 180);
  * that mistake has cost this project two bugs in the pipeline already.
  */
 export function depthSampler(features, { cellDeg = 0.002 } = {}) {
+  // HIS SONAR'S SQUARES (his-depths.js, 12/21) answer IN PLACE OF the chart wherever one covers the point, deeper or
+  // shallower; every other band is read as before, the shallowest covering the point.
+  const all = features || [];
+  const his = all.filter((f) => f && f.properties && f.properties.his_depth === true);
+  if (his.length) {
+    const chart = depthSampler(all.filter((f) => !(f && f.properties && f.properties.his_depth === true)), { cellDeg });
+    const mine = hisSquaresAt(his);
+    return (pt) => { const v = mine(pt); return v != null ? v : chart(pt); };
+  }
   const grid = new Map();
   const polys = [];
-  for (const f of (features || [])) {
+  for (const f of all) {
     const g = f && f.geometry;
     if (!g || g.type !== 'Polygon' || !Array.isArray(g.coordinates)) continue;
     const p = f.properties || {};
@@ -132,6 +141,36 @@ export function depthSampler(features, { cellDeg = 0.002 } = {}) {
     const s = subAt(c, Math.floor(pt[0] / subDeg), Math.floor(pt[1] / subDeg));
     for (const i of s.near) if (covers(polys[i], pt[0], pt[1])) return polys[i].maxFt;
     return s.whole;
+  };
+}
+
+/**
+ * His sonar's squares (his-depths.js) as a lookup: ([lon, lat]) => ft, or null where none covers the point. Each is an
+ * axis-aligned box, so the test is its box; two touching at an edge give the shallower.
+ */
+function hisSquaresAt(features, cellDeg = 0.0005) {
+  const grid = new Map();
+  for (const f of features) {
+    const ring = f.geometry && f.geometry.type === 'Polygon' && f.geometry.coordinates[0];
+    const ft = Number(f.properties.depth_max_ft);
+    if (!Array.isArray(ring) || !Number.isFinite(ft)) continue;
+    let w = 180, s = 90, e = -180, n = -90;
+    for (const p of ring) { if (p[0] < w) w = p[0]; if (p[0] > e) e = p[0]; if (p[1] < s) s = p[1]; if (p[1] > n) n = p[1]; }
+    const box = { w, s, e, n, ft };
+    for (let x = Math.floor(w / cellDeg); x <= Math.floor(e / cellDeg); x++) {
+      for (let y = Math.floor(s / cellDeg); y <= Math.floor(n / cellDeg); y++) {
+        const k = `${x},${y}`;
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k).push(box);
+      }
+    }
+  }
+  return (pt) => {
+    const l = grid.get(`${Math.floor(pt[0] / cellDeg)},${Math.floor(pt[1] / cellDeg)}`);
+    if (!l) return null;
+    let best = null;
+    for (const b of l) if (pt[0] >= b.w && pt[0] <= b.e && pt[1] >= b.s && pt[1] <= b.n && (best == null || b.ft < best)) best = b.ft;
+    return best;
   };
 }
 

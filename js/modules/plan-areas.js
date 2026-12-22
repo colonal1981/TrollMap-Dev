@@ -471,8 +471,17 @@ export function layAreas(o) {
   // itself: his call the same evening, after the first floor (lo less his steering band, 15 ft on 20-33 ft water) put the
   // island sweep over a 15 ft hump four times with his lures running 12-20 ft. The middle line is only the path the legs
   // are laid along, so the sweeps no longer step from one line to the next.
-  const heldRange = [lo, hi], heldFloor = lo;
-  const outRange = [lo, lineA], backRange = [lineA, hi];
+  // AND NEVER OVER WATER SHALLOWER THAN HIS CRANKBAITS RUN (12/21). His Dec 22 Wateree plan, from reports giving 19-31 ft,
+  // laid lap 2 over two 19 ft stretches his Dec 5 laps went round, and so took his Deep Hit Sticks (17-20 ft, his own
+  // number) off every lap: "this plan follows the exact same water i have trolled before but now is telling me that the
+  // crankbaits that i used last time dont work here?". Offered: the laps go round such water; his "go ahead and make the
+  // changes". `baitFloorFt` is the deepest the bill baits of his last trip here run (bait-floor.js); it raises the floor
+  // only inside the reports' water, below the middle line the sweeps are laid along. The caller lays the day again without
+  // it where no day fits with it.
+  const baitFloor = fin(o.baitFloorFt) && Number(o.baitFloorFt) > lo && Number(o.baitFloorFt) < lineA ? Number(o.baitFloorFt) : null;
+  const floor = baitFloor ?? lo;
+  const heldRange = [floor, hi], heldFloor = floor;
+  const outRange = [floor, lineA], backRange = [lineA, hi];
   // WHERE HIS LINES GO IN from this landing (turn-spots.js, linesInFor()): set by him on the map, 12/1 ("it doesn't
   // actually need to go into clear water cove... passing in front of this area 34.37579 -80.73744 would be fine and would
   // avoid the shallow areas"). An area whose circle holds it has its sweeps go out from it and pass by it.
@@ -1211,6 +1220,8 @@ export function layAreas(o) {
         arm: c.arm, lineFt: c.lineFt, outM: Math.round(c.alongM), farEnd: G.lonLat(c.T), start: lap.held && lap.start ? lap.start : G.lonLat(c.S),
         // held over the range, never under the floor (plan-held.js); where his turn spot set the far end, which
         held: !!lap.held, rangeFt: heldRange, outRangeFt: outRange, backRangeFt: backRange, floorFt: heldFloor, turnSpot: c.spot ? { at: c.spot.at, id: c.spot.id || null } : null,
+        // the floor set by his crankbaits, not the reports' water (12/21): which bait
+        ...(baitFloor != null && o.baitFloorBait ? { floorBait: String(o.baitFloorBait) } : {}),
         farther: fl ? { coords: lapLine(fl), lengthM: fl.m, minutes: fl.minutes, outM: Math.round(c.farther.alongM), farEnd: G.lonLat(c.farther.T) } : null,
         cross: cross || null,
         // how much open water a wind has to build chop in, at the far end and half way over (fetch8())
@@ -1907,7 +1918,8 @@ export function optionLines(day, op) {
         // held over the range in straight legs (plan-held.js), where his turn spots are (turn-spots.js), the last one shorter
         const sw = (a.laps || []).map((l) => l.sweep).find((x) => x && x.held);
         const held = sw ? `, in straight legs out over ${sw.outRangeFt[0]}-${sw.outRangeFt[1]} ft and back beside it over `
-          + `${sw.backRangeFt[0]}-${sw.backRangeFt[1]} ft, never over water under ${sw.floorFt} ft` : '';
+          + `${sw.backRangeFt[0]}-${sw.backRangeFt[1]} ft, never over water under ${sw.floorFt} ft`
+          + (sw.floorBait ? ` (your ${sw.floorBait} runs to ${sw.floorFt} ft)` : '') : '';
         const spots = (a.laps || []).filter((l) => l.sweep && l.sweep.turnSpot).length;
         const short = (s.lapList || []).some((l) => l.sweep && l.sweep.short);
         // where no sweep could be laid the other way, it says so rather than "one way then the other"

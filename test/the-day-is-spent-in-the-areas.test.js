@@ -273,7 +273,9 @@ test('the model is told what a run and a lap are, and never to change the speed 
 test('the one troll is laid in the areas where the reports name them, and the map lets him pick the day', () => {
   const ui = read('../js/modules/plan-water-ui.js');
   assert.match(ui, /T\.reportAreas = areasFromReports\(tw, T\.species, \{ ramp: T\.ramp, reachM: runReachM \}\);/);
-  assert.match(ui, /day = layAreas\(\{/);
+  // 12/21: laid with his crankbaits' floor first, and without it where no day fits (bait-floor.js)
+  assert.match(ui, /const lay = \(withBait\) => layAreas\(\{/);
+  assert.match(ui, /day = lay\(true\);/);
   assert.match(ui, /export function layAreaOption\(i\)/);
   const lom = read('../js/modules/loop-on-map.js');
   // a pick is not a click on the water: stopped at the bar, and laid once the click is done (live check, 11/6)
