@@ -2712,8 +2712,16 @@ export function depthCues(plan, { spreadM = 27 } = {}) {
     // his sounder read 32-48 ft on the line (the box's logs). So the card reads the water on the line itself where the
     // leg carries it (`envelopeLine`), and the wander only on a leg that does not.
     const env = Array.isArray(leg.envelopeLine) && leg.envelopeLine.length >= 3 ? leg.envelopeLine : leg.envelope;
-    const step = leg.envelopeStepM;
-    if (!Array.isArray(env) || env.length < 3 || !(step > 0)) continue;
+    const step0 = leg.envelopeStepM;
+    if (!Array.isArray(env) || env.length < 3 || !(step0 > 0)) continue;
+    // WHERE A STATION IS (12/22). A loop's or a sweep's stations were taken with every vertex kept (densify()), closer
+    // than the step, so index x step put a card up to half as far again along the leg as its water: Sweep 2's way out,
+    // 3.29 km, read as 4.76 km. Plans laid from now take a station every step along (everyM()), whose stations x step is
+    // never more than one step past the leg's end. One saved before, whose stations x step runs further past its own
+    // length than that, has them spread over that length instead.
+    const lenM = Number(leg.lengthM);
+    const step = Number.isFinite(lenM) && lenM > 0 && (env.length - 1) * step0 > lenM + step0
+      ? lenM / (env.length - 1) : step0;
     const real = env.filter((d) => d >= 0);
     if (!real.length) continue;
     if (deepest) {

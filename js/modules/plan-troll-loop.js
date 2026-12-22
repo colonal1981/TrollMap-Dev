@@ -407,6 +407,30 @@ export function densify(coords, stepM = 40) {
   return out;
 }
 
+/**
+ * The line with a point every `stepM` ALONG it, from its start, and its end: station i is i * stepM metres along (the last
+ * less). densify() keeps every vertex, so on a line with vertices closer than `stepM` its stations are closer too, and a
+ * station's index times the step overstates how far along it is (12/22, Wateree: Sweep 2's way out, 3.29 km, had 119
+ * stations, read as 4.76 km). The envelopes are read by index times the step (depthCues()), so they are taken on this.
+ */
+export function everyM(coords, stepM = 40) {
+  if (!coords || coords.length < 2) return (coords || []).slice();
+  const out = [coords[0]];
+  let want = stepM, done = 0;
+  for (let k = 1; k < coords.length; k++) {
+    const a = coords[k - 1], b = coords[k], m = metresBetween(a, b);
+    while (m > 0 && want <= done + m) {
+      const f = (want - done) / m;
+      out.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+      want += stepM;
+    }
+    done += m;
+  }
+  const end = coords[coords.length - 1], last = out[out.length - 1];
+  if (metresBetween(last, end) > 0.5) out.push(end);
+  return out;
+}
+
 /** Marks within `corridorM` of a line, each once: [{mark, atM, offM}] in order along it. */
 export function marksAlong(coords, marks, corridorM = LOOP_CORRIDOR_M) {
   const out = [];
@@ -1497,7 +1521,7 @@ export function linesSaid(loop, o = {}) {
 export function loopPieces(loop, o) {
   const stepM = 40, wanderM = o.wanderM || 25;
   return (loop.legs || []).map((leg, k) => {
-    const st = densify(leg.coords, stepM);
+    const st = everyM(leg.coords, stepM);   // 12/22: a station every 40 m along, so index x step is where it is
     const line = [], side = [], deep = [];
     let charted = 0;
     for (let i = 0; i < st.length; i++) {
