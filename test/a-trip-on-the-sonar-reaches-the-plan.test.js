@@ -209,6 +209,9 @@ describe('a trip on the sonar reaches the plan', () => {
                            'Lake Wateree, SC');
     assert.ok(hours.lines.includes('Thickest: 23.5-33.5 ft, 1.8 times the trip\'s average for the marks.'));
     assert.ok(hours.lines.includes('By hour: 07:00 12 (3 arches), 08:00 30 (9 arches).'));
+    // the bait, kept apart from the fish since 12/22 (his "bait at about 10-15 ft and big fish under it")
+    const bait = tripCard(trip({ bait_marks: 648, bait_depth_ft_q: [11.9, 15.1, 18.5] }), 'Lake Wateree, SC');
+    assert.ok(bait.lines.includes('Bait: 648 marks at 11.9-18.5 ft (middle 15.1), not counted as fish.'), bait.lines.join('\n'));
   });
 
   it('is wired: the Worker takes it, the page files it, both planners read it, the card is on the tab', () => {

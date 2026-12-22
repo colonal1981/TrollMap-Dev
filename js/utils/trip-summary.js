@@ -433,6 +433,13 @@ export function tripCard(rec, water, { now = new Date() } = {}) {
       + `${ft(s.waterFt[0])}-${ft(s.waterFt[1])} ft of water`
       + (s.share == null ? '.' : `; ${Math.round(s.share * 100)}% within 6 ft of the bottom.`));
   }
+  // THE BAIT, APART FROM THE FISH (12/22, trip_reader.py): his "I am seeing bait at about 10-15 ft and big fish under
+  // it". Marks lit deeper than a fish is in a ping; not in the marks or the arches above.
+  if (fin(rec.bait_marks) && rec.bait_marks > 0) {
+    const bq = rec.bait_depth_ft_q;
+    lines.push(`Bait: ${Number(rec.bait_marks).toLocaleString('en-US')} mark${rec.bait_marks === 1 ? '' : 's'}`
+      + (rng(bq) ? ` at ${rng(bq)} ft (middle ${ft(bq[1])})` : '') + ', not counted as fish.');
+  }
   const dz = rec.densest_10ft;
   if (dz && fin(dz.times_average) && dz.times_average > 1) {
     lines.push(`Thickest: ${ft(dz.from_ft)}-${ft(dz.to_ft)} ft, ${dz.times_average.toFixed(1)} times the trip's `
