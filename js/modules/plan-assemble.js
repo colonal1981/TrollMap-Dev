@@ -2698,6 +2698,13 @@ export function woodCues(plan, { spreadM = 27 } = {}) {
  */
 export function depthCues(plan, { spreadM = 27 } = {}) {
   const out = [];
+  // ONLY WHERE A BAIT COULD TOUCH (2026-12-22, Wateree). Ryan on the water: "I am still getting way too many shallow
+  // water cards". The day had 52, twelve on Sweep 2's way out, every one 20-28 ft, under baits that run to 20: the sweeps
+  // are laid over water no shallower than his deepest crankbait runs (bait-floor.js), so hugging that water put most of
+  // each leg within 2 ft of its shallowest. His: "Lol I thought the sweeps were made not to run shallower than the
+  // lure?" So with the day's trolled baits known (the loadout's runsDepthFt), a card comes only where the water on the
+  // line is no deeper than the deepest of them runs. A plan with no such baits keeps the leg's-shallowest rule below.
+  const deepest = deepestTrolledFt(plan);
   for (const leg of ((plan && plan.legs) || [])) {
     // ON THE LINE, NOT BESIDE IT (2026-12-21). Ryan, on Moultrie with the box holding the line within a few metres:
     // "I keep getting shallow water ahead but I am pretty sure it is talking about water way off to the side". He was
@@ -2709,6 +2716,23 @@ export function depthCues(plan, { spreadM = 27 } = {}) {
     if (!Array.isArray(env) || env.length < 3 || !(step > 0)) continue;
     const real = env.filter((d) => d >= 0);
     if (!real.length) continue;
+    if (deepest) {
+      let firedAt = -Infinity;
+      for (let i = 0; i < env.length; i++) {
+        if (env[i] < 0 || env[i] > deepest.ft) continue;
+        const spotM = i * step;
+        if (spotM - firedAt < spreadM * 3) continue;   // one card a shoal, as below
+        firedAt = spotM;
+        out.push({
+          atM: (leg.startM || 0) + Math.max(0, spotM - spreadM),
+          kind: 'depth', legId: leg.id, ref: `${leg.id}:d${i}`,
+          depthFt: env[i], baitFt: deepest.ft, bait: deepest.lure,
+          aheadM: spreadM,
+          what: `${env[i]} ft in ${spreadM} m, and your ${deepest.lure} runs to ${deepest.ft} ft: it can touch`,
+        });
+      }
+      continue;
+    }
     const min = Math.min(...real);
     // A DEPTH-CHANGE CUE HAS TO FIRE ON A CHANGE, and the first version did not check for one.
     // `min` is the shallowest station, so on FLAT water every station is the shallowest and it
@@ -2741,6 +2765,21 @@ export function depthCues(plan, { spreadM = 27 } = {}) {
     }
   }
   return out;
+}
+
+/**
+ * The deepest any trolled bait of the day runs, from the loadout (`runsDepthFt` [shallow, deep] on each rod): rods to
+ * troll only (no cast rods), none staged. `{ft, lure}`, or null when the plan carries no such depths.
+ */
+export function deepestTrolledFt(plan) {
+  const rods = (plan && plan.loadout && Array.isArray(plan.loadout.rods)) ? plan.loadout.rods : [];
+  let best = null;
+  for (const r of rods) {
+    if (!r || r.staged || (r.role && r.role !== 'troll')) continue;
+    const d = Array.isArray(r.runsDepthFt) ? Number(r.runsDepthFt[1]) : NaN;
+    if (Number.isFinite(d) && d > 0 && (!best || d > best.ft)) best = { ft: d, lure: String(r.lure || 'bait') };
+  }
+  return best;
 }
 
 /**

@@ -211,8 +211,10 @@ export function planPopups(plan) {
     const p = pointAtM(plan, spotM) || pointAtM(plan, q.atM || 0);
     if (!p) continue;
     if (q.kind === 'depth') {
+      // 12/22: with the day's baits known, only where one can touch (depthCues()), and the card says which.
       out.push({ id: `depth:${q.ref}`, kind: 'depth', at: p.at, legId: q.legId || p.legId, atM: spotM, once: false,
-                 title: 'Shallow ahead', sub: `${q.depthFt} ft, the shallowest water on this leg`,
+                 title: 'Shallow ahead', sub: q.baitFt ? `${q.depthFt} ft: your ${q.bait} runs to ${q.baitFt} ft`
+                   : `${q.depthFt} ft, the shallowest water on this leg`,
                  lines: ['Your baits are behind you: they get there after the boat'], note: '' });
     } else {
       out.push({ id: `wood:${q.ref}`, kind: 'wood', at: p.at, legId: q.legId || p.legId, atM: spotM, once: false,
