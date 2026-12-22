@@ -122,6 +122,8 @@ const S = {
   // THE PLAN'S SPEED (12/13): on from Follow with a plan's day in, off at Speed off; and the last speed it sent the box.
   planSpeed: false,
   planSpeedSent: null,
+  // HIS OWN SPEED (12/22): {base, mph}, the plan's speed he changed and what he changed it to, for the day.
+  hisSpeed: null,
 };
 
 const $q = (sel) => (S.el && S.el.querySelector(sel)) || (S.moreEl && S.moreEl.querySelector(sel)) || null;
@@ -224,6 +226,7 @@ function checkLaunch(now = Date.now()) {
 async function fishPress() {
   if (S.linkState !== 'on') { say('Not connected.', true); return; }
   if (S.fish) return;
+  noteHisSpeed();   // before Fish on's own slow speed, so his carries on after it
   const f = fishOn(S.status);
   S.fish = { t: Date.now(), was: f.was };
   keepLine(fishLogLine(echomapState(), S.status), 'app');
@@ -284,7 +287,22 @@ function buzz() { try { navigator.vibrate && navigator.vibrate([250, 120, 250]);
  * with the day in turns it on; each start of following (Follow, the pause pressed again, the day's next piece) sends the
  * box the speed of the leg it steers, and while the box holds a speed, coming onto a leg with another speed sends that
  * one (plan-speed.js). Between the plan's changes a - or + of his stays. "Speed off" turns it off until Follow again.
+ *
+ * HIS OWN SPEED CARRIES ON (12/22, Wateree). He had the box at 2.0 from 11:26; at 12:14 the way back of lap 1 went in
+ * and the plan's 1.8 with it, and he pressed + twice again. Asked whether a speed he sets should carry to the next leg:
+ * "Probably". So a speed he set (+, - or typed) on legs the plan calls X goes in again on the next leg the plan calls X;
+ * a leg the plan calls something else (a run at 3.5) gets the plan's. For the day: a new day starts on the plan's.
  */
+const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) < 0.05;
+
+/** The box holding a speed other than the plan's last: his. Not while Fish on has its own slow speed in. */
+function noteHisSpeed() {
+  const sp = (S.status && S.status.speed) || {};
+  if (S.fish || !sp.cruise || !Number.isFinite(sp.setMph) || !Number.isFinite(S.planSpeedSent)) return;
+  if (!near(sp.setMph, S.planSpeedSent)) S.hisSpeed = { base: S.planSpeedSent, mph: sp.setMph };
+  else if (S.hisSpeed && near(S.hisSpeed.base, S.planSpeedSent)) S.hisSpeed = null;   // he put it back to the plan's
+}
+
 function planSpeedNow(start) {
   if (!S.planSpeed || !S.day || S.linkState !== 'on') return;
   const s = S.status;
@@ -293,9 +311,12 @@ function planSpeedNow(start) {
   const mph = legSpeedNear(S.day.plan || window._planV2, cur && cur.legIds,
                            { lat: s.lat, lon: s.lon, courseDeg: s.courseDeg });
   if (mph == null) return;
+  noteHisSpeed();
   if (!start && (!(s.speed && s.speed.cruise) || mph === S.planSpeedSent)) return;
   S.planSpeedSent = mph;
-  send(`Us${mph.toFixed(1)};`).catch((er) => say(`The plan's speed was not sent: ${er.message}`, true));
+  const his = S.hisSpeed && near(S.hisSpeed.base, mph) ? S.hisSpeed.mph : null;
+  const out = his != null ? his : mph;
+  send(`Us${out.toFixed(1)};`).catch((er) => say(`The plan's speed was not sent: ${er.message}`, true));
 }
 
 function onEvent(ev) {
@@ -470,6 +491,7 @@ function startDay() {
   const pieces = dayPieces(window._planV2);
   if (!pieces.length) { say('No plan on the map to send. Build one, or tap a route.', true); return; }
   S.day = { pieces, i: 0, plan: window._planV2 };
+  S.hisSpeed = null;   // a new day starts on the plan's speeds
   startPiece(0, { follow: false });
 }
 

@@ -146,6 +146,8 @@ describe('Follow sets the steering and the speed', () => {
     assert.match(panel, /c === 'G' && S\.day\) \{[^}]*S\.planSpeed = true/);
     assert.match(panel, /if \(c === 'Uo;'\) S\.planSpeed = false/);
     assert.match(panel, /ev\.type === 'follow-on'\) planSpeedNow\(true\)/);
-    assert.match(panel, /send\(`Us\$\{mph\.toFixed\(1\)\};`\)/);
+    // 12/22: the plan's speed, or his own where he changed that same plan speed (his-own-speed-carries...test.js)
+    assert.match(panel, /const out = his != null \? his : mph;/);
+    assert.match(panel, /send\(`Us\$\{out\.toFixed\(1\)\};`\)/);
   });
 });
