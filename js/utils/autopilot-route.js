@@ -182,8 +182,9 @@ export function dayPieces(plan) {
     if (p.kind === 'loop') p.name = p.sweep ? `Sweep ${p.seq}` : `Loop ${p.seq}`;
     else if (p.home || i === out.length - 1) p.name = 'The way home';
     else {
+      // "Run to sweep 2" on a day of sweeps, as the piece it leads to is named (item 96, 12/19: it said "loop").
       const next = out.slice(i + 1).find((q) => q.kind === 'loop');
-      p.name = next ? `Run to loop ${next.seq}` : 'Run';
+      p.name = next ? `Run to ${next.sweep ? 'sweep' : 'loop'} ${next.seq}` : 'Run';
     }
     delete p.seq;
     delete p.key;

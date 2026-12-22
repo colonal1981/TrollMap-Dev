@@ -55,6 +55,20 @@ test('the day is its loops and the runs between them, in order', () => {
   assert.ok(Math.abs(p[0].lengthM - 300) < 2);
 });
 
+test('on a day of sweeps the run to one says "Run to sweep" (item 96)', () => {
+  const sw = { far: 'round' };
+  const legs = [
+    { id: 'a', type: 'transit', coordinates: line([0, 0], [0, 300], 5) },
+    { id: 'b', type: 'troll', runId: 'x#loop1-out', sweep: sw, coordinates: line([0, 300], [400, 600], 5) },
+    { id: 'd', type: 'troll', runId: 'x#loop1-back', coordinates: line([400, 600], [0, 300], 5) },
+    { id: 'e', type: 'transit', coordinates: line([0, 300], [-500, 900], 5) },
+    { id: 'f', type: 'troll', runId: 'x#loop2-out', sweep: sw, coordinates: line([-500, 900], [-900, 1200], 5) },
+    { id: 'g', type: 'troll', runId: 'x#loop2-back', coordinates: line([-900, 1200], [-500, 900], 5) },
+    { id: 'h', type: 'transit', role: 'return', coordinates: line([-500, 900], [0, 0], 5) },
+  ];
+  assert.deepEqual(dayPieces({ legs }).map((q) => q.name), ['Run to sweep 1', 'Sweep 1', 'Run to sweep 2', 'Sweep 2', 'The way home']);
+});
+
 test('a day in two areas: each area numbers its laps from 1, and the run across stays a run', () => {
   const legs = [
     { id: 'a1o', runId: 'x#loop1-out', coordinates: line([0, 0], [300, 300], 5) },
