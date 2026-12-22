@@ -11,7 +11,7 @@
 //   1. the trip's day, its water by the landings near it, and where the fish sat, from the reader's numbers;
 //   2. a plan on the same water within two weeks takes its fish depth from the sonar, keeps the band it replaced and
 //      says both; another water, an older trip or too few marks leaves the plan as it was;
-//   3. the plan's note says it is every fish the sonar showed;
+//   3. the plan's note says it is every fish the sonar showed, or (12/21) the marks before his bites of that fish;
 //   4. the card's lines;
 //   5. the wiring: the Worker takes `trip`, the page files it in `settings`, both planners read it, the card is on the
 //      planner tab, and the PC sends it the way the page's own saves go.
@@ -42,6 +42,10 @@ const lakeOf = (lat, lon) => (Math.abs(lat - RAMP[1]) < 0.05 && Math.abs(lon - R
   ? { lake: 'Lake Wateree, SC', distanceMi: 0.1 } : { lake: '', distanceMi: 9 });
 const RESEARCH = { band: [25, 35], basis: 'researched profile for this lake - Striped Bass, winter', generic: false,
                    source: 'research', holding: 'suspended', waterDepthFt: [35, 50], sourceQuote: 'stacked in 30-35 ft' };
+// One striper caught on the sonar: four marks in the minute and a half before it, over 31.8 ft of water.
+const CAUGHT = { kind: 'catch', name: '0047', time: '08:55:27', species: 'Striped Bass', length_in: '18.75', sonar: true,
+                 bottom_ft: [31, 31.8, 32.5], mph: 2.2, turn_deg: 7,
+                 marks: [[-85, 29.2, true], [-80, 26.8, false], [-50, 27.8, true], [-12, 27.2, true]] };
 
 describe('a trip on the sonar reaches the plan', () => {
   it("knows the trip's day, from the reader or from the folder", () => {
@@ -85,25 +89,62 @@ describe('a trip on the sonar reaches the plan', () => {
     assert.deepEqual(sonarBand({ fishFt: [20, 20], waterFt: [40, 45], holding: 'suspended' }), [19, 21]);
   });
 
-  it('gives a plan on the same water within two weeks its fish depth, and keeps the band it replaced', () => {
+  // 12/21, of the Moultrie card: "most of what was deep i am fairly certain is catfish", and "if i ran a plan right now
+  // it would call for baits that could run that deep and miss the actual stripers". So a plan for a fish he caught on
+  // the trip takes the marks before those bites; for one he did not, the research's band stands.
+  it('gives a plan for a fish he caught on the trip the depth before those bites, and keeps the band it replaced', () => {
     const when = new Date('2026-12-21T12:00:00');
-    const d = withHisSonar(RESEARCH, [trip()], { lakeName: 'Lake Wateree, SC', when, lakeOf, species: 'Striped Bass' });
+    const d = withHisSonar(RESEARCH, [trip({ bites: [CAUGHT] })],
+                           { lakeName: 'Lake Wateree, SC', when, lakeOf, species: 'Striped Bass' });
     assert.notEqual(d, RESEARCH);
-    assert.deepEqual(d.band, [5.6, 11]);
-    assert.deepEqual(d.waterDepthFt, [9.4, 11]);
+    // Four marks, all within 6 ft of the 31.8 ft under the bite: on the bottom, so the band reaches the water.
+    assert.deepEqual(d.band, [26.8, 31.8]);
+    assert.deepEqual(d.waterDepthFt, [31.8, 31.8]);
     assert.equal(d.holding, 'bottom');
     assert.equal(d.source, 'his-sonar');
     assert.equal(d.fishDepthFrom, 'his-sonar');
+    assert.equal(d.fromBites, 1);
     assert.equal(d.generic, false);
     assert.deepEqual(d.researchBand, [25, 35]);
     assert.match(d.basis, /your own sonar on Lake Wateree, SC, Fri 18 Dec \(3 days before this trip\)/);
-    assert.match(d.basis, /every fish it showed and not only Striped Bass/);
-    assert.match(d.sonarNote, /without it the plan's answer for Striped Bass was 25-35 ft/);
+    assert.match(d.basis, /the marks before your Striped Bass bites, not the day's other fish/);
+    assert.match(d.sonarNote, /4 marks in the minute and a half before his Striped Bass bite, 26\.8-29\.2 ft deep, over 31\.8 ft of water/);
+    assert.match(d.sonarNote, /The day's sonar as a whole was 11 solid arches/);
+    assert.match(d.sonarNote, /Without it the plan's answer for Striped Bass was 25-35 ft/);
     assert.equal(d.hisSonar.trip, '18Dec26_Trip');
+    // "Striper" is the same fish.
+    assert.deepEqual(withHisSonar(RESEARCH, [trip({ bites: [CAUGHT] })],
+                                  { lakeName: 'Lake Wateree, SC', when, lakeOf, species: 'Striper' }).band, [26.8, 31.8]);
     // The input is not changed.
     assert.deepEqual(RESEARCH.band, [25, 35]);
-    // With no answer of its own the plan still gets one.
-    assert.deepEqual(withHisSonar(null, [trip()], { lakeName: 'Lake Wateree, SC', when, lakeOf }).band, [5.6, 11]);
+  });
+
+  it("keeps the research's band for a fish he did not catch, and says the day's sonar beside it", () => {
+    const when = new Date('2026-12-21T12:00:00');
+    const o = { lakeName: 'Lake Wateree, SC', when, lakeOf, species: 'Striped Bass' };
+    const d = withHisSonar(RESEARCH, [trip()], o);
+    assert.deepEqual(d.band, [25, 35]);
+    assert.equal(d.source, 'research');
+    assert.equal(d.fishDepthFrom, undefined);
+    assert.match(d.sonarAside, /^HIS OWN SONAR on this water, Fri 18 Dec \(3 days before this trip\): 11 solid arches/);
+    assert.match(d.sonarAside, /That is every fish it showed, and he caught no Striped Bass that day, so the plan keeps the research's band for Striped Bass, not these\.$/);
+    // A fish he caught that is not this one is not taken for it.
+    const cat = { ...CAUGHT, species: 'Blue Catfish' };
+    const d2 = withHisSonar(RESEARCH, [trip({ bites: [cat] })], o);
+    assert.deepEqual(d2.band, [25, 35]);
+    assert.match(d2.sonarAside, /he caught no Striped Bass that day \(he caught a Blue Catfish over 31\.8 ft, its marks at 26\.8-29\.2 ft\)/);
+    // With no researched band the day's sonar is the only depth there is, and says so.
+    const none = withHisSonar(null, [trip()], o);
+    assert.deepEqual(none.band, [5.6, 11]);
+    assert.match(none.sonarNote, /He caught no Striped Bass that day, and nothing researched gives a depth for Striped Bass here, so this is the only fish depth there is\./);
+    // With no fish named, the whole day, as before.
+    const any = withHisSonar(RESEARCH, [trip()], { lakeName: 'Lake Wateree, SC', when, lakeOf });
+    assert.deepEqual(any.band, [5.6, 11]);
+    assert.match(any.basis, /every fish it showed and not only the fish asked for/);
+    // The plan's note opens with it, then the research's sentence.
+    const out = describeDepthBand(d, 'Striped Bass', 'winter');
+    assert.match(out.note, /^HIS OWN SONAR on this water, Fri 18 Dec/);
+    assert.match(out.note, /not these\. Striped Bass are suspended here in winter/);
   });
 
   it('leaves the plan as it was for another water, an older trip, or too few marks', () => {
@@ -125,8 +166,8 @@ describe('a trip on the sonar reaches the plan', () => {
     assert.equal(pick.days, 2);
   });
 
-  it("says in the plan's note that it is every fish the sonar showed", () => {
-    const d = withHisSonar(RESEARCH, [trip({ arches_within_6ft_of_bottom: 0.45 })],
+  it("says in the plan's note whether it is every fish the sonar showed or the marks before his bites", () => {
+    const d = withHisSonar(null, [trip({ arches_within_6ft_of_bottom: 0.45 })],
                            { lakeName: 'Lake Wateree, SC', when: '2026-12-21', lakeOf, species: 'Striped Bass' });
     assert.equal(fishDepthEvidence(d), 'stated');
     const out = describeDepthBand(d, 'Striped Bass', 'winter');
@@ -134,6 +175,11 @@ describe('a trip on the sonar reaches the plan', () => {
     assert.match(out.note, /^HIS OWN SONAR on this water, Fri 18 Dec \(3 days before this trip\): 11 solid arches/);
     assert.match(out.note, /That is every fish the sonar showed, not only Striped Bass/);
     assert.match(out.note, /His sonar says the fish were BOTH hugging the bottom and suspended/);
+    // From his own bites, it names the fish.
+    const own = withHisSonar(RESEARCH, [trip({ bites: [CAUGHT] })],
+                             { lakeName: 'Lake Wateree, SC', when: '2026-12-21', lakeOf, species: 'Striped Bass' });
+    assert.match(describeDepthBand(own, 'Striped Bass', 'winter').note,
+                 /The Striped Bass on his sonar were on the bottom here in winter, so the depth of water IS the target — 26\.8–31\.8 ft/);
     // Without the sonar the research's sentence is what it always was.
     const plain = describeDepthBand({ ...RESEARCH, holding: 'both', waterDepthFt: [35, 50] }, 'Striped Bass', 'winter');
     assert.match(plain.note, /^The research says Striped Bass are BOTH hugging the bottom/);
@@ -149,7 +195,12 @@ describe('a trip on the sonar reaches the plan', () => {
       '48 marks at trolling speed, 11 of them solid arches (the bigger marks).',
       'The solid arches sat at 5.6-8.6 ft (middle 7.7), over 9.4-11 ft of water; 100% within 6 ft of the bottom.',
     ]);
-    assert.equal(c.plan, "A plan on Lake Wateree, SC for a day up to Fri 1 Jan starts its fish depth from these, not from the research's.");
+    assert.equal(c.plan, "A plan on Lake Wateree, SC for a day up to Fri 1 Jan keeps the research's fish depth and says "
+      + "this day's beside it: no fish caught on the sonar says which fish these were. Where the research has no depth for "
+      + 'a fish, these stand in.');
+    assert.equal(tripCard(trip({ bites: [CAUGHT] }), 'Lake Wateree, SC').plan,
+                 'A plan on Lake Wateree, SC for a day up to Fri 1 Jan starts its fish depth for Striped Bass from the marks '
+                 + "before that bite (26.8-31.8 ft). For any other fish it keeps the research's depth and says this day's beside it.");
     assert.equal(tripCard(trip(), '', { now: new Date('2026-12-25T07:00:00') }).plan,
                  'Not near a landing the planner knows, so no plan reads it.');
     assert.equal(tripCard(trip(), '', { now: new Date('2026-12-25T07:00:00') }).fresh, false);
@@ -244,8 +295,9 @@ describe('the rest of the steps: only what changed, how deep the fish went, the 
   });
 
   it("says in the plan how deep the fish went and where they were before his bites", () => {
+    // The whole day's sonar, as a plan with no researched band and no fish of its kind caught gets it (12/21).
     const rec = trip({ marks_depth_ft_p90: 33.5, bites_summary: BS, layers: LAYERS });
-    const d = withHisSonar(RESEARCH, [rec], { lakeName: 'Lake Wateree, SC', when: '2026-12-21', lakeOf, species: 'Striped Bass' });
+    const d = withHisSonar(null, [rec], { lakeName: 'Lake Wateree, SC', when: '2026-12-21', lakeOf, species: 'Striped Bass' });
     assert.match(d.sonarNote, /The deepest tenth of the marks were below 33\.5 ft\./);
     assert.match(d.sonarNote, /Before his 12 bites that day \(fish caught and bites missed\), the arches sat at 25\.8-30\.1 ft, over 27\.8-34\.2 ft of water, at 1\.9-2\.1 mph\./);
     assert.equal(d.hisSonar.deepestFt, 33.5);
@@ -311,5 +363,69 @@ describe('the rest of the steps: only what changed, how deep the fish went, the 
     assert.match(reading, /'\/claude\/look'/);
     assert.doesNotMatch(reading, /'lat'|'lon'|track/, 'no position goes with a picture');
     assert.match(wood, /if '--read' in sys\.argv:/, 'only on his flag');
+  });
+});
+
+// ── 12/21: the fish he caught sets the depth for that fish, not the day's other fish ────────────────────────────────
+// Moultrie, Mon 21 Dec, as the reader gave it: 236 solid arches at 30.8-44.2 ft, 66% on the bottom, a 19.5" striper at
+// 13:13 and a 27" blue cat at 14:29. Ryan: "most of what was deep i am fairly certain is catfish... a few loners running
+// much more shallow... above 25ft", and "if i ran a plan right now it would call for baits that could run that deep and
+// miss the actual stripers". Placed on the stand-in ramp; the water's name does not matter here.
+import { biteDepth, sameFish } from '../js/utils/trip-summary.js';
+
+const MOULTRIE = () => trip({
+  trip: '21Dec26_Trip', date: '2026-12-21', marks: 1500, solid_arches: 236,
+  arches_depth_ft_q: [30.8, 39, 44.2], arches_bottom_ft_q: [37.1, 45, 54.6], arches_within_6ft_of_bottom: 0.661,
+  bites: [
+    { kind: 'catch', time: '13:13:21', species: 'Striped Bass', length_in: '19.5', sonar: true, bottom_ft: [27.8, 29.0, 50.7],
+      marks: [[-80, 17.0, false], [-70, 23.0, false], [-60, 27.3, false], [-50, 31.1, true], [-40, 18.2, false],
+              [-30, 25.8, false], [-20, 17.4, false]] },
+    { kind: 'catch', time: '14:29:55', species: 'Blue Catfish', length_in: '27', sonar: true, bottom_ft: [42.8, 45.6, 46.2],
+      marks: [32.9, 32.0, 35.4, 34.4, 33.4, 32.9, 32.4, 30.3, 42.0, 28.3, 36.4, 38.9, 41.1, 41.2, 43.1, 36.6, 40.9, 39.5,
+              40.4, 34.4, 39.5, 34.9, 34.9, 41.5, 36.9, 39.1, 40.0, 37.9, 40.0].map((z, i) => [-88 + i * 3, z, false]) },
+  ],
+});
+const MRESEARCH = { band: [30, 45], basis: 'researched profile (test)', generic: false, source: 'research', holding: 'both' };
+
+describe('12/21: the fish he caught sets the depth for that fish', () => {
+  const o = (species) => ({ lakeName: 'Lake Wateree, SC', when: '2026-12-22', lakeOf, species });
+
+  it('matches a fish by the names he and the research use', () => {
+    assert.equal(sameFish('Striper', 'Striped Bass'), true);
+    assert.equal(sameFish('striped bass', 'Striped Bass'), true);
+    assert.equal(sameFish('Catfish', 'Blue Catfish'), true);
+    assert.equal(sameFish('Largemouth Bass', 'Striped Bass'), false);
+    assert.equal(sameFish('', 'Striped Bass'), false);
+  });
+
+  it('a striper plan starts from the marks before his striper, not the 31-44 ft the day mostly showed', () => {
+    const d = withHisSonar(MRESEARCH, [MOULTRIE()], o('Striped Bass'));
+    // Seven marks, under the reader's 10, so all of them: 17-31.1 ft. Four of seven within 6 ft of the 29 ft under it.
+    assert.deepEqual(d.band, [17, 31.1]);
+    assert.equal(d.holding, 'both');
+    assert.match(d.sonarNote, /7 marks in the minute and a half before his Striped Bass bite, 17-31\.1 ft deep, over 29 ft of water/);
+    assert.match(d.sonarNote, /he caught other fish in it \(a Blue Catfish over 45\.6 ft, its marks at 28\.3-43\.1 ft\); the day's other fish are not taken as Striped Bass/);
+    // The day's deep fish going below an oxygen line is no reason to take it off his striper baits: seven marks are
+    // too few to say, so the line stands.
+    assert.equal(sonarFloor(d, 25), 25);
+    const s = biteDepth(MOULTRIE(), 'Striper');
+    assert.equal(s.n, 7);
+    assert.equal(s.of, 'marks');
+  });
+
+  it('a catfish plan takes the middle half of the marks before his catfish', () => {
+    const d = withHisSonar(MRESEARCH, [MOULTRIE()], o('Blue Catfish'));
+    assert.deepEqual(d.band, [34.4, 40]);
+    assert.match(d.sonarNote, /29 marks in the minute and a half before his Blue Catfish bite/);
+  });
+
+  it("any other fish keeps the research's band, and the card says which is which", () => {
+    const d = withHisSonar(MRESEARCH, [MOULTRIE()], o('Largemouth Bass'));
+    assert.deepEqual(d.band, [30, 45]);
+    assert.match(d.sonarAside, /he caught no Largemouth Bass that day \(he caught a Striped Bass over 29 ft, its marks at 17-31\.1 ft; a Blue Catfish over 45\.6 ft, its marks at 28\.3-43\.1 ft\)/);
+    assert.equal(tripCard(MOULTRIE(), 'Lake Moultrie, SC').plan,
+                 'A plan on Lake Moultrie, SC for a day up to Mon 4 Jan starts its fish depth for Striped Bass from the marks '
+                 + 'before that bite (17-31.1 ft); for Blue Catfish from the marks before that bite (34.4-40 ft). For any '
+                 + "other fish it keeps the research's depth and says this day's beside it.");
   });
 });

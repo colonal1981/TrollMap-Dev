@@ -31,7 +31,9 @@ export async function hisSonarFor(depth, { lakeName, when, species } = {}) {
     if (!trips.length) return depth;
     await loadAccessIndex();
     const out = withHisSonar(depth, trips, { lakeName, when, lakeOf, species });
-    if (out !== depth) console.log(`[plan] fish depth from his own sonar: ${out.basis}; band ${out.band.join('-')} ft`);
+    if (out && out.fishDepthFrom === 'his-sonar') {
+      console.log(`[plan] fish depth from his own sonar: ${out.basis}; band ${out.band.join('-')} ft`);
+    } else if (out && out.sonarAside) console.log(`[plan] his sonar said beside the research's band: ${out.sonarAside}`);
     return out;
   } catch (e) {
     console.warn('[plan] his sonar not read:', e && e.message);

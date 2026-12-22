@@ -186,13 +186,93 @@ export function sonarForPlan(trips, { lakeName, when, lakeOf } = {}) {
 }
 
 /**
+ * One fish's name and another's, the way the research's species keys are matched (matchSpeciesKeys() in
+ * plan-inputs.js): no case, no spaces, either containing the other, so "Catfish" finds "Blue Catfish". "Striper" is
+ * "Striped Bass", as catch-gpx.js reads it.
+ */
+export function sameFish(a, b) {
+  const norm = (v) => String(v || '').toLowerCase().replace(/[^a-z]/g, '').replace(/^stripers?$/, 'stripedbass');
+  const x = norm(a), y = norm(b);
+  return !!(x && y) && (x === y || x.includes(y) || y.includes(x));
+}
+
+/** The caught fish on the trip's sonar, of `species`. */
+function caughtOf(rec, species) {
+  return ((rec && rec.bites) || []).filter((b) => b && b.kind === 'catch' && b.sonar && sameFish(b.species, species)
+    && Array.isArray(b.marks) && b.marks.length);
+}
+
+const quart = (xs, p) => {
+  const v = xs.slice().sort((a, b) => a - b);
+  const i = (v.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i);
+  return v[lo] + (v[hi] - v[lo]) * (i - lo);
+};
+
+/**
+ * Where the fish sat before his bites of `species` on the trip, in sonarDepth()'s shape, from the marks the reader keeps
+ * for each bite (the minute and a half before it, trip_reader.py). The solid arches when there are MIN_MARKS of them,
+ * else every mark, as sonarDepth() chooses; their middle half when there are MIN_MARKS, else all of them, because the
+ * reader gives no quartiles under MIN_MARKS either and one bite's few marks are all there is. The water is the middle
+ * reading of the bottom under each bite; on the bottom is a mark within 6 ft of it. Null with no such bite.
+ */
+export function biteDepth(rec, species) {
+  const bites = caughtOf(rec, species);
+  if (!bites.length) return null;
+  const all = [], arches = [], water = [];
+  let near = 0;
+  for (const b of bites) {
+    const bottom = Array.isArray(b.bottom_ft) && fin(b.bottom_ft[1]) ? b.bottom_ft[1] : null;
+    if (bottom != null) water.push(bottom);
+    for (const m of b.marks) {
+      if (!Array.isArray(m) || !fin(m[1])) continue;
+      all.push(m[1]);
+      if (m[2]) arches.push(m[1]);
+      if (bottom != null && bottom - m[1] <= 6) near += 1;
+    }
+  }
+  if (!all.length) return null;
+  const useArches = arches.length >= MIN_MARKS;
+  const zs = useArches ? arches : all;
+  const fishFt = zs.length >= MIN_MARKS ? [r1(quart(zs, 0.25)), r1(quart(zs, 0.75))]
+    : [Math.min(...zs), Math.max(...zs)];
+  const waterFt = water.length ? [Math.min(...water), Math.max(...water)] : [fishFt[1], fishFt[1]];
+  const share = water.length ? near / all.length : null;
+  const holding = share == null ? null
+    : share >= BOTTOM_SHARE ? 'bottom' : share <= SUSPENDED_SHARE ? 'suspended' : 'both';
+  const byLayer = new Map();
+  for (const z of all) { const k = Math.floor(z / 2) * 2; byLayer.set(k, (byLayer.get(k) || 0) + 1); }
+  const layers = [...byLayer].sort((a, b) => a[0] - b[0]).map(([from, c]) => ({ from_ft: from, marks: c }));
+  return { of: useArches ? 'solid arches' : 'marks', n: zs.length, bites: bites.length, fishFt,
+           midFt: r1(quart(zs, 0.5)), waterFt, share, holding, layers };
+}
+
+/** His other caught fish on the trip's sonar, for the note: 'a Blue Catfish over 45.6 ft, its marks at 28.3-43.1 ft'. */
+function otherBitesSaid(rec, species) {
+  const out = [];
+  for (const b of (rec && rec.bites) || []) {
+    if (!b || b.kind !== 'catch' || !b.sonar || sameFish(b.species, species)) continue;
+    const zs = (b.marks || []).filter((m) => Array.isArray(m) && fin(m[1])).map((m) => m[1]);
+    const under = Array.isArray(b.bottom_ft) && fin(b.bottom_ft[1]) ? ` over ${ft(b.bottom_ft[1])} ft` : '';
+    out.push(`a ${b.species || 'fish'}${under}${zs.length ? `, its marks at ${span(Math.min(...zs), Math.max(...zs))} ft` : ''}`);
+  }
+  return out.join('; ');
+}
+
+/** '17-31.1', or '29' when the two are one. */
+function span(a, b) {
+  return ft(a) === ft(b) ? ft(a) : `${ft(a)}-${ft(b)}`;
+}
+
+/**
  * The plan's fish depth with his own sonar in it, when a trip on this water in the last two weeks has one; else the
  * depth exactly as it came. `depth` is depthBandFor()'s answer (or null when it had none).
  *
  * THE SONAR REPLACES THE BAND, AND THE BAND IT REPLACED IS KEPT AND SAID. 11/9's search for a fish depth from anything
  * else ended "nothing but his sonar gives the depth on the day", so the newest measurement on the water wins over a
- * season's research. What it cannot say is which fish: it is every fish the sonar showed, and the note says so, with
- * the research's own answer beside it. Not cut by the oxygen line: it is where fish were, not where they could be.
+ * season's research. What the whole day cannot say is which fish, so (12/21, below) a plan for a fish he caught that day
+ * takes the marks before those bites; for one he did not catch, the research's band stands and the day's sonar is said
+ * beside it (`sonarAside`); only with no researched band at all does the whole day's sonar become the band, the note
+ * saying it is every fish. Not cut by the oxygen line: it is where fish were, not where they could be.
  *
  * @param {object|null} depth  depthBandFor()'s return
  * @param {object[]} trips     the trip records (tripRecords())
@@ -213,6 +293,49 @@ export function withHisSonar(depth, trips, { lakeName, when, lakeOf, species } =
     + (pct == null ? '' : `; ${pct}% within 6 ft of the bottom`);
   const had = depth && Array.isArray(depth.band)
     ? `${depth.band[0]}-${depth.band[1]} ft (${depth.basis || depth.source || 'the research'})` : null;
+  // FOR ONE FISH, THE MARKS BEFORE ITS OWN BITES (12/21). Ryan, of the Moultrie card (arches 31-44 ft, 66% on the bottom):
+  // "most of what was deep i am fairly certain is catfish... a few loners running much more shallow... above 25ft... the
+  // fish that i caught over those very deep fish was a catfish"; and, offered leaving it to him on the water: "I can't
+  // judge it on the water because if i ran a plan right now it would call for baits that could run that deep and miss
+  // the actual stripers". So a plan for a fish he caught on the trip starts from the marks before those bites; for one he
+  // did not catch, the research's band stands and the sonar is said beside it as every fish, not given as the band.
+  const others = species ? otherBitesSaid(rec, species) : '';
+  const own = species ? biteDepth(rec, species) : null;
+  if (species && !own && depth && Array.isArray(depth.band)) {
+    const aside = `HIS OWN SONAR on this water, ${shortDay(day)} (${ago}): ${quote}. That is every fish it showed, and `
+      + `he caught no ${sp} that day${others ? ` (he caught ${others})` : ''}, so the plan keeps the research's band `
+      + `for ${sp}, not these.`;
+    return { ...depth, sonarAside: aside };
+  }
+  if (own) {
+    const hisBites = own.bites === 1 ? `his ${sp} bite` : `his ${own.bites} ${sp} bites`;
+    const q = `${own.n} ${own.of === 'marks' ? `mark${own.n === 1 ? '' : 's'}` : 'solid arches'} in the minute and a `
+      + `half before ${hisBites}, ${span(own.fishFt[0], own.fishFt[1])} ft deep, over `
+      + `${span(own.waterFt[0], own.waterFt[1])} ft of water`;
+    return {
+      ...(depth || {}),
+      band: sonarBand(own),
+      basis: `your own sonar on ${water}, ${shortDay(day)} (${ago}) -- the marks before your ${sp} bites, not the day's other fish`,
+      generic: false,
+      source: 'his-sonar',
+      fishDepthFrom: 'his-sonar',
+      fromBites: own.bites,
+      holding: own.holding,
+      waterDepthFt: [r1(own.waterFt[0]), r1(own.waterFt[1])],
+      sourceQuote: `${shortDay(day)}, ${q}`,
+      researchBand: (depth && depth.band) || null,
+      researchBasis: (depth && depth.basis) || null,
+      // The layers sonarFloor() weighs the oxygen line against are these bites' own marks, 2 ft apart as the reader's
+      // are: the day's other fish going below the line is no reason to take the cap off the baits for this one.
+      hisSonar: { trip: rec.trip, day, days, water, of: `marks before his ${sp} bites`, n: own.n, fishFt: own.fishFt,
+                  midFt: own.midFt, waterFt: own.waterFt, share: own.share, deepestFt: null,
+                  layers: own.layers, bites: rec.bites_summary || null },
+      sonarNote: `HIS OWN SONAR on this water, ${shortDay(day)} (${ago}): ${q}. The day's sonar as a whole was ${quote}`
+        + `${others ? `, and he caught other fish in it (${others})` : ''}; the day's other fish are not taken as ${sp}`
+        + `${had ? `. Without it the plan's answer for ${sp} was ${had}` : ''}. Start the baits at the depth before `
+        + `${hisBites} and let the sounder over the first pass say whether they have moved.`,
+    };
+  }
   const band = sonarBand(s);
   const deep = fin(rec.marks_depth_ft_p90) ? rec.marks_depth_ft_p90 : null;
   const bites = bitesSentence(rec.bites_summary);
@@ -234,6 +357,8 @@ export function withHisSonar(depth, trips, { lakeName, when, lakeOf, species } =
                 bites: rec.bites_summary || null },
     sonarNote: `HIS OWN SONAR on this water, ${shortDay(day)} (${ago}): ${quote}. That is every fish the sonar `
       + `showed, not only ${sp}${had ? `; without it the plan's answer for ${sp} was ${had}` : ''}.`
+      + (species ? ` He caught no ${sp} that day${others ? ` (he caught ${others})` : ''}, and nothing researched gives `
+        + `a depth for ${sp} here, so this is the only fish depth there is.` : '')
       + (deep != null ? ` The deepest tenth of the marks were below ${ft(deep)} ft.` : '')
       + (bites ? ` ${bites}` : '')
       + ` Start the baits at the sonar's depth and let the sounder over the first pass say whether they have moved.`,
@@ -329,10 +454,28 @@ export function tripCard(rec, water, { now = new Date() } = {}) {
   // THE BITES (step 6), one line each, and the day's in one sentence.
   const bites = (rec.bites || []).map(biteLine);
   const bitesNote = bitesSentence(rec.bites_summary);
+  // WHAT A PLAN TAKES FROM IT (12/21): for a fish he caught that day, the marks before those bites; for any other fish,
+  // the research's depth, with this day said beside it. withHisSonar() is the rule; this says it.
+  const caught = [];
+  for (const b of rec.bites || []) {
+    if (!b || b.kind !== 'catch' || !b.sonar || !b.species || caught.some((c) => sameFish(c, b.species))) continue;
+    caught.push(b.species);
+  }
+  const each = caught.map((sp) => {
+    const own = biteDepth(rec, sp);
+    if (!own) return null;
+    const band = sonarBand(own);
+    return `${sp} from the marks before ${own.bites === 1 ? 'that bite' : `those ${own.bites} bites`} `
+      + `(${span(band[0], band[1])} ft)`;
+  }).filter(Boolean);
+  const until = shortDay(addDays(day, SONAR_DAYS));
   const plan = !water ? "Not near a landing the planner knows, so no plan reads it."
     : !s ? `Too few marks for a plan to read (it takes ${MIN_MARKS}).`
-    : `A plan on ${water} for a day up to ${shortDay(addDays(day, SONAR_DAYS))} starts its fish depth from these, `
-      + "not from the research's.";
+    : each.length
+      ? `A plan on ${water} for a day up to ${until} starts its fish depth for ${each.join('; for ')}. For any other `
+        + "fish it keeps the research's depth and says this day's beside it."
+      : `A plan on ${water} for a day up to ${until} keeps the research's fish depth and says this day's beside it: no `
+        + 'fish caught on the sonar says which fish these were. Where the research has no depth for a fish, these stand in.';
   const age = daysBetween(day, dayOf(now));
   return { day, title: shortDay(day) + (water ? ` \u00b7 ${water}` : ''), lines, plan, bites, bitesNote,
            fresh: age >= 0 && age <= 1, usable: !!(water && s) };

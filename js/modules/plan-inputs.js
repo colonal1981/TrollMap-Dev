@@ -1575,10 +1575,14 @@ export function describeDepthBand(depth, species, season) {
   // HIS OWN SONAR SAYS IT FIRST (trip-summary.js, 12/18): what it measured, which fish it could not tell apart, and the
   // band it replaced. The holding sentence below still follows, because the planner reads the band by it.
   const sonar = depth && depth.fishDepthFrom === 'his-sonar' && depth.sonarNote ? `${depth.sonarNote} ` : '';
-  const says = sonar ? 'His sonar says the fish were' : `The research says ${sp} are`;
-  // The species is the research's claim; his sonar's is about every fish it showed.
-  const are = sonar ? 'The fish on his sonar were' : `${sp} are`;
-  const note = sonar + (holding === 'both'
+  // A trip on this water with no fish of this kind caught on it (12/21): the band stays the research's and the day's
+  // sonar is said first, as every fish it showed.
+  const aside = !sonar && depth && depth.sonarAside ? `${depth.sonarAside} ` : '';
+  // The species is the research's claim; his sonar's is about every fish it showed, unless it came from his own bites.
+  const who = depth && depth.fromBites ? `the ${sp}` : 'the fish';
+  const says = sonar ? `His sonar says ${who} were` : `The research says ${sp} are`;
+  const are = sonar ? `${who[0].toUpperCase()}${who.slice(1)} on his sonar were` : `${sp} are`;
+  const note = aside + sonar + (holding === 'both'
     ? `${says} BOTH hugging the bottom and suspended on this water in ${se}. `
       + `Passes were marked on the suspended rule, so some of them are deeper than the `
       + `fish. Say this in the plan and tell me to watch the sounder for which it is on the day.`
