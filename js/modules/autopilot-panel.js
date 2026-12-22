@@ -1266,7 +1266,7 @@ async function onPanelClick(e) {
     // so it can't have box without battery while on the boat". The box first, then the battery if it isn't on already
     // (its own Pair stays in More, for a battery let go to the XZNY app).
     const bs = batteryState();
-    if (bs.here && bs.state !== 'on' && bs.state !== 'connecting') {
+    if (bs.here && bs.state !== 'on' && bs.state !== 'connecting' && bs.state !== 'lost') {
       try { await pairBattery(); } catch { /* its line in More says why */ }
     }
   } else if (what === 'disconnect') link().disconnect();
@@ -1445,8 +1445,9 @@ function draw() {
   const b = batteryState();
   const bOn = b.state === 'on';
   const bWarn = (bOn && b.last && Date.now() - b.lastT >= BATTERY_STALE_MS) || (!bOn && b.state !== 'connecting' && !!b.why);
+  // A dropped battery is tried again by itself (12/22, ble-motor.js); Disconnect stops that too.
   put('batt', '<div class="ap-batt"><span class="ap-batt-t"></span>'
-    + (bOn || b.state === 'connecting'
+    + (bOn || b.state === 'connecting' || b.state === 'lost'
       ? '<button class="ap-small" data-ap="batt-off">Disconnect</button>'
       : `<button class="ap-small" data-ap="batt-pair" ${b.here ? '' : 'disabled'}>Pair</button>`) + '</div>');
   const bt = S.parts.batt && S.parts.batt.querySelector('.ap-batt-t');
@@ -1516,7 +1517,8 @@ function draw() {
         + `${S.linkState === 'connecting' ? 'Connecting…' : 'Connect the box and battery'}</button>`)
     + `<button data-ap="more" class="${S.moreOpen ? 'ap-on' : ''}">${S.moreOpen ? 'More ▾' : 'More ▴'}</button></div>`);
   // The dock's top line: what it is doing, the battery and the ECHOMAP's depth (their full lines are in More).
-  const bShort = bOn && b.last ? `Battery ${b.last.soc}%` : b.state === 'connecting' ? 'Battery…' : 'Battery not paired';
+  const bShort = bOn && b.last ? `Battery ${b.last.soc}%` : b.state === 'connecting' ? 'Battery…'
+    : b.state === 'lost' ? 'Battery reconnecting' : 'Battery not paired';
   const eShort = ec.here ? (echomapLine(ec).split(' · ')[0] || '') : '';
   put('status', `<div class="ap-status"><span class="ap-chip ${chipCls}">${esc(chipText)}</span>`
     + `<span class="${bWarn ? 'ap-warn' : ''}">${esc(bShort)}</span>`

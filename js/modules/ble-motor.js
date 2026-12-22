@@ -32,6 +32,10 @@ const NUS_SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';   // the steering bo
 const POLL_MS = 3000;
 export const BATTERY_STALE_MS = 20000;
 const NAME_KEY = 'trollmap-battery-name';
+// A DROPPED BATTERY IS TRIED AGAIN, AS THE BOX IS (12/22). Ryan at Wateree, the dock reading "Battery not paired" while
+// the box had come back by itself: "Battery needs to reconnect like the box does." The box's wait between tries
+// (autopilot-ble.js RECONNECT_MS), so the two come back alike. Until he presses Disconnect.
+export const BATTERY_RECONNECT_MS = 4000;
 
 const CMD_BASIC = new Uint8Array([0xDD, 0xA5, 0x03, 0x00, 0xFF, 0xFD, 0x77]);
 const CMD_CELLS = new Uint8Array([0xDD, 0xA5, 0x04, 0x00, 0xFF, 0xFC, 0x77]);
@@ -50,8 +54,10 @@ W.ACTIVE_BLE_BMS = {
   usableAh: 80.0
 };
 
-// state: off | connecting | on. `why` is the line shown when it is not on.
-const B = { device: null, rx: null, tx: null, timer: 0, busy: false, buf: [], state: 'off', why: '', last: null, lastT: 0, version: '' };
+// state: off | connecting | on | lost (dropped, and being tried again). `why` is the line shown when it is not on.
+// `wanted`: a battery was read and he has not pressed Disconnect; `lostDev` is the one being tried again.
+const B = { device: null, rx: null, tx: null, timer: 0, busy: false, buf: [], state: 'off', why: '', last: null, lastT: 0, version: '',
+            wanted: false, lostDev: null, retry: 0 };
 
 function changed() {
   try { document.dispatchEvent(new CustomEvent('trollmap-battery')); } catch (e) { /* no DOM */ }
@@ -66,6 +72,9 @@ export function batteryState() {
 /** One line for the steering panel: "87% · 26.4 V · draw 2.1 A (55 W)", or why there is none. */
 export function batteryLine(s = batteryState(), now = Date.now()) {
   if (s.state === 'connecting') return 'connecting…';
+  if (s.state === 'lost') {
+    return 'link dropped, reconnecting by itself' + (s.last ? ` (last: ${s.last.soc}%, ${s.last.volts.toFixed(1)} V)` : '');
+  }
   if (s.state !== 'on') return s.why || 'not paired';
   if (!s.last) return 'paired, waiting for the first reading';
   const age = now - s.lastT;
@@ -84,12 +93,48 @@ function onNotify(evt) {
 }
 
 function onGone() {
+  const dev = B.device;
   detach();
-  B.state = 'off';
-  B.why = 'The battery link dropped. Pair it again to read it.';
   W.ACTIVE_BLE_BMS.connected = false;
   W.ACTIVE_BLE_BMS.name = "Offline Simulation Mode";
+  if (B.wanted && dev) {
+    B.state = 'lost';
+    B.why = 'The battery link dropped. Reconnecting by itself.';
+    B.lostDev = dev;
+    retryLater();
+  } else {
+    B.state = 'off';
+    B.why = 'The battery link dropped. Pair it again to read it.';
+  }
   changed();
+}
+
+function stopRetry() {
+  clearTimeout(B.retry);
+  B.retry = 0;
+  B.lostDev = null;
+}
+
+function retryLater() {
+  clearTimeout(B.retry);
+  B.retry = setTimeout(retryLost, BATTERY_RECONNECT_MS);
+}
+
+/** One more try at the battery that dropped, with no chooser: the same device, connected again. */
+async function retryLost() {
+  B.retry = 0;
+  const dev = B.lostDev;
+  if (!B.wanted || !dev || B.state !== 'lost') return;
+  try {
+    await attach(dev, { quiet: true });
+    B.lostDev = null;
+  } catch (e) {
+    if (!B.wanted || B.lostDev !== dev) return;   // Disconnect, or a new pair, while this try was out: leave it be
+    detach();
+    B.state = 'lost';
+    changed();
+    retryLater();
+  }
 }
 
 /** Stop the timer and the listeners. The link itself is left as it is. */
@@ -189,16 +234,22 @@ function feed(bytes){
   }
 }
 
-/** Read a battery already connected: notifications on FF01, a poll to FF02 every 3 s. */
-async function attach(device) {
+/**
+ * Read a battery already connected: notifications on FF01, a poll to FF02 every 3 s. `quiet` is a try again after a
+ * drop: the line keeps saying "reconnecting" and the last reading until it is back, instead of flicking to "connecting".
+ */
+async function attach(device, { quiet = false } = {}) {
   detach();
-  B.state = 'connecting';
-  B.why = '';
-  B.last = null;
-  B.lastT = 0;
-  B.version = '';
-  changed();
+  if (!quiet) {
+    B.state = 'connecting';
+    B.why = '';
+    B.last = null;
+    B.lastT = 0;
+    B.version = '';
+    changed();
+  }
   const server = await device.gatt.connect();
+  if (quiet && (!B.wanted || B.lostDev !== device)) throw new Error('let go while reconnecting');
   let service;
   try { service = await server.getPrimaryService(BMS_SERVICE); }
   catch (e) {
@@ -221,6 +272,8 @@ async function attach(device) {
   W.ACTIVE_BLE_BMS.name = device.name;
   try { localStorage.setItem(NAME_KEY, device.name || ''); } catch (e) { /* private mode */ }
   B.state = 'on';
+  B.why = '';
+  B.wanted = true;          // from here a drop is tried again, until Disconnect
   changed();
   await writeCmd(CMD_VER).catch(() => {});
   pollBms();
@@ -240,9 +293,13 @@ export async function pairBattery() {
     // Relaxed discovery - accepts your battery even if name is "P21S001HL21S100A" or similar
     device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [BMS_SERVICE, NUS_SERVICE] });
   } catch (e) {
-    if (!/cancel/i.test((e && e.message) || '')) { B.why = (e && e.message) || String(e); changed(); }
+    // The chooser closed with nothing picked: a battery being tried again goes on being tried.
+    if (!/cancel/i.test((e && e.message) || '') && B.state !== 'lost') { B.why = (e && e.message) || String(e); changed(); }
     return;
   }
+  // The battery picked takes over from one being tried again.
+  stopRetry();
+  B.wanted = false;
   try { await attach(device); }
   catch (e) {
     detach();
@@ -257,7 +314,9 @@ export async function pairBattery() {
 
 /** Let the battery go: no more polls, and the link closed, so the XZNY app (or a fresh pair) can have it. */
 export function disconnectBattery() {
-  const d = B.device;
+  const d = B.device || B.lostDev;
+  B.wanted = false;
+  stopRetry();
   detach();
   B.state = 'off';
   B.why = 'Disconnected. The XZNY app can have it now.';
@@ -319,8 +378,9 @@ function refreshLogCount() {
       const on = s.state === 'on';
       if (s.state === 'connecting') btnPair.textContent = 'Pairing…';
       else if (on) btnPair.textContent = `Paired: ${(s.name || 'battery').slice(0, 10)} (pair again)`;
+      else if (s.state === 'lost') btnPair.textContent = 'Reconnecting… (pair again)';
       else btnPair.textContent = 'Pair the battery';
-      if (btnOff) btnOff.style.display = on || s.state === 'connecting' ? '' : 'none';
+      if (btnOff) btnOff.style.display = on || s.state === 'connecting' || s.state === 'lost' ? '' : 'none';
       if (statusEl) {
         const age = on && s.last ? Date.now() - s.lastT : 0;
         statusEl.textContent = !on ? (s.why || '') : (!s.last ? 'Paired, waiting for the first reading.'
