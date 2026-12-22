@@ -163,12 +163,19 @@ const fin = (v) => v != null && v !== '' && Number.isFinite(Number(v));
  * as long as every reading along that straight line is water no shallower than `floorFt` (a point with no reading is
  * not water, so a line over a point of land keeps its bend). Again while it still doubles back.
  *
+ * AND NO SHORT JOG AT THE END (2026-12-22, Wateree from Clearwater). Ryan: "Entry into sweep 1 is still broken". The run
+ * came in at 248° and its last piece was a 6 m jog to 325° onto where the lines go in; at the run's end the box held
+ * that last piece's heading and turned right 70° for nothing, before sweep 1 (out at 109°) sent it round. So a last
+ * piece shorter than `jogM` goes too, whatever its bend, by the same water rule. 25 m (mine): about the box's turn
+ * radius at a run's 3.5 mph (R19-25 in that day's log), and the grid's cell, where such a jog comes from.
+ *
  * @param {number[][]} coords   [[lon, lat], ...]
  * @param {(pt:number[]) => number|null} depthAt
- * @param {{floorFt?:number, stepM?:number}} [o]
+ * @param {{floorFt?:number, stepM?:number, jogM?:number}} [o]
  * @returns {number[][]} a new line; the same points where nothing doubles back
  */
-export function noDoubleBackAtEnd(coords, depthAt, { floorFt = 0, stepM = 10 } = {}) {
+export const RUN_END_JOG_M = 25;
+export function noDoubleBackAtEnd(coords, depthAt, { floorFt = 0, stepM = 10, jogM = RUN_END_JOG_M } = {}) {
   const c = (coords || []).slice();
   const brg = (a, b) => Math.atan2((b[0] - a[0]) * mPerDegLon(a[1]), (b[1] - a[1]) * M_PER_DEG_LAT);
   const holds = (a, e) => {
@@ -183,7 +190,8 @@ export function noDoubleBackAtEnd(coords, depthAt, { floorFt = 0, stepM = 10 } =
     const n = c.length, a = c[n - 3], b = c[n - 2], e = c[n - 1];
     let turn = Math.abs(brg(a, b) - brg(b, e)) % (2 * Math.PI);
     if (turn > Math.PI) turn = 2 * Math.PI - turn;
-    if (turn <= Math.PI / 2 || !holds(a, e)) break;
+    const jog = metresBetween(b, e) < jogM;
+    if ((turn <= Math.PI / 2 && !jog) || !holds(a, e)) break;
     c.splice(n - 2, 1);
   }
   return c;

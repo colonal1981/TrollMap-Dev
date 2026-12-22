@@ -94,3 +94,22 @@ test('3. the steering panel hands it the piece the box is on', () => {
   assert.match(panel, /const nowLegIds = cur \? new Set\(cur\.legIds \|\| \[\]\) : null;/);
   assert.match(panel, /popupsDue\(P\.list, boat, P\.st, \{ legIds, nowLegIds \}\)/);
 });
+
+// 12/22, Wateree from Clearwater Cove: "Entry into sweep 1 is still broken". The run as the box got it (its W lines):
+// the ramp, 27 m, 297 m at 248°, then a 6 m jog to 325° onto where the lines go in. The box held the jog's heading at
+// the run's end and turned right 70° for nothing before sweep 1 (out at 109°) sent it round.
+const CW_RAMP = [-80.730667, 34.380474], CW_P2 = [-80.730586, 34.380231], CW_P3 = [-80.733586, 34.379231];
+const CW_START = [-80.733626, 34.379279];
+const CW_RUN = [CW_RAMP, CW_P2, CW_P3, CW_START];
+
+test('1. a run that ends with a short jog runs straight into where the lines go in', () => {
+  assert.deepEqual(noDoubleBackAtEnd(CW_RUN, water(30), { floorFt: 20 }), [CW_RAMP, CW_P2, CW_START]);
+  // over water shallower than the floor it keeps the jog
+  assert.deepEqual(noDoubleBackAtEnd(CW_RUN, water(15), { floorFt: 20 }), CW_RUN);
+  // a short first piece out of the ramp is not the end, and stays
+  assert.equal(noDoubleBackAtEnd(CW_RUN, water(30), { floorFt: 20 })[1], CW_P2);
+  // a long last piece with a bend under a right angle is left as it is
+  assert.deepEqual(noDoubleBackAtEnd([CW_RAMP, CW_P2, CW_P3], water(30), { floorFt: 20 }), [CW_RAMP, CW_P2, CW_P3]);
+  // jogM 0: only the doubling back, as on 12/21
+  assert.deepEqual(noDoubleBackAtEnd(CW_RUN, water(30), { floorFt: 20, jogM: 0 }), CW_RUN);
+});
