@@ -229,6 +229,13 @@ async function fishPress() {
   noteHisSpeed();   // before Fish on's own slow speed, so his carries on after it
   const f = fishOn(S.status);
   S.fish = { t: Date.now(), was: f.was };
+  // A CARD IS NEVER IN THE WAY OF A FISH (12/22, see fitAboveDock()): one with nothing to answer goes, the shoals and wood
+  // queued with it go, and the rest waits for Back to trolling. A question stays: it is still his to answer.
+  {
+    const P = S.pops;
+    P.queue = P.queue.filter((p) => p.kind !== 'depth' && p.kind !== 'wood');
+    if (P.showing && !P.showing.yes && !P.showing.choices) { P.showing = null; drawPop(); }
+  }
   keepLine(fishLogLine(echomapState(), S.status), 'app');
   buzz();
   render();
@@ -244,6 +251,7 @@ async function fishBackPress() {
   if (S.linkState !== 'on') { say('Not connected.', true); return; }
   S.fish = null;
   keepLine('FISH off', 'app');
+  if (!S.pops.showing) showNextPop();   // the cards held while the fish was on
   // Following a day with the plan's speeds: Follow brings the leg's speed (planSpeedNow on the box's FOLLOW on).
   const planSpeed = !!(S.planSpeed && S.day && fish.was.mode === 'following');
   if (planSpeed) S.planSpeedSent = null;
@@ -857,8 +865,12 @@ function checkPops() {
   const boat = { lat: s.lat, lon: s.lon, mph: s.mph, courseDeg: s.mph != null && s.mph >= 0.5 ? s.courseDeg : null };
   const due = popupsDue(P.list, boat, P.st, { legIds, nowLegIds });
   if (!due.length) return;
-  for (const p of due) P.queue.push({ ...p, next: nextAfter(P.list, p, { legIds }) });
-  if (!P.showing) showNextPop();
+  // WITH A FISH ON (12/22) a shoal or wood passed while landing it is not news after; the rest waits for Back to trolling.
+  for (const p of due) {
+    if (S.fish && (p.kind === 'depth' || p.kind === 'wood')) continue;
+    P.queue.push({ ...p, next: nextAfter(P.list, p, { legIds }) });
+  }
+  if (!P.showing && !S.fish) showNextPop();
 }
 
 /** A card now: behind the one showing, or in front of it (`first`) for news that cannot wait. */
@@ -972,6 +984,23 @@ function drawPop() {
       ? `<div class="ap-pop-b"><button class="go" data-pop="yes">${esc(p.yesLabel || 'Yes')}</button><button data-pop="done">Not yet</button></div>`
       : '<div class="ap-pop-b"><button class="go" data-pop="done">Done</button></div>');
   el.style.display = '';
+  fitAboveDock(el);
+}
+
+/**
+ * A CARD NEVER COVERS THE DOCK (12/22). Ryan, after a striper at 14:03 on Wateree: "I had to dismiss or acknowledge the
+ * shallow warning to press fish on". The card's own cap (55% of the screen down from the top) is not the dock's top on
+ * every phone and every text size, so it is measured: the card ends 8 px above the dock, and scrolls inside if longer.
+ */
+function fitAboveDock(el) {
+  try {
+    const dock = S.el;
+    if (!dock || typeof dock.getBoundingClientRect !== 'function') return;
+    const d = dock.getBoundingClientRect();
+    const c = el.getBoundingClientRect();
+    if (!(d.height > 0) || !(d.top > c.top)) return;
+    el.style.maxHeight = `${Math.max(120, Math.floor(d.top - c.top - 8))}px`;
+  } catch { /* no layout yet */ }
 }
 
 // ── A SWEEP'S FAR END, AND THE PASS BY WHERE THE LINES WENT IN (2026-11-30) ──────────────────────────────────────
@@ -1214,6 +1243,16 @@ function build() {
     L.DomEvent.disableClickPropagation(box);
     L.DomEvent.disableScrollPropagation(box);
     box.addEventListener('click', onPanelClick);
+    // A FISH PRESS THAT DID NOTHING (12/22, 14:03 on Wateree): "I pressed fish on. Nothing happened. Dismissed the shallow
+    // water warning then pressed again and it went into the correct mode". The day log had only the second press, and
+    // nothing to say where the first went. So each touch on Fish on, Back to trolling and Stop goes in the day log, with
+    // the card up if one is, and each click that reaches them too: a touch with no click after it was lost on the page.
+    box.addEventListener('pointerdown', (e) => {
+      const b = e.target && e.target.closest ? e.target.closest('[data-ap="fish"],[data-ap="fish-back"],[data-ap-cmd="S"]') : null;
+      if (!b) return;
+      const card = S.pops.showing;
+      keepLine(`TOUCH ${b.getAttribute('data-ap') || 'stop'}${card ? ` (card up: ${card.title})` : ''}`, 'app');
+    });
     box.addEventListener('change', (e) => {
       if (e.target && e.target.matches('[data-ap="loop"]')) { S.tapLoop = e.target.checked; drawTap(); }
     });
@@ -1252,6 +1291,11 @@ function toggle() {
 async function onPanelClick(e) {
   const a = e.target.closest('[data-ap],[data-ap-cmd],[data-ap-piece],[data-ap-option],[data-ap-set]');
   if (!a) return;
+  // the click that follows a TOUCH line (12/22, see the pointerdown listener)
+  const tapped = a.getAttribute('data-ap') || (a.getAttribute('data-ap-cmd') === 'S' ? 'stop' : null);
+  if (tapped === 'fish' || tapped === 'fish-back' || tapped === 'stop') {
+    keepLine(`CLICK ${tapped}${S.fish ? ' (fish already on)' : ''}${S.linkState !== 'on' ? ` (link ${S.linkState})` : ''}`, 'app');
+  }
   if (a.hasAttribute('data-ap-set')) { setOnBox(a.getAttribute('data-ap-set')); return; }
   if (a.hasAttribute('data-ap-cmd')) {
     const c = a.getAttribute('data-ap-cmd');
