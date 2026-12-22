@@ -607,6 +607,61 @@ def depth_cells(secs):
     return out
 
 
+# ── WHICH WAY A RAMP RUNS (12/22) ───────────────────────────────────────────────────────────────────────────────
+# Ryan, after backing out of Clearwater between two docks with the box holding the way the bow happened to point:
+# "Straight back isn't helpful if I'm not sitting straight to start with"; the ramp's own line instead, "That might be
+# more useful", then "ramp line for backing can be built". He leaves a ramp along it and comes back in along it, so every
+# trip has two readings of which way it runs, whatever the box did: at Clearwater, 10 over 6 trips from September to
+# December, all 222-238. Each is kept as the way OUT over the water from where he sat; the app sets them side by side and
+# uses a ramp's line only where they agree (js/utils/ramp-line.js). The numbers are mine:
+#   RAMP_AT_M     how far out the bearing is taken: past a fix's wobble (2 m in 25 is 5 degrees), short of where he turns
+#   RAMP_SAT_M    still sitting there: the last fix this near the first, before he is RAMP_LEFT_M away
+#   RAMP_BEND_DEG the way to 10 m and the way to RAMP_AT_M this far apart is a turn, not a way out
+RAMP_AT_M, RAMP_SAT_M, RAMP_LEFT_M, RAMP_BEND_DEG = 25.0, 6.0, 40.0, 20.0
+
+
+def _way(p):
+    """The way a track leaves its first fix: (index it left at, bearing) or None. `p` is [t, lat, lon] rows."""
+    x, y = S.metres(p[:, 1], p[:, 2], float(p[0, 1]))
+    d0 = np.hypot(x - x[0], y - y[0])
+    gone = np.nonzero(d0 > RAMP_LEFT_M)[0]
+    if not gone.size:
+        return None
+    i0 = int(np.nonzero(d0[:gone[0]] <= RAMP_SAT_M)[0][-1])
+    d = np.hypot(x - x[i0], y - y[i0])
+    at = [np.nonzero(d[i0:] >= m)[0] for m in (10.0, RAMP_AT_M)]
+    if not at[1].size:
+        return None
+    a, b = i0 + int(at[0][0]), i0 + int(at[1][0])
+    if a == b:                      # one fix to the next jumped the whole way: no track to read
+        return None
+    brg = [float(np.degrees(np.arctan2(x[k] - x[i0], y[k] - y[i0])) % 360) for k in (a, b)]
+    if abs((brg[1] - brg[0] + 180) % 360 - 180) > RAMP_BEND_DEG:
+        return None
+    return i0, brg[1]
+
+
+def ramp_ways(fixes):
+    """The day's way out of its ramp and its way back in, both as the bearing OUT: [{'way', 'at': [lon, lat], 'deg'}].
+    `fixes` are the day's [t, lat, lon]. A day that never got 300 m from where it started has none."""
+    p = np.asarray(fixes, float)
+    if p.ndim != 2 or len(p) < 20:
+        return []
+    p = p[np.isfinite(p).all(axis=1)]
+    p = p[np.unique(p[:, 0], return_index=True)[1]]
+    if len(p) < 20:
+        return []
+    x, y = S.metres(p[:, 1], p[:, 2], float(p[0, 1]))
+    if np.hypot(x - x[0], y - y[0]).max() < 300:
+        return []
+    out = []
+    for way, q in (('out', p), ('in', p[::-1])):
+        w = _way(q)
+        if w:
+            out.append({'way': way, 'at': [round(float(q[w[0], 2]), 6), round(float(q[w[0], 1]), 6)], 'deg': round(w[1])})
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('folder')
@@ -637,6 +692,7 @@ def main():
     per_hour = defaultdict(lambda: {'dist': np.zeros(len(S.LAYERS)), 'all': np.zeros(len(S.LAYERS)), 'big': np.zeros(len(S.LAYERS))})
     all_marks, track, temps, bottoms, zones = [], [], [], [], set()
     bait_z, false_bottoms = [], 0           # 12/22: the bait, kept apart from the fish; the bait read as the bottom
+    all_fixes = []                          # the day's track, for which way the ramp runs (ramp_ways())
     secs = []                   # one sample a second: [t, lat, lon, bottom ft, mph], for the bites and his depths
     files_out, slow_s, rec_s = [], 0.0, 0.0
     t_first, t_last = None, None
@@ -647,6 +703,7 @@ def main():
         # pings have no bottom: no 11 ft reading goes into his depths, and no fish is measured off a bait ball.
         d['D'], fb = S.no_false_bottom(d['D'], t)
         false_bottoms += fb
+        all_fixes.extend(log[:, :3].tolist())
         Z, E, top = S.column(d)
         bait = []
         marks, valid, used = S.screen_marks(Z, E, d['D'], t, bait=bait)
@@ -685,8 +742,10 @@ def main():
         first = np.unique(np.floor(t), return_index=True)[1]
         secs.extend(np.c_[t[first], lat[first], lon[first], d['D'][first], sog[first]].tolist())
         sel = np.arange(0, len(t), 40)
+        # A place it never had is None, which trip_record() leaves out: a NaN is not JSON, and one in what is sent would keep
+        # the page from reading the trip at all (12/22: 4 in 21 Dec's track, none of them sent).
         track.extend([[round(float(lon[k]), 6), round(float(lat[k]), 6), round(float(d['D'][k]), 1) if np.isfinite(d['D'][k]) else None,
-                       int(t[k])] for k in sel])
+                       int(t[k])] if np.isfinite(lon[k]) and np.isfinite(lat[k]) else [None, None, None, int(t[k])] for k in sel])
         files_out.append({'file': name, 'channel': int(ch), 'columns': int(len(t)), 'how': how,
                           'from': datetime.fromtimestamp(t[0], S.EASTERN).strftime('%H:%M:%S'),
                           'to': datetime.fromtimestamp(t[-1], S.EASTERN).strftime('%H:%M:%S'), 'marks': len(marks)})
@@ -788,6 +847,11 @@ def main():
         summary['by_hour'] = hours_out
         summary['arch_spots'] = [[round(lo, 6), round(la, 6), round(z, 1), int(tt)] for z, pk, h, ob, sol, tt, la, lo in all_marks if sol]
     summary['track'] = track
+    ways = [] if a.t_from or a.t_to else ramp_ways(all_fixes)
+    if ways:
+        summary['ramp_ways'] = ways
+        say('The ramp, as he left it and came back in, both as the way out: '
+            + ', '.join(f'{w["way"]} {w["deg"]} degrees' for w in ways) + '.')
     summary['depths'] = {'cell_m': CELL_M, 'pts': depth_cells(secs)}
     near = []                                   # the bites and snags the wood is pictured near (12/21)
     if t_first is not None:
@@ -901,7 +965,7 @@ def trip_record(summary):
     # these as strings, and the page writes `new Date().toISOString()`: a "-05:00" time, or the hour the summary was
     # made, would sort before a later look and never be listed.
     rec['lastModified'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
-    return rec, json.dumps(rec, separators=(',', ':')).encode('utf-8')
+    return rec, json.dumps(rec, separators=(',', ':'), allow_nan=False).encode('utf-8')
 
 
 def worth_sending(summary):

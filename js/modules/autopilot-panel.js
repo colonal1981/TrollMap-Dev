@@ -66,7 +66,7 @@
  * The box's commands are its own one-letter set (the terminal app still works beside this): H hold, < > ten
  * degrees, + - a step of the rod by hand, S stop, C center, G follow, R rod in, Q clear the route, W<lat>,<lon>; a point, J make it a loop,
  * V say what route it holds; and the speed, U<what><value>; (Uh; hold this speed, Us2.3; hold 2.3 mph, U+; U-; a tenth,
- * Uo; off, Um50; Ui50; Uf50; the most throttle and the steering limit, Ur1.0; the speed it backs at). Nothing here steers: the box does, on its own
+ * Uo; off, Um50; Ui50; Uf50; the most throttle and the steering limit, Ur1.0; the speed it backs at, Ub<lat>,<lon>,<deg>; the ramp he is at and the way out of it). Nothing here steers: the box does, on its own
  * GPS and compass.
  */
 import { state } from '../core/state.js';
@@ -88,6 +88,9 @@ import { pairBattery, disconnectBattery, batteryState, batteryLine, BATTERY_STAL
 import { echomapState, echomapLine, echomapWarn, setEchomapEnabled, echomapWantsWifi, askEchomapWifi, echomapMph } from './echomap-depth.js';
 import { legSpeedNear } from '../utils/plan-speed.js';
 import { startGPS } from './gps.js';
+// THE RAMP'S LINE (12/22): which way the ramp he is at runs, from his own trips, for the box to back him out along.
+import { rampLines, rampLineNear, rampCommand } from '../utils/ramp-line.js';
+import { loadTrips } from './trip-sonar.js';
 
 const S = {
   open: false, folded: false, built: false, moreOpen: false, moreEl: null, wasFollowing: false,
@@ -124,6 +127,9 @@ const S = {
   planSpeedSent: null,
   // HIS OWN SPEED (12/22): {base, mph}, the plan's speed he changed and what he changed it to, for the day.
   hisSpeed: null,
+  // THE RAMP'S LINE (12/22, ramp-line.js): his ramps' lines, and what the box was last told since it connected.
+  rampLines: [],
+  rampSent: null,
 };
 
 const $q = (sel) => (S.el && S.el.querySelector(sel)) || (S.moreEl && S.moreEl.querySelector(sel)) || null;
@@ -143,6 +149,7 @@ function link() {
         // While the box's GPS reaches the popups, the phone's own position notices for the plan keep quiet.
         setPopupsLive(st === 'on');
         if (st === 'on') resumeDay();
+        if (st === 'on') { S.rampSent = null; S.status.ramp = null; loadTrips().then((t) => { S.rampLines = rampLines(t); }).catch(() => {}); }
         if (st === 'on') {
           // The ramp check runs from the first connection; a link coming back (or the box restarted to fix something)
           // gives the GPS its minute again, and anything already put up is not put up twice.
@@ -199,7 +206,7 @@ function onLine(raw) {
     feedBox(S.lc, S.status, bowTrue(S.status.headingBox), t);
     if (/^(HDG |POT FAULT|SENSORS )/.test(String(line || ''))) checkLaunch(t);
   }
-  if (/^HDG /.test(String(line || '')) && S.status.fix && !late) { checkPops(); checkSweep(); boatToApp(t); planSpeedNow(false); }
+  if (/^HDG /.test(String(line || '')) && S.status.fix && !late) { checkPops(); checkSweep(); boatToApp(t); planSpeedNow(false); tellRamp(); }
   render();
 }
 
@@ -215,6 +222,22 @@ function checkLaunch(now = Date.now()) {
     if (p.id === 'sensor') continue;   // a POT FAULT has its own card already (onEvent), not two
     popNow({ kind: 'bad', id: `ramp-${p.id}`, title: `Ramp check: ${p.label.toLowerCase()}`, sub: p.text }, { first: true });
   }
+}
+
+/**
+ * THE RAMP'S LINE, told to the box by itself once the boat is near a ramp his trips agree on (ramp-line.js), so that
+ * with Hold on his lever back takes him out along the ramp whichever way the bow happens to point. Nothing to press:
+ * "I can't be pressing buttons on my phone while trying not to hit a dock lol" (12/22). Never sent to a box that has not
+ * said it knows it (TSET ... ramp): an older one overruns on it and reads the rest as steering presses.
+ */
+function tellRamp() {
+  if (!S.status.ramp || S.linkState !== 'on' || S.sending) return;
+  const l = rampLineNear(S.rampLines, S.status.lat, S.status.lon);
+  if (!l) return;
+  const cmd = rampCommand(l);
+  if (S.rampSent === cmd) return;
+  S.rampSent = cmd;
+  send(cmd).catch(() => { S.rampSent = null; });
 }
 
 /**
@@ -399,10 +422,12 @@ function onEvent(ev) {
   else if (ev.type === 'cruise-off') { say(ev.text.replace(/^CRUISE off: /, 'Speed off: ')); buzz(); }
   else if (ev.type === 'cruise') say(ev.text.replace(/^CRUISE /, 'Speed: '), /^CRUISE (waiting|no GPS|top|bottom)/.test(ev.text));
   else if (ev.type === 'limit') say(ev.text.replace(/^LIMIT /, 'Steering limit: '));
-  else if (ev.type === 'rev-on') say(`Backing straight at ${S.status.reverse && S.status.reverse.setMph != null ? S.status.reverse.setMph.toFixed(1) : '--'} mph. The box has the reverse throttle; your lever out of reverse stops it.`);
+  else if (ev.type === 'rev-on') say(`${S.status.reverse && S.status.reverse.rampOut != null ? `Backing out along the ramp's line (${S.status.reverse.rampOut}\u00b0)` : 'Backing straight'} at ${S.status.reverse && S.status.reverse.setMph != null ? S.status.reverse.setMph.toFixed(1) : '--'} mph. The box has the reverse throttle; your lever out of reverse stops it.`);
   else if (ev.type === 'rev-off') say(ev.text.replace(/^REV off: /, 'Backing off: '));
   else if (ev.type === 'rev-stopped') { say('Backing stopped: the motor stays stopped until your lever leaves reverse.', true); buzz(); }
-  else if (ev.type === 'rev') say(ev.text.replace(/^REV /, 'Backing: '), /^REV no GPS/.test(ev.text));
+  else if (ev.type === 'rev') say(ev.text.replace(/^REV /, 'Backing: '), /^REV (no GPS|the bow is)/.test(ev.text));
+  else if (ev.type === 'ramp') say(`This ramp's line is in the box (out ${S.status.ramp.outDeg}\u00b0). With Hold on, your lever back takes you out along it.`);
+  else if (ev.type === 'ramp-bad') say('The box refused the ramp\'s line. It will back straight on where the bow points.', true);
   else if (ev.type === 'compass') say(ev.text, /^(not a full|fit |BOW bad|[KL] is learning)/.test(ev.text));
 }
 
@@ -1395,6 +1420,7 @@ function chip() {
   if (S.linkState === 'off') return ['Not connected', ''];
   if (S.linkState === 'connecting') return ['Connecting…', 'warn'];
   if (S.linkState === 'lost') return ['Link lost: box still steering', 'bad'];
+  if (s.reverse && s.reverse.on && s.reverse.rampOut != null) return ['Backing out', 'on'];
   if (s.reverse && s.reverse.on) return ['Backing straight', 'on'];
   if (s.mode === 'following') return [`Following ${s.wp ? `${s.wp}/${s.wpOf}` : ''}`, 'on'];
   if (s.mode === 'holding') return [`Holding ${bowTrue(s.targetBox) ?? '--'}°`, 'on'];
@@ -1537,7 +1563,7 @@ function draw() {
   const n1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : '--');
   const rv = s.reverse || {};
   const speedSub = rv.on
-    ? `backing straight · ${n1(rv.setMph)} mph · GPS ${n1(rv.gpsMph)} · reverse ${Number.isFinite(rv.thrPct) ? rv.thrPct : '--'}%`
+    ? `${rv.rampOut != null ? 'backing out on the ramp\'s line' : 'backing straight'} · ${n1(rv.setMph)} mph · GPS ${n1(rv.gpsMph)} · reverse ${Number.isFinite(rv.thrPct) ? rv.thrPct : '--'}%`
     : rv.zero ? 'motor stopped until your lever leaves reverse'
     : cruise
     ? holdingText(sp, echomapMph(8))     // 12/21: the speed the box holds, and the ECHOMAP's beside it

@@ -35,6 +35,13 @@
  *   and events: REV on / REV off: why / REV stopped: (the hold ended with his lever still in reverse: the motor stays
  *   stopped until it leaves reverse) / REV your lever drives again / REV no GPS / REV GPS back
  *
+ * THE RAMP'S LINE (firmware 12/22b, ramp-line.js): backing near a ramp it was told of, the bow is held to the ramp's
+ * line instead of to where it pointed:
+ *   TSET ... rev 1.0 ramp 230           it knows the command; the way out it holds, or "ramp --" for none
+ *   RAMP line out 230                   what it was just told
+ *   REV on: backing straight on 148, 1.0 mph, throttle from 2%, the ramp's line out 230 (the bow was 19 left of it)
+ *   REV the bow is 114 off the ramp's line: ...     too far off it to swing onto: the bow held where it points
+ *
  * From the 11/30 firmware every line comes with the box's clock in front ("@1234 "); the panel takes it off
  * (box-clock.js) before a line reaches here.
  *
@@ -72,6 +79,7 @@ export function newStatus() {
     speed: null,
     // BACKING STRAIGHT (12/13q): {on, setMph, gpsMph, thrPct, slowDeg, zero}
     reverse: null,
+    ramp: null,             // {outDeg}: the ramp's line it holds, null inside for none; null whole from a box before 12/22b
   };
 }
 
@@ -146,8 +154,14 @@ export function applyLine(s, line, now = Date.now()) {
   if ((m = /^TSET max (\d+) limit (\d+) half (\d+) k ([\d.]+)(?: rev ([\d.]+))?/.exec(t))) {
     s.speed = { ...(s.speed || {}), maxPct: Number(m[1]), limitPct: Number(m[2]), half: Number(m[3]), k: Number(m[4]) };
     if (m[5] != null) s.speed.revMph = Number(m[5]);
+    // Only a box that says "ramp" is ever sent a ramp's line (ramp-line.js).
+    const r = / ramp (--|\d+)$/.exec(t);
+    if (r) s.ramp = { outDeg: r[1] === '--' ? null : Number(r[1]) };
     return null;
   }
+  if ((m = /^RAMP line out (\d+)$/.exec(t))) { s.ramp = { outDeg: Number(m[1]) }; return { type: 'ramp', text: t }; }
+  if (/^RAMP none$/.test(t)) { s.ramp = { outDeg: null }; return null; }
+  if (/^RAMP bad/.test(t)) return { type: 'ramp-bad', text: t };
   if ((m = /^CRUISE on ([\d.]+) mph, max (\d+)%/.exec(t))) {
     s.speed = { ...(s.speed || {}), cruise: true, setMph: Number(m[1]), maxPct: Number(m[2]) };
     return { type: 'cruise-on', text: t };
@@ -170,10 +184,13 @@ export function applyLine(s, line, now = Date.now()) {
   if (/^LIMIT off/.test(t)) { s.speed = { ...(s.speed || {}), limitOn: false }; return { type: 'limit', text: t }; }
   // BACKING STRAIGHT (12/13q).
   if ((m = /^REV on: backing straight on (\d+), ([\d.]+) mph/.exec(t))) {
-    s.reverse = { ...(s.reverse || {}), on: true, zero: false, setMph: Number(m[2]), gpsMph: null, thrPct: null, slowDeg: 0 };
+    const r = /, the ramp's line out (\d+)/.exec(t);
+    s.reverse = { ...(s.reverse || {}), on: true, zero: false, setMph: Number(m[2]), gpsMph: null, thrPct: null, slowDeg: 0,
+                  rampOut: r ? Number(r[1]) : null };
     s.targetBox = Number(m[1]);
     return { type: 'rev-on', text: t };
   }
+  if (/^REV the bow is \d+ off the ramp's line/.test(t)) return { type: 'rev', text: t };
   if (/^REV off:/.test(t)) { s.reverse = { ...(s.reverse || {}), on: false }; return { type: 'rev-off', text: t }; }
   if (/^REV stopped:/.test(t)) { s.reverse = { ...(s.reverse || {}), on: false, zero: true }; return { type: 'rev-stopped', text: t }; }
   if (/^REV your lever drives again/.test(t)) { s.reverse = { ...(s.reverse || {}), zero: false }; return { type: 'rev', text: t }; }

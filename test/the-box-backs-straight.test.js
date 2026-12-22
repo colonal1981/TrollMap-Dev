@@ -77,7 +77,7 @@ describe('the box backs straight', () => {
     assert.match(panel, /rev: 'r' \}/);
     assert.match(panel, /const BACKS = \[0\.6, 0\.8, 1\.0, 1\.2, 1\.5\]/);
     assert.match(panel, /seg\('rev', BACKS, sp\.revMph/);
-    assert.match(panel, /backing straight · /);
+    assert.match(panel, /'backing straight'\} · /);
     assert.match(panel, /'motor stopped until your lever leaves reverse'/);
     assert.match(panel, /ev\.type === 'rev-on'/);
     assert.match(panel, /ev\.type === 'rev-stopped'\) \{ say\([^)]*, true\); buzz\(\); \}/);

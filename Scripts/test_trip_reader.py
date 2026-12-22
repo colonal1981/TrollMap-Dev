@@ -149,11 +149,53 @@ class TestHisDepths(unittest.TestCase):
         self.assertEqual(T.depth_cells([]), [])
 
 
+class TestWhichWayARampRuns(unittest.TestCase):
+    """12/22, his "ramp line for backing can be built": the way out and the way in of a trip, both as the way out."""
+    LAT, LON = 34.38, -80.73
+
+    def track(self, legs, t0=1000.0, mps=0.5, step=2.0, sit=60):
+        """Fixes sitting at the ramp, then along `legs` [(bearing, metres)], one every `step` seconds."""
+        x = y = 0.0
+        out = [(t0 + i * step, 0.2 * (i % 2), 0.2 * (i % 3)) for i in range(int(sit / step))]
+        t = out[-1][0]
+        for brg, m in legs:
+            for _ in range(int(m / (mps * step))):
+                x += mps * step * np.sin(np.radians(brg)); y += mps * step * np.cos(np.radians(brg)); t += step
+                out.append((t, x, y))
+        k = 111320 * np.cos(np.radians(self.LAT))
+        return [[t, self.LAT + yy / 110540, self.LON + xx / k] for t, xx, yy in out]
+
+    def test_out_and_back_in_along_one_ramp(self):
+        w = T.ramp_ways(self.track([(229, 60), (180, 500), (0, 500), (49, 60)]))
+        self.assertEqual([x['way'] for x in w], ['out', 'in'])
+        for x in w:                                   # coming in on 49 is the way out on 229
+            self.assertLess(abs(x['deg'] - 229), 4, w)
+            self.assertLess(abs(x['at'][1] - self.LAT) * 110540, 12)
+
+    def test_a_turn_at_once_a_jump_and_a_day_that_never_left_are_not_ways_out(self):
+        self.assertEqual([x['way'] for x in T.ramp_ways(self.track([(229, 12), (300, 40), (180, 500)]))], ['in'])
+        f = self.track([(229, 60), (180, 500)])
+        jumped = [r for r in f if not 1060 < r[0] < 1190]      # no fixes from the ramp to 60 m out
+        self.assertEqual([x['way'] for x in T.ramp_ways(jumped)], ['in'])
+        self.assertEqual(T.ramp_ways(self.track([(229, 100), (49, 100)])), [])
+        self.assertEqual(T.ramp_ways([]), [])
+
+    def test_the_fixes_come_in_any_order_and_twice(self):
+        f = self.track([(100, 60), (90, 500)])
+        w = T.ramp_ways(f[200:] + f[:250])
+        self.assertEqual(w, T.ramp_ways(f))
+        self.assertLess(abs(w[0]['deg'] - 100), 4)
+
+
 class TestWhatIsSent(unittest.TestCase):
     def test_the_track_and_the_arch_spots_stay_on_the_pc(self):
         s = {'trip': '30Nov26_Trip', 'files': [{'file': 'x'}], 'trolling_min': 300,
              'track': [[-80.7, 34.3, 30.0, 1], [-80.71, 34.31, 31.0, 2]], 'arch_spots': [[-80.7, 34.3, 28, 1]],
              'depths': {'cell_m': 10, 'pts': [[-80.7, 34.3, 30.0, 4]]}, 'bites': [{'kind': 'catch'}]}
+        # a stretch with no fix is left out, and a NaN is never sent: the page could not read the trip at all (12/22)
+        gap = T.trip_record({**s, 'track': s['track'] + [[None, None, None, 3]]})[0]
+        self.assertEqual(len(gap['along']), 2)
+        self.assertRaises(ValueError, T.trip_record, {**s, 'track': [[float('nan'), float('nan'), None, 3]]})
         rec, body = T.trip_record(s)
         self.assertNotIn('track', rec)
         self.assertNotIn('arch_spots', rec)
