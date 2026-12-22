@@ -41,9 +41,8 @@ EVERY RULE BELOW WAS MEASURED ON HIS OWN RECORDINGS, and each says where:
     a pod, not one fish: every fish arch on his screens was 0.1-0.6 ft a ping, every bait mass 1.0-4.7. A solid arch
     is also seen across 30 degrees or more (the ground the boat covered over it, against its depth), so it means the same
     at 1 mph as at 2: his "smaller ones" at 14:32 were seen across 8-28 degrees, the arches in the minute before his
-    striper 31-34. Marks now count from 1 ft off the bottom, not 2: the arches sitting 1-2 ft over it were fish on his
-    screens, with nothing of the bottom's own in that foot. A bottom that jumps more than 3 ft in one ping and comes
-    back is the bait read as the bottom (his 15:06), and those pings have no bottom.
+    striper 31-34. A bottom that jumps more than 3 ft in one ping and comes back is the bait read as the bottom (his
+    15:06), and those pings have no bottom.
   - WHERE THEY SAT is said plainly as well: depth and height off the bottom as quartiles, and the share within 6 ft of
     the bottom, for all marks and for the solid arches (11/9: a median 29 ft, 6 ft off the bottom).
   - PER VOLUME OF WATER. The beam is narrow at the transducer and wide at depth, so a layer at 20 ft
@@ -398,14 +397,16 @@ SOLID_PINGS = 15
 #    all fish and smaller ones at that": 8-28 degrees. The arches in the minute before his striper at 14:03: 31-34.
 #    SOLID_PINGS stays as the floor for a whole arch, not a fragment (close to the surface the cone is so narrow that
 #    any tick is seen across a wide angle).
-#  - BOTTOM_GAP_FT: marks count from this far over the bottom. 2 ft until 12/22; the arches 1-2 ft over it were fish on
-#    his 14:32 and 15:04 screens, with nothing of the bottom's own drawn in that foot.
+#  - BOTTOM_GAP_FT: marks count from this far over the bottom, 2 ft as on 11/9. The arches 1-2 ft over it were fish on
+#    his 14:32 and 15:04 screens, over Wateree's bare bottom, and 1 ft was tried; on Moultrie's 12/21, where brush
+#    stands on the humps, it took the solid arches from 17 to 49, 86% of them within 6 ft of the bottom (from 59%) and
+#    the middle of them from 34 ft to 42. Left at 2 ft until the 1-2 ft band is checked against his screens over brush.
 #  - JUMP_FT, JUMP_BACK_S: a bottom that moves more than JUMP_FT in one ping (about 0.1 m of water at 2 mph; no lake
 #    bottom is a wall like that) and comes back within JUMP_BACK_S is something else read as the bottom: 15:06:10,
 #    30.0 to 11.2 ft for 6 s under a bait ball; 13:39:56, 22.6 to 12.7 for 1 s; 11:07:16, 26.6 to 14.2 for 3 s.
 MAX_THICK_FT = 0.75
 SOLID_DEG = 30.0
-BOTTOM_GAP_FT = 1.0
+BOTTOM_GAP_FT = 2.0
 JUMP_FT = 3.0
 JUMP_BACK_S = 30.0
 

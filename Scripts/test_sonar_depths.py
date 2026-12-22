@@ -236,14 +236,14 @@ class ScreenMarks(unittest.TestCase):
         self.assertFalse([m for m in marks if 195 <= m[0] <= 245 and 14 < m[1] < 17])
         self.assertFalse([m for m in marks if 395 <= m[0] <= 425 and m[4] > SD.MAX_TALL_FT])
 
-    def test_nothing_within_a_foot_of_the_bottom_and_a_fish_two_feet_over_it_counts(self):
-        """1 ft since 12/22 (2 until then): the arches 1-2 ft over the bottom were fish on his screens."""
+    def test_nothing_within_two_feet_of_the_bottom(self):
+        """2 ft, as on 11/9: 1 ft took Moultrie's 12/21 solid arches from 17 to 49, nearly all on the brushy bottom."""
         Z, S, D, t = water()
-        S[300:330, (Z > 39.3) & (Z < 39.6)] = 3000.0   # under a foot off the 40 ft bottom
-        S[800:830, (Z > 38.2) & (Z < 38.5)] = 3000.0   # 1.5-1.8 ft off it
+        S[300:330, (Z > 38.5) & (Z < 38.9)] = 3000.0   # 1.1-1.5 ft off the 40 ft bottom
+        S[800:830, (Z > 37.0) & (Z < 37.4)] = 3000.0   # 2.6-3 ft off it
         marks, _, _ = SD.screen_marks(Z, as_column(S), D, t)
-        self.assertFalse([m for m in marks if m[1] > 39.0])
-        self.assertTrue([m for m in marks if 795 <= m[0] <= 835 and 38.0 < m[1] < 38.6])
+        self.assertFalse([m for m in marks if m[1] > 38.0])
+        self.assertTrue([m for m in marks if 795 <= m[0] <= 835 and 36.9 < m[1] < 37.5])
 
     def test_where_they_sat_says_depth_and_height_off_the_bottom(self):
         s = SD.where_they_sat(np.r_[np.full(10, 29.0), np.full(10, 31.0)], np.r_[np.full(15, 6.0), np.full(5, 12.0)])
