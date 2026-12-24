@@ -35,6 +35,8 @@
 // The sweeps laid from where his lines go in (10) and to a turn spot (4) are in
 // where-his-lines-go-in-and-his-turn-spot-set-the-sweeps.test.js since 12/2: this file took close to the suite's 45 s
 // for one file on the GitHub runner, and the Worker deploy waits on the suite.
+// The sweep to a turn spot past a break in the depth line is in a-turn-spot-past-a-break-in-the-depth-line.test.js since
+// 12/24, for the same reason (this file ran 45 s there and was cut off).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -265,22 +267,6 @@ test('the panel, the map, the Water tab and the sync carry the held sweeps, the 
   assert.match(ui, /landings, turnSpots, linesIn,/);
   assert.match(read('js/modules/cloud-sync.js'), /turn: 'settings',/);
   assert.match(read('js/utils/autopilot-route.js'), /p\.closed = !p\.again && !p\.sweep;/);
-});
-
-test('the sweep to his turn spot is laid though the depth line breaks on the way there', () => {
-  // the 35 and 45 ft water broken by 2 km of 60 ft across the whole of it, between where the lines go in and his spot
-  const lake = [band(B10, B20, 10), band(B20, B35, 20),
-    band([-79.996, 33.203, -79.984, 33.28], [-79.993, 33.206, -79.987, 33.2795], 35), band([-79.993, 33.206, -79.987, 33.2795], null, 45),
-    band([-79.996, 33.30, -79.984, 33.327], [-79.993, 33.3005, -79.987, 33.324], 35), band([-79.993, 33.3005, -79.987, 33.324], null, 45),
-    band([-79.996, 33.28, -79.984, 33.30], null, 60), band(HUMP, null, 12)];
-  const d = lay({ daFeatures: lake, turnSpots: [{ id: 'past-the-deep', at: [-79.99, 33.31] }] });
-  const a = d.areas[0];
-  assert.ok(a.sweeps);
-  const toSpot = a.laps.find((l) => l.sweep && l.sweep.turnSpot && l.sweep.turnSpot.id === 'past-the-deep');
-  assert.ok(toSpot, 'the sweep to his spot');
-  assert.ok(toSpot.sweep.held, 'held');
-  const far = toSpot.legs[0].coords.at(-1);
-  assert.ok(metres(far, [-79.99, 33.31]) < 500, `turns ${Math.round(metres(far, [-79.99, 33.31]))} m from his spot`);
 });
 
 test('a day whose sweeps can only go one way says so, and offers no other way at the pass', () => {
