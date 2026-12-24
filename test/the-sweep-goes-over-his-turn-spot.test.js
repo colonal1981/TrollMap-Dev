@@ -11,7 +11,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { layAreas, runCrankbaits, spotsOffSaid, overSpotSaid, optionLines, SPOT_PAST_M } from '../js/modules/plan-areas.js';
+import { layAreas, runCrankbaits, lineOverFish, spotsOffSaid, overSpotSaid, optionLines, SPOT_PAST_M } from '../js/modules/plan-areas.js';
 import { TACKLE_INVENTORY } from '../js/data/tackle-inventory.js';
 import { metres } from '../js/utils/autopilot-route.js';
 
@@ -69,4 +69,27 @@ test('where his crankbaits run deeper than the water at the spot, the sweep stay
   assert.ok(lap);
   assert.ok(lap.legs.every((l) => l.held.shallowestFt >= 27));
   assert.match(spotsOffSaid(day), /The sweep passes \d+ yards off your turn spot at 33\.22100, -79\.98850/);
+});
+
+// The same evening, his spot set 150 yards past the fish: "doesn't look like it wants to go over the fish". The way out came at
+// the spot from the drop-off, 60-100 m wide of them.
+test('his fish by the spot: the way out runs the line over them and on to his spot', () => {
+  const fishAt = [[-79.9885, 33.2160], [-79.98855, 33.2170], [-79.9886, 33.2171], [-79.9887, 33.2180], [-79.9915, 33.2175], [-79.98, 33.21]];
+  const at = [-79.9891, 33.2192];
+  const day = lay(at, { fishAt });
+  const lap = day.areas[0].laps.find((l) => l.sweep && l.sweep.turnSpot);
+  const out = lap.legs.find((l) => l.half === 'out').coords;
+  for (const f of fishAt.slice(0, 4)) assert.ok(off(out, f) < 25, `${off(out, f).toFixed(0)} m off the fish at ${f}`);
+  assert.ok(off(out, at) < 1, `${off(out, at).toFixed(1)} m off his spot`);
+  assert.equal(lap.sweep.turnSpot.fishN, 4);
+  assert.match(overSpotSaid(day.areas[0].laps), /where the chart has 24 ft, going over 4 of your fish there/);
+});
+
+test('the line over the most of them, cut to its first and last fish, its far end the one by the spot', () => {
+  const L = lineOverFish([[-80, 33.2], [-80, 33.202], [-80.0001, 33.201], [-80.003, 33.201]], [-80, 33.21]);
+  assert.equal(L.n, 3);
+  assert.ok(L.B[1] > L.A[1] && Math.abs(L.B[1] - 33.202) < 1e-5 && Math.abs(L.A[1] - 33.2) < 1e-5);
+  const one = lineOverFish([[-80, 33.2]], [-80, 33.21]);
+  assert.deepEqual([one.n, one.A, one.B], [1, [-80, 33.2], [-80, 33.2]]);
+  assert.equal(lineOverFish([], [-80, 33.21]), null);
 });

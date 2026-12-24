@@ -1121,7 +1121,12 @@ export function layAreas(o) {
    * fish he set it for: "you realize that i have to actually troll directly over that water and not turn around before
    * it right?". The six came from 24-29 ft and the sweep never goes over water under the reports' 28, so it turned at the
    * edge. His spot is his word on that water: within TURN_SPOT_REACH_M of it the floor is his steering band under the spot's
-   * own water. The way out goes over the spot itself and SPOT_PAST_M on, and turns there. Only where the sweep as laid
+   * own water. The way out goes over the spot itself and SPOT_PAST_M on, and turns there.
+   *
+   * OVER HIS FISH BY THE SPOT ON THE WAY (the same evening). He set it past the six, where he turns, and the way out came at
+   * it from the drop-off, 60-100 m wide of them: "doesn't look like it wants to go over the fish". So where he has caught the
+   * day's fish within that reach of his spot, on any date, the way out lines up on the straight line over the most of them
+   * (lineOverFish()), runs it, and goes on to his spot where that lies ahead. Only where the sweep as laid
    * misses the spot (SPOT_MISS_M): his two on Wateree are passed at 5 and 11 m, and going the last of it there would have
    * put his baits over 15 ft water.
    * {out, ho (the held options with the floor let down there), floorFt} or null where the water will not hold it.
@@ -1129,53 +1134,89 @@ export function layAreas(o) {
   const overSpot = (out, at, C, ho) => {
     const q = out.coords, own = C.shallowAt(at);
     if (!Number.isFinite(own)) return null;
-    // where the way out may leave its line for the spot, and its heading there: where it last comes within reach of the spot,
-    // and sooner, every half that reach back to three times it (mine). Ryan drew it leaving the drop-off about 850 m out
-    // and going straight up over the fish. Of the ways that hold, the shortest: the straightest to the spot.
-    const cuts = [];
-    let far = TURN_SPOT_REACH_M;
-    for (let k = q.length - 1; k > 0 && far <= 3 * TURN_SPOT_REACH_M; k--) {
-      const A = q[k - 1], B = q[k], m = metresBetween(A, B), steps = Math.max(1, Math.ceil(m / 10));
-      for (let t = steps; t >= 0 && far <= 3 * TURN_SPOT_REACH_M; t--) {
-        const p = [A[0] + ((B[0] - A[0]) * t) / steps, A[1] + ((B[1] - A[1]) * t) / steps];
-        if (metresBetween(p, at) < far) continue;
-        cuts.push({ k, p, brg: Math.atan2((B[0] - A[0]) * mPerDegLon(A[1]), (B[1] - A[1]) * M_PER_DEG_LAT) });
-        far += TURN_SPOT_REACH_M / 2;
+    const brgOf = (a, b) => Math.atan2((b[0] - a[0]) * mPerDegLon(a[1]), (b[1] - a[1]) * M_PER_DEG_LAT);
+    const inReach = (p, to) => metresBetween(p, to) <= TURN_SPOT_REACH_M;
+    const baits = Math.max(1, fin(o.baitFloorFt) ? Number(o.baitFloorFt) : 0);
+    const least = Math.max(baits, Math.min(heldFloor, Math.floor(own)) - steer);
+    // his fish by the spot, in water his crankbaits clear, and the straight line over the most of them
+    const line = lineOverFish((o.fishAt || []).filter((f) => Array.isArray(f) && inReach(f, at) && C.shallowAt(f) >= baits), at);
+    let under = Infinity, fishFt = Infinity;
+    if (line) {
+      const k = Math.max(1, Math.ceil(metresBetween(line.A, line.B) / 5));
+      for (let t = 0; t <= k; t++) {
+        const v = C.shallowAt([line.A[0] + ((line.B[0] - line.A[0]) * t) / k, line.A[1] + ((line.B[1] - line.A[1]) * t) / k]);
+        under = Math.min(under, Number.isFinite(v) ? v : -Infinity);
       }
+      for (const f of [line.A, line.B]) fishFt = Math.min(fishFt, C.shallowAt(f));
     }
-    const to = G.cellOf(at);
-    if (!cuts.length || to < 0) return null;
-    // and never shallower than his crankbaits run (baitFloorFt), as anywhere on the sweep
-    const fl = Math.max(1, fin(o.baitFloorFt) ? Number(o.baitFloorFt) : 0, Math.min(heldFloor, Math.floor(own)) - steer);
-    const lift = (f, up) => (p) => { const v = f(p); return v >= fl && v < up && metresBetween(p, at) <= TURN_SPOT_REACH_M ? up : v; };
-    const h2 = { ...ho, shallowAt: lift(C.shallowAt, heldFloor), depthAt: lift(C.depthAt, lineA) };
-    const cost = new Float64Array(n()).fill(Infinity);
-    for (let k = 0; k < n(); k++) if (G.d[k] >= heldFloor || (G.d[k] >= fl && metresBetween(G.lonLat(k), at) <= TURN_SPOT_REACH_M)) cost[k] = 1;
-    cost[to] = 1;
-    let best = null;
-    for (const cut of cuts) {
-      const from = G.cellOf(cut.p);
-      if (from < 0) continue;
-      const was = cost[from]; cost[from] = 1;
-      const sp = shortestFrom(G, cost, from, { dst: to });
-      const way = sp.prev[to] >= 0 ? pathTo(sp.prev, from, to) : null;
-      cost[from] = was;
-      if (!way || way.length < 2) continue;
-      const h = heldLineEased([cut.p, ...way.slice(1, -1).map(G.lonLat), at], { ...h2, startBrg: cut.brg });
-      if (!h) continue;
-      const a = h.coords[h.coords.length - 2], brg = Math.atan2((at[0] - a[0]) * mPerDegLon(at[1]), (at[1] - a[1]) * M_PER_DEG_LAT);
-      let past = null;
-      for (let m = SPOT_PAST_M; m > 0 && !past; m -= 10) {
-        const p = [at[0] + (Math.sin(brg) * m) / mPerDegLon(at[1]), at[1] + (Math.cos(brg) * m) / M_PER_DEG_LAT];
-        let ok = true;
-        for (let t = 0; t <= 4 && ok; t++) ok = h2.shallowAt([at[0] + ((p[0] - at[0]) * t) / 4, at[1] + ((p[1] - at[1]) * t) / 4]) >= heldFloor;
-        if (ok && farTurns(p, brg, { ...h2, rangeFt: backRange }).length) past = p;
+    // his spot ahead of the fish where it can be, so the way out runs over them on its way to it; else the other way round;
+    // else over the spot alone
+    const passes = [...(line ? [[line.A, line.B], [line.B, line.A]] : []), [at, at]];
+    for (const [A, B] of passes) {
+      // over his fish the floor is the water they came from, no more than his steering band under it
+      const fish = A !== at;
+      const fl = fish ? Math.max(baits, Math.min(least, Math.floor(Math.max(under, fishFt - steer)))) : least;
+      const near = (p) => inReach(p, at) || inReach(p, A) || inReach(p, B);
+      const lift = (f, up) => (p) => { const v = f(p); return v >= fl && v < up && near(p) ? up : v; };
+      const h2 = { ...ho, shallowAt: lift(C.shallowAt, heldFloor), depthAt: lift(C.depthAt, lineA) };
+      const clear = (a, b) => {
+        const k = Math.max(1, Math.ceil(metresBetween(a, b) / 10));
+        for (let t = 0; t <= k; t++) if (!(h2.shallowAt([a[0] + ((b[0] - a[0]) * t) / k, a[1] + ((b[1] - a[1]) * t) / k]) >= heldFloor)) return false;
+        return true;
+      };
+      const run = metresBetween(A, B) >= SPOT_MISS_M ? brgOf(A, B) : null;
+      if (run != null && !clear(A, B)) continue;
+      // where the way out may leave its line, and its heading there: where it last comes within reach of where it is going,
+      // and sooner, every half that reach back to three times it (mine). Ryan drew it leaving the drop-off about 850 m out
+      // and going straight up over the fish. Of the ways that hold, the shortest: the straightest.
+      const cuts = [];
+      let far = TURN_SPOT_REACH_M;
+      for (let k = q.length - 1; k > 0 && far <= 3 * TURN_SPOT_REACH_M; k--) {
+        const P = q[k - 1], Q = q[k], m = metresBetween(P, Q), steps = Math.max(1, Math.ceil(m / 10));
+        for (let t = steps; t >= 0 && far <= 3 * TURN_SPOT_REACH_M; t--) {
+          const p = [P[0] + ((Q[0] - P[0]) * t) / steps, P[1] + ((Q[1] - P[1]) * t) / steps];
+          if (metresBetween(p, A) < far) continue;
+          cuts.push({ k, p, brg: brgOf(P, Q) });
+          far += TURN_SPOT_REACH_M / 2;
+        }
       }
-      if (!past) continue;
-      const line = lineOf([...q.slice(0, cut.k), ...h.coords, past], h2);
-      if (!best || line.lengthM < best.line.lengthM) best = { line, deg: h.maxTurnDeg };
+      const to = G.cellOf(A);
+      if (!cuts.length || to < 0) continue;
+      const cost = new Float64Array(n()).fill(Infinity);
+      for (let k = 0; k < n(); k++) if (G.d[k] >= heldFloor || (G.d[k] >= fl && near(G.lonLat(k)))) cost[k] = 1;
+      cost[to] = 1;
+      let best = null;
+      for (const cut of cuts) {
+        const from = G.cellOf(cut.p);
+        if (from < 0) continue;
+        const was = cost[from]; cost[from] = 1;
+        const sp = shortestFrom(G, cost, from, { dst: to });
+        const way = sp.prev[to] >= 0 ? pathTo(sp.prev, from, to) : null;
+        cost[from] = was;
+        if (!way || way.length < 2) continue;
+        const h = heldLineEased([cut.p, ...way.slice(1, -1).map(G.lonLat), A], { ...h2, startBrg: cut.brg, ...(run != null ? { endBrg: run } : {}) });
+        if (!h) continue;
+        const pts = h.coords.slice();
+        if (run != null) pts.push(B);
+        let brg = brgOf(pts[pts.length - 2], pts[pts.length - 1]);
+        // on from the fish to his spot, where it lies ahead within a held line's eased nudge and the water holds
+        if (fish && metresBetween(B, at) >= 10) {
+          const on = brgOf(B, at);
+          if (angDiff(on, brg) <= (HELD_MAX_TURN_DEG * Math.PI) / 180 && clear(B, at)) { pts.push(at); brg = on; }
+        }
+        const end = pts[pts.length - 1];
+        let past = null;
+        for (let m = SPOT_PAST_M; m > 0 && !past; m -= 10) {
+          const p = [end[0] + (Math.sin(brg) * m) / mPerDegLon(end[1]), end[1] + (Math.cos(brg) * m) / M_PER_DEG_LAT];
+          if (clear(end, p) && farTurns(p, brg, { ...h2, rangeFt: backRange }).length) past = p;
+        }
+        if (!past) continue;
+        const L = lineOf([...q.slice(0, cut.k), ...pts, past], h2);
+        if (!best || L.lengthM < best.L.lengthM) best = { L, deg: h.maxTurnDeg };
+      }
+      if (best) return { out: { ...best.L, maxTurnDeg: Math.max(out.maxTurnDeg || 0, best.deg) }, ho: h2, floorFt: fl, fishN: fish ? line.n : 0 };
     }
-    return best ? { out: { ...best.line, maxTurnDeg: Math.max(out.maxTurnDeg || 0, best.deg) }, ho: h2, floorFt: fl } : null;
+    return null;
   };
   const heldLap = (c, T, path, pre = {}) => {
     if (!Array.isArray(path) || path.length < 2) return null;
@@ -1185,11 +1226,11 @@ export function layAreas(o) {
     let ho = { rangeFt: outRange, floorFt: heldFloor, depthAt: C.depthAt, shallowAt: C.shallowAt };
     let out = pre.out || heldLineEased(spine, ho);
     if (!out) return null;
-    let legFloor = heldFloor;
+    let legFloor = heldFloor, overFish = 0;
     if (pre.over) {
       const ov = overSpot(out, pre.over, C, ho);
       if (!ov) return null;
-      out = ov.out; ho = ov.ho; legFloor = ov.floorFt;
+      out = ov.out; ho = ov.ho; legFloor = ov.floorFt; overFish = ov.fishN;
     }
     // the way back starts across his turn's width from the far end (farTurns()), and runs back beside the way out over the
     // deeper part of the range, never touching it but where it comes in, and no nearer it than his tightest turn is wide
@@ -1268,7 +1309,7 @@ export function layAreas(o) {
     const m = out.lengthM + backLeg.lengthM;
     const wideM = Math.round(wideTurns(legs).legs.reduce((a, l) => a + l.lengthM, 0));
     return { lineFt: c.lineFt, legs, m: wideM, laidM: m, start: out.coords[0], end: back.coords[back.coords.length - 1],
-             minutes: Math.round(minutesFor(wideM, TROLL_MPH)), structure: 0, held: true };
+             minutes: Math.round(minutesFor(wideM, TROLL_MPH)), structure: 0, held: true, ...(overFish ? { overFish } : {}) };
   };
   /** The sweeps from `E` as laps, each with what its far end offers ({arm, farEnd, farther, cross}). */
   /**
@@ -1346,7 +1387,7 @@ export function layAreas(o) {
         arm: c.arm, lineFt: c.lineFt, outM: Math.round(c.alongM), farEnd: farAt, start: lap.held && lap.start ? lap.start : G.lonLat(c.S),
         // held over the range, never under the floor (plan-held.js); where his turn spot set the far end, which
         held: !!lap.held, rangeFt: heldRange, outRangeFt: outRange, backRangeFt: backRange, floorFt: heldFloor, turnSpot: c.spot ? { at: c.spot.at, id: c.spot.id || null, ...(shortOf != null ? { shortM: shortOf } : {}),
-          ...(over ? { overFt: Math.min(...lap.legs.map((l) => l.held.shallowestFt)) } : {}) } : null,
+          ...(over ? { overFt: Math.min(...lap.legs.map((l) => l.held.shallowestFt)), ...(lap.overFish ? { fishN: lap.overFish } : {}) } : {}) } : null,
         // the floor set by his crankbaits, not the reports' water (12/21): which bait
         ...(baitFloor != null && o.baitFloorBait ? { floorBait: String(o.baitFloorBait) } : {}),
         farther: fl ? { coords: lapLine(fl), lengthM: fl.m, minutes: fl.minutes, outM: Math.round(c.farther.alongM), farEnd: G.lonLat(c.farther.T) } : null,
@@ -2033,9 +2074,11 @@ export function landingSaid(l) {
 
 /** Of a sweep that goes over his turn spot (overSpot()): the water there, where it is under the sweeps' floor. */
 export function overSpotSaid(laps) {
-  const at = (laps || []).map((l) => l.sweep && l.sweep.turnSpot && Number.isFinite(l.sweep.turnSpot.overFt)
-    && l.sweep.turnSpot.overFt < l.sweep.floorFt ? l.sweep.turnSpot.overFt : null).filter((v) => v != null);
-  return at.length ? `, but by your turn spot, where the chart has ${Math.floor(Math.min(...at))} ft` : '';
+  const spots = (laps || []).filter((l) => l.sweep && l.sweep.turnSpot && Number.isFinite(l.sweep.turnSpot.overFt)).map((l) => ({ ...l.sweep.turnSpot, floorFt: l.sweep.floorFt }));
+  const low = spots.filter((s) => s.overFt < s.floorFt).map((s) => s.overFt), fish = Math.max(0, ...spots.map((s) => s.fishN || 0));
+  const overFish = fish ? `over ${fish} of your fish there` : '';
+  return (low.length ? `, but by your turn spot, where the chart has ${Math.floor(Math.min(...low))} ft` : '')
+    + (overFish ? `${low.length ? ', going ' : '; by your turn spot it goes '}${overFish}` : '');
 }
 
 /** His turn spots that no sweep from his landing turns at, or that one turns short of, in words, or ''. */
@@ -2050,6 +2093,36 @@ export function spotsOffSaid(day) {
     .map((s) => `Your turn spot at ${Number(s.at[1]).toFixed(5)}, ${Number(s.at[0]).toFixed(5)} is not used: the sweeps have no way to `
       + `${Math.round(s.waterFt[0])}-${Math.round(s.waterFt[1])} ft water by it from where the lines go in, or your other spot already turns that way.`)]
     .join(' ');
+}
+
+/**
+ * THE STRAIGHT LINE OVER THE MOST OF HIS FISH: of the lines through each two of them, the one with the most within
+ * SPOT_MISS_M of it, then the one they lie nearest; cut to the first and last of those. `toward`: B is the end nearer it.
+ * One fish, or several at one place: A and B are both there. {A, B, n} or null with no fish. Pure.
+ */
+export function lineOverFish(fish, toward) {
+  const F = (fish || []).filter((f) => Array.isArray(f) && f.every(Number.isFinite));
+  if (!F.length) return null;
+  const kx = mPerDegLon(F[0][1]), xy = F.map((f) => [(f[0] - F[0][0]) * kx, (f[1] - F[0][1]) * M_PER_DEG_LAT]);
+  let best = null;
+  for (let i = 0; i < F.length; i++) for (let j = i; j < F.length; j++) {
+    const dx = xy[j][0] - xy[i][0], dy = xy[j][1] - xy[i][1], len = Math.hypot(dx, dy);
+    if (j > i && len < SPOT_MISS_M) continue;
+    const ux = len ? dx / len : 0, uy = len ? dy / len : 0;
+    let n = 0, sum = 0, lo = Infinity, hi = -Infinity;
+    for (const p of xy) {
+      const px = p[0] - xy[i][0], py = p[1] - xy[i][1];
+      const off = len ? Math.abs(px * uy - py * ux) : Math.hypot(px, py);
+      if (off > SPOT_MISS_M) continue;
+      const t = px * ux + py * uy;
+      n++; sum += off; lo = Math.min(lo, t); hi = Math.max(hi, t);
+    }
+    if (!best || n > best.n || (n === best.n && sum < best.sum)) best = { i, n, sum, ux, uy, lo, hi };
+  }
+  const at = (t) => [F[0][0] + (xy[best.i][0] + best.ux * t) / kx, F[0][1] + (xy[best.i][1] + best.uy * t) / M_PER_DEG_LAT];
+  const P = at(best.lo), Q = at(best.hi);
+  const flip = Array.isArray(toward) && metresBetween(P, toward) < metresBetween(Q, toward);
+  return { A: flip ? Q : P, B: flip ? P : Q, n: best.n };
 }
 
 /** An option's timeline in words, one line a step. */

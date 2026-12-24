@@ -1531,6 +1531,8 @@ export async function trollForMe(opts = {}) {
       offsetFt: T.offsetFt || 0, places, waterFt, fishFt: RA ? RA.fishFt : (rep && rep.fishFt) || null,
       windowMin: T.windowMin, stopMin: stopsWanted() * DEFAULT_STOP_MIN, cranks: runCrankbaits(TACKLE_INVENTORY),
       marks: T.spots, launchTime: T.launchTime, landings, turnSpots, linesIn,
+      // his fish of the day's species on this water, any date: a sweep going over his turn spot goes over the ones by it
+      fishAt: catchesOnThisWater().map((c) => [parseFloat(c.lon), parseFloat(c.lat)]),
       ...(withBait && bait ? { baitFloorFt: bait.ft, baitFloorBait: bait.bait } : {}),
     });
     try {
