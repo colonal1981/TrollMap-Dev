@@ -33,7 +33,7 @@ import { state } from '../core/state.js';
 import { LOOP_COLORS, TRANSIT_COLOR } from './plan-to-timeline.js';
 import { turnsReached } from './plan-troll-loop.js';
 import { findWater, trollForMe, buildFromPicked, loopForMap, riverHere, optionShapeSaid, bandFromSaid, layAreaOption } from './plan-water-ui.js';
-import { optionLines, RUN_MPH, hm, landingSaid, areaCountSaid, spotsOffSaid } from './plan-areas.js';
+import { optionLines, RUN_MPH, hm, landingSaid, areaCountSaid, spotsOffSaid, overSpotSaid } from './plan-areas.js';
 import { optionColor, optionBadge } from './plan-tracks.js';
 import { turnSpotRecord, turnSpotsFor, linesInRecordFor, launchRecordFor, loadTurnSpots, saveTurnSpot, deleteTurnSpot, TURN_KIND, LINES_IN_KIND, LAUNCH_KIND } from './turn-spots.js';
 
@@ -695,7 +695,7 @@ function areasBar(loop, snap) {
   const how = sw
     ? `The day is sweeps from where ${S.linesIn ? 'you put the lines in' : 'the lines go in'}, ${both ? 'one way then the other' : 'the same way each time (none could be laid the other way from there)'}`
       + `${held ? `, in straight legs, out over ${held.outRangeFt[0]}–${held.outRangeFt[1]} ft and back beside it over `
-      + `${held.backRangeFt[0]}–${held.backRangeFt[1]} ft, never over water under ${held.floorFt} ft` : ''}. `
+      + `${held.backRangeFt[0]}–${held.backRangeFt[1]} ft, never over water under ${held.floorFt} ft${overSpotSaid(sw.laps)}` : ''}. `
       + `<b style="color:#e8eff4">Click the water where you turn</b> going one way, and the sweeps that way turn there from this landing, `
       + `or where you put your lines in`
       + `${spots || S.linesIn ? ` (${[spots ? plural(spots, 'turn spot') : '', S.linesIn ? 'where your lines go in' : ''].filter(Boolean).join(' and ')} set: click a flag to take it off)` : ''}.`

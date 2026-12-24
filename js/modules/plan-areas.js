@@ -45,7 +45,7 @@ import { HAND_STEER_BAND_FT } from './plan-tracks.js';
 import { LURE_KNOWLEDGE, ratedDepthOf } from '../data/lure-knowledge.js';
 import { wideTurnsOnLegs, wideRing, sharedPoint, ringStartingAt, shallowestAlong } from './plan-turns.js';
 import { SAME_WAY_DEG } from './turn-spots.js';
-import { corridorOf, distanceFrom, heldLine, heldLineEased, heldEaseSteps, farTurns, turnSooner, rangeAlong, HELD_STEP_M, HELD_MAX_TURN_DEG, BESIDE_MAX_M } from './plan-held.js';
+import { corridorOf, distanceFrom, heldLine, heldLineEased, heldEaseSteps, farTurns, turnSooner, rangeAlong, lineOf, HELD_STEP_M, HELD_MAX_TURN_DEG, BESIDE_MAX_M } from './plan-held.js';
 
 /**
  * An area is the water within this of the place a report names: 1.5 miles. It was 3/4 mile, and in front of Pinopolis
@@ -106,6 +106,13 @@ const SWEEP_R_M = SWEEP_OUT_M + SWEEP_FARTHER_M + 500;
  * of its line's path plus half as much again (plan-held.js, HELD_ACROSS_M 300).
  */
 export const TURN_SPOT_REACH_M = 450;
+/**
+ * How far past his turn spot the sweep goes straight on before it turns, so the baits come over the spot too and are not
+ * swung off it by the turn: 120 ft, the longest line he lets out behind the boat (plan-prompt.js, fitInlineWeight()).
+ */
+export const SPOT_PAST_M = 36.6;
+/** A sweep passing his turn spot farther off than this misses it (mine: one cell of the planner's grid). */
+export const SPOT_MISS_M = 25;
 /**
  * His turn spots are his sweeps' from his landing: they set the far ends of the area there (where his lines go in, or the
  * area at the ramp itself) wherever they are; of another area only where its sweeps go out no farther than this from the
@@ -1109,14 +1116,81 @@ export function layAreas(o) {
       return corridorOf(o.daFeatures, lines, { offsetFt: o.offsetFt, keepOut: o.koFeatures, shore: coveCrossesShore ? [] : o.shoreFeatures });
     } catch (_) { return null; }
   };
+  /**
+   * OVER HIS TURN SPOT, NOT SHORT OF IT (12/24). Ryan, shown the sweep to his spot on Moultrie's flat turning 130 m off the
+   * fish he set it for: "you realize that i have to actually troll directly over that water and not turn around before
+   * it right?". The six came from 24-29 ft and the sweep never goes over water under the reports' 28, so it turned at the
+   * edge. His spot is his word on that water: within TURN_SPOT_REACH_M of it the floor is his steering band under the spot's
+   * own water. The way out goes over the spot itself and SPOT_PAST_M on, and turns there. Only where the sweep as laid
+   * misses the spot (SPOT_MISS_M): his two on Wateree are passed at 5 and 11 m, and going the last of it there would have
+   * put his baits over 15 ft water.
+   * {out, ho (the held options with the floor let down there), floorFt} or null where the water will not hold it.
+   */
+  const overSpot = (out, at, C, ho) => {
+    const q = out.coords, own = C.shallowAt(at);
+    if (!Number.isFinite(own)) return null;
+    // where the way out may leave its line for the spot, and its heading there: where it last comes within reach of the spot,
+    // and sooner, every half that reach back to three times it (mine). Ryan drew it leaving the drop-off about 850 m out
+    // and going straight up over the fish. Of the ways that hold, the shortest: the straightest to the spot.
+    const cuts = [];
+    let far = TURN_SPOT_REACH_M;
+    for (let k = q.length - 1; k > 0 && far <= 3 * TURN_SPOT_REACH_M; k--) {
+      const A = q[k - 1], B = q[k], m = metresBetween(A, B), steps = Math.max(1, Math.ceil(m / 10));
+      for (let t = steps; t >= 0 && far <= 3 * TURN_SPOT_REACH_M; t--) {
+        const p = [A[0] + ((B[0] - A[0]) * t) / steps, A[1] + ((B[1] - A[1]) * t) / steps];
+        if (metresBetween(p, at) < far) continue;
+        cuts.push({ k, p, brg: Math.atan2((B[0] - A[0]) * mPerDegLon(A[1]), (B[1] - A[1]) * M_PER_DEG_LAT) });
+        far += TURN_SPOT_REACH_M / 2;
+      }
+    }
+    const to = G.cellOf(at);
+    if (!cuts.length || to < 0) return null;
+    // and never shallower than his crankbaits run (baitFloorFt), as anywhere on the sweep
+    const fl = Math.max(1, fin(o.baitFloorFt) ? Number(o.baitFloorFt) : 0, Math.min(heldFloor, Math.floor(own)) - steer);
+    const lift = (f, up) => (p) => { const v = f(p); return v >= fl && v < up && metresBetween(p, at) <= TURN_SPOT_REACH_M ? up : v; };
+    const h2 = { ...ho, shallowAt: lift(C.shallowAt, heldFloor), depthAt: lift(C.depthAt, lineA) };
+    const cost = new Float64Array(n()).fill(Infinity);
+    for (let k = 0; k < n(); k++) if (G.d[k] >= heldFloor || (G.d[k] >= fl && metresBetween(G.lonLat(k), at) <= TURN_SPOT_REACH_M)) cost[k] = 1;
+    cost[to] = 1;
+    let best = null;
+    for (const cut of cuts) {
+      const from = G.cellOf(cut.p);
+      if (from < 0) continue;
+      const was = cost[from]; cost[from] = 1;
+      const sp = shortestFrom(G, cost, from, { dst: to });
+      const way = sp.prev[to] >= 0 ? pathTo(sp.prev, from, to) : null;
+      cost[from] = was;
+      if (!way || way.length < 2) continue;
+      const h = heldLineEased([cut.p, ...way.slice(1, -1).map(G.lonLat), at], { ...h2, startBrg: cut.brg });
+      if (!h) continue;
+      const a = h.coords[h.coords.length - 2], brg = Math.atan2((at[0] - a[0]) * mPerDegLon(at[1]), (at[1] - a[1]) * M_PER_DEG_LAT);
+      let past = null;
+      for (let m = SPOT_PAST_M; m > 0 && !past; m -= 10) {
+        const p = [at[0] + (Math.sin(brg) * m) / mPerDegLon(at[1]), at[1] + (Math.cos(brg) * m) / M_PER_DEG_LAT];
+        let ok = true;
+        for (let t = 0; t <= 4 && ok; t++) ok = h2.shallowAt([at[0] + ((p[0] - at[0]) * t) / 4, at[1] + ((p[1] - at[1]) * t) / 4]) >= heldFloor;
+        if (ok && farTurns(p, brg, { ...h2, rangeFt: backRange }).length) past = p;
+      }
+      if (!past) continue;
+      const line = lineOf([...q.slice(0, cut.k), ...h.coords, past], h2);
+      if (!best || line.lengthM < best.line.lengthM) best = { line, deg: h.maxTurnDeg };
+    }
+    return best ? { out: { ...best.line, maxTurnDeg: Math.max(out.maxTurnDeg || 0, best.deg) }, ho: h2, floorFt: fl } : null;
+  };
   const heldLap = (c, T, path, pre = {}) => {
     if (!Array.isArray(path) || path.length < 2) return null;
     const spine = spineOf(path).map(G.lonLat);
-    const C = corridorFor(pre.out ? [spine, pre.out.coords] : [spine]);
+    const C = corridorFor([spine, ...(pre.out ? [pre.out.coords] : []), ...(pre.over ? [[pre.over, pre.over]] : [])]);
     if (!C) return null;
-    const ho = { rangeFt: outRange, floorFt: heldFloor, depthAt: C.depthAt, shallowAt: C.shallowAt };
+    let ho = { rangeFt: outRange, floorFt: heldFloor, depthAt: C.depthAt, shallowAt: C.shallowAt };
     let out = pre.out || heldLineEased(spine, ho);
     if (!out) return null;
+    let legFloor = heldFloor;
+    if (pre.over) {
+      const ov = overSpot(out, pre.over, C, ho);
+      if (!ov) return null;
+      out = ov.out; ho = ov.ho; legFloor = ov.floorFt;
+    }
     // the way back starts across his turn's width from the far end (farTurns()), and runs back beside the way out over the
     // deeper part of the range, never touching it but where it comes in, and no nearer it than his tightest turn is wide
     // (HELD_APART_M) away from there. Of his turns, his usual width first and then wider (12/2: "153m is really wide"),
@@ -1176,7 +1250,7 @@ export function layAreas(o) {
     // none anywhere there: back from the far end itself, and the turn is wideTurns()'s
     const back = got ? got.back : heldLineEased(revFrom(F), backOpts(out));
     if (!back) return null;
-    const held = (h, half) => ({ coords: h.coords, lengthM: h.lengthM, half, edgeFt: heldFloor, lineFt: c.lineFt,
+    const held = (h, half) => ({ coords: h.coords, lengthM: h.lengthM, half, edgeFt: legFloor, lineFt: c.lineFt,
                                  held: { headings: h.headings, legsM: h.legsM, inRange: Math.round(h.inRange * 100) / 100,
                                          shallowestFt: h.shallowestFt, maxTurnDeg: h.maxTurnDeg } });
     // the far end's half circle rides on the way back, ahead of its held line
@@ -1189,6 +1263,8 @@ export function layAreas(o) {
     const outLeg = held(out, 'out');
     if (shortM) outLeg.turnedShortM = shortM;
     const legs = [outLeg, backLeg];
+    // by his spot the floor was let down: what is really under each way, the turn with it
+    if (pre.over) for (const l of legs) l.held.shallowestFt = rangeAlong(l.coords, { rangeFt: heldRange, depthAt: C.depthAt }).shallowestFt;
     const m = out.lengthM + backLeg.lengthM;
     const wideM = Math.round(wideTurns(legs).legs.reduce((a, l) => a + l.lengthM, 0));
     return { lineFt: c.lineFt, legs, m: wideM, laidM: m, start: out.coords[0], end: back.coords[back.coords.length - 1],
@@ -1232,6 +1308,17 @@ export function layAreas(o) {
     const coords = h.coords;
     return { [ca.arm]: piece(coords.slice(kv)), [cb.arm]: piece(coords.slice(0, kv + 1).reverse()) };
   };
+  /** The metres from `pt` to a line. */
+  const offLine = (line, pt) => {
+    let b = Infinity;
+    for (let k = 1; k < line.length; k++) {
+      const A = line[k - 1], B = line[k], kx = mPerDegLon(pt[1]);
+      const ax = (A[0] - pt[0]) * kx, ay = (A[1] - pt[1]) * M_PER_DEG_LAT, bx = (B[0] - pt[0]) * kx, by = (B[1] - pt[1]) * M_PER_DEG_LAT;
+      const dx = bx - ax, dy = by - ay, f = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+      b = Math.min(b, Math.hypot(ax + dx * f, ay + dy * f));
+    }
+    return b;
+  };
   const sweepsFrom = (E, exact = false, near = false) => {
     const laps = [];
     const cands = sweepCandidates(E, exact, near);
@@ -1239,15 +1326,27 @@ export function layAreas(o) {
     const thru = throughOuts(ca, cb);
     for (const c of cands) {
       const other = thru && (c.arm === 'A' ? thru.B : thru.A);
-      const lap = (thru && thru[c.arm] ? heldLap(c, c.T, c.path, { out: thru[c.arm], endBrg: other ? other.brg0 : null }) : null)
+      let lap = (thru && thru[c.arm] ? heldLap(c, c.T, c.path, { out: thru[c.arm], endBrg: other ? other.brg0 : null }) : null)
         || heldLap(c, c.T, c.path) || loopOf(c);
       if (!lap) continue;
+      // over his turn spot itself, where the water holds it (overSpot()); else the sweep as laid, and how far short it is
+      let shortOf = null, over = null;
+      const missM = c.spot ? offLine(lapLine(lap), c.spot.at) : 0;
+      if (missM > SPOT_MISS_M) {
+        const L0 = lap.held ? lap.legs[0] : null;
+        over = L0 ? heldLap(c, c.T, c.path, { over: c.spot.at, endBrg: other ? other.brg0 : null,
+          out: { coords: L0.coords, lengthM: L0.lengthM, ...L0.held } }) : null;
+        if (over) lap = over;
+        else shortOf = Math.round(missM);
+      }
+      const farAt = over ? lap.legs[0].coords[lap.legs[0].coords.length - 1] : G.lonLat(c.T);
       const fl = c.farther ? heldLap(c, c.farther.T, c.farther.path) || loopOf({ ...c, T: c.farther.T, alongM: c.farther.alongM }) : null;
       const cross = crossOf(c, c.T, lap, other ? other.brg0 : null);
       lap.sweep = {
-        arm: c.arm, lineFt: c.lineFt, outM: Math.round(c.alongM), farEnd: G.lonLat(c.T), start: lap.held && lap.start ? lap.start : G.lonLat(c.S),
+        arm: c.arm, lineFt: c.lineFt, outM: Math.round(c.alongM), farEnd: farAt, start: lap.held && lap.start ? lap.start : G.lonLat(c.S),
         // held over the range, never under the floor (plan-held.js); where his turn spot set the far end, which
-        held: !!lap.held, rangeFt: heldRange, outRangeFt: outRange, backRangeFt: backRange, floorFt: heldFloor, turnSpot: c.spot ? { at: c.spot.at, id: c.spot.id || null } : null,
+        held: !!lap.held, rangeFt: heldRange, outRangeFt: outRange, backRangeFt: backRange, floorFt: heldFloor, turnSpot: c.spot ? { at: c.spot.at, id: c.spot.id || null, ...(shortOf != null ? { shortM: shortOf } : {}),
+          ...(over ? { overFt: Math.min(...lap.legs.map((l) => l.held.shallowestFt)) } : {}) } : null,
         // the floor set by his crankbaits, not the reports' water (12/21): which bait
         ...(baitFloor != null && o.baitFloorBait ? { floorBait: String(o.baitFloorBait) } : {}),
         farther: fl ? { coords: lapLine(fl), lengthM: fl.m, minutes: fl.minutes, outM: Math.round(c.farther.alongM), farEnd: G.lonLat(c.farther.T) } : null,
@@ -1932,13 +2031,24 @@ export function landingSaid(l) {
     + (l.closed && l.open ? `; nearest open ${l.open.name}, ${at(l.open.m)}` : l.closed ? '; no open landing nearer than yours' : '');
 }
 
-/** His turn spots that no sweep from his landing turns at, in words, or ''. */
+/** Of a sweep that goes over his turn spot (overSpot()): the water there, where it is under the sweeps' floor. */
+export function overSpotSaid(laps) {
+  const at = (laps || []).map((l) => l.sweep && l.sweep.turnSpot && Number.isFinite(l.sweep.turnSpot.overFt)
+    && l.sweep.turnSpot.overFt < l.sweep.floorFt ? l.sweep.turnSpot.overFt : null).filter((v) => v != null);
+  return at.length ? `, but by your turn spot, where the chart has ${Math.floor(Math.min(...at))} ft` : '';
+}
+
+/** His turn spots that no sweep from his landing turns at, or that one turns short of, in words, or ''. */
 export function spotsOffSaid(day) {
+  const short = ((day && day.areas) || []).filter((a) => a.near).flatMap((a) => a.laps || []).map((l) => l.sweep && l.sweep.turnSpot)
+    .filter((s) => s && Number.isFinite(s.shortM))
+    .map((s) => `The sweep passes ${Math.round(s.shortM / 0.9144 / 10) * 10} yards off your turn spot at ${Number(s.at[1]).toFixed(5)}, `
+      + `${Number(s.at[0]).toFixed(5)}: the water by it is too shallow, or too tight to turn in.`);
   const off = ((day && day.areas) || []).flatMap((a) => a.spotsOff || []);
   const seen = new Set();
-  return off.filter((s) => { const k = String(s.at); if (seen.has(k)) return false; seen.add(k); return true; })
+  return [...short, ...off.filter((s) => { const k = String(s.at); if (seen.has(k)) return false; seen.add(k); return true; })
     .map((s) => `Your turn spot at ${Number(s.at[1]).toFixed(5)}, ${Number(s.at[0]).toFixed(5)} is not used: the sweeps have no way to `
-      + `${Math.round(s.waterFt[0])}-${Math.round(s.waterFt[1])} ft water by it from where the lines go in, or your other spot already turns that way.`)
+      + `${Math.round(s.waterFt[0])}-${Math.round(s.waterFt[1])} ft water by it from where the lines go in, or your other spot already turns that way.`)]
     .join(' ');
 }
 
@@ -1962,7 +2072,7 @@ export function optionLines(day, op) {
         // held over the range in straight legs (plan-held.js), where his turn spots are (turn-spots.js), the last one shorter
         const sw = (a.laps || []).map((l) => l.sweep).find((x) => x && x.held);
         const held = sw ? `, in straight legs out over ${sw.outRangeFt[0]}-${sw.outRangeFt[1]} ft and back beside it over `
-          + `${sw.backRangeFt[0]}-${sw.backRangeFt[1]} ft, never over water under ${sw.floorFt} ft`
+          + `${sw.backRangeFt[0]}-${sw.backRangeFt[1]} ft, never over water under ${sw.floorFt} ft${overSpotSaid(a.laps)}`
           + (sw.floorBait ? ` (your ${sw.floorBait} runs to ${sw.floorFt} ft)` : '') : '';
         const spots = (a.laps || []).filter((l) => l.sweep && l.sweep.turnSpot).length;
         const short = (s.lapList || []).some((l) => l.sweep && l.sweep.short);
