@@ -407,6 +407,13 @@ function onEvent(ev) {
   } else if (ev.type === 'no') say(`The box said no: ${ev.text}`, true);
   else if (ev.type === 'paused') say('Paused at the mount. Press it again, or Follow, to rejoin the route.');
   else if (ev.type === 'hold-off') { if (!/^HOLD off: hover/.test(ev.text)) say(ev.text.replace(/^HOLD off: /, 'Steering off: ')); }
+  // A SNAG (12/23): the motor is stopped already, so the card says that first. Ahead of anything showing, as a fault is.
+  else if (ev.type === 'snag') {
+    say('Snag? The motor is stopped. Your lever to off, then it drives.', true);
+    popNow({ kind: 'bad', title: 'Snag? Motor stopped', sub: 'Something pulled the bow round hard. Your lever to off, then it drives. '
+      + 'Follow when you are clear.' }, { first: true });
+    buzz();
+  }
   // HOVER (12/19): its pushes end their own holds ("HOLD off: hover..."), said by its own lines instead.
   else if (ev.type === 'hover-on') say('Hovering: the motor stays stopped near this spot and pushes back slowly if you drift. Your lever to off stops it.');
   else if (ev.type === 'hover-off') { say(ev.text.replace(/^HOVER off: /, 'Hover off: ')); buzz(); }

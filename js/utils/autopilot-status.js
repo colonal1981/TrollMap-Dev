@@ -127,6 +127,9 @@ export function applyLine(s, line, now = Date.now()) {
     return null;   // for the log and the ramp check, not said
   }
   if (/^SENSORS /.test(t)) return null;   // older wording: for the log
+  // A SNAG (12/23, firmware 12/23a): the bow pulled round against full steering with the boat slowing. The box has stopped
+  // the motor and let go of the steering and the speed.
+  if (/^SNAG\?/.test(t)) return { type: 'snag', text: t };
   // HOVER (12/19, firmware 12/19t): "HOVER d7 to 213 stopped thr 0% go" each second; on, off and its news.
   if ((m = /^HOVER d(\d+) to (\d+) (ahead|back|stopped|waiting) thr (\d+)% (go|wait)/.exec(t))) {
     s.hover = { ...(s.hover || {}), on: true, dM: Number(m[1]), toDeg: Number(m[2]), state: m[3], thrPct: Number(m[4]),

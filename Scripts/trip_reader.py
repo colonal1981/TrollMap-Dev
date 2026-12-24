@@ -448,12 +448,13 @@ def fish_presses(folder, day):
 # A SNAG IN THE BOX'S LOG (12/21, for the wood pictures near snags and bites, his "snags and bites works for me"). On a
 # snag the box drops its hold with "turning the wrong way?" while the boat slows hard: 12/21 12:37, 1.9 to 1.0 mph; 12/5
 # 09:03, 2.0 to 1.2 (the 0061 snag). A rejoin that outran its turn drops the same way at its speed (eleven on 12/5).
+# Since firmware 12/23a the box knows a snag itself and says "SNAG? ..." (snag.h), usually before that.
 SNAG_SLOW_MPH = 0.5      # mine: the speed the 15-25 s before less the slowest from 10 s before to 3 s after
 
 
 def snag_stops(folder, day, secs):
-    """The box's "turning the wrong way?" stops that day with the boat slowing hard: [{t, lat, lon}], each once."""
-    rx = re.compile(r'^(\d\d):(\d\d):(\d\d(?:\.\d+)?) .*turning the wrong way')
+    """The box's "SNAG?" and "turning the wrong way?" stops that day with the boat slowing hard: [{t, lat, lon}], each once."""
+    rx = re.compile(r'^(\d\d):(\d\d):(\d\d(?:\.\d+)?) (?:SNAG\?|.*turning the wrong way)')
     seen = set()
     for p in glob.glob(os.path.join(folder, 'phone', f'trollmap_autopilot_log_{day:%Y-%m-%d}*.txt')):
         with open(p, encoding='utf-8', errors='replace') as fh:

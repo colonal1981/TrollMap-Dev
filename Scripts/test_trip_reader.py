@@ -117,6 +117,15 @@ class TestSnagsAndTheWoodNearThem(unittest.TestCase):
         self.assertEqual(len(g), 1)
         self.assertEqual(g[0]['mph'], [1.9, 1.0])
 
+    def test_the_boxs_own_snag_stop_is_one_and_once(self):
+        d = date(2026, 12, 21)
+        t0, secs = self._secs(d, 40)
+        with tempfile.TemporaryDirectory() as tmp:
+            self._log(tmp, d, ['12:37:43.100 CRUISE off: snag? (your lever drives)', '12:37:43.110 HOLD off: snag? something pulled the bow',
+                               '12:37:43.120 SNAG? the bow pulled 16 degrees round and 0.5 mph slower: motor stopped until your lever goes to off'])
+            g = T.snag_stops(tmp, d, secs)
+        self.assertEqual(len(g), 1)
+
     def test_a_wrong_way_stop_at_speed_is_not(self):
         d = date(2026, 12, 5)
         t0, secs = self._secs(d, 999)  # never slowed: a rejoin that outran its turn
