@@ -762,7 +762,23 @@ export function layAreas(o) {
       // his turn spots: all of them for the area at his landing, where his lines go in (`near`: the spots are his sweeps'
       // from this landing); for another area, those in reach of where its sweeps go out (TURN_SPOT_FROM_M)
       const spotsHere = near ? turnSpots : turnSpots.filter((sp) => metresBetween(G.lonLat(s0), sp.at) <= TURN_SPOT_FROM_M);
-      const maxM = Math.max(SWEEP_OUT_M, ...spotsHere.map((sp) => metresBetween(G.lonLat(s0), sp.at) * 1.6)) + SWEEP_FARTHER_M;
+      // HOW FAR ALONG THE LINE TO LOOK: 1.6 times the straight way to a spot was the whole limit (mine), and past it his
+      // spot was let go without a word. 12/24, Moultrie from Short Stay: his spot on the flat across the basin is 1.7 mi
+      // straight and about 4 along the dam and up the other side, so the sweeps turned at 2.5 km as if he had set none (his
+      // "it didn't work", then "i would rather drop that second sweep then turn where it tried to turn me"). At his own
+      // landing it is as far as the line goes to the water by the spot; for another area the limit stands (12/4: the way
+      // to a spot 5 km off took a minute to lay).
+      const alongTo = (sp) => {
+        let bd = Infinity, m = 0;
+        for (let k = 0; k < n(); k++) {
+          if (!(t.len[k] < Infinity) || Math.abs(G.d[k] - L) > steer) continue;
+          const d = metresBetween(G.lonLat(k), sp.at);
+          if (d < bd) { bd = d; m = t.len[k]; }
+        }
+        return bd <= TURN_SPOT_REACH_M ? m : 0;
+      };
+      const maxM = Math.max(SWEEP_OUT_M, ...spotsHere.map((sp) => Math.max(metresBetween(G.lonLat(s0), sp.at) * 1.6, near ? alongTo(sp) : 0)))
+        + SWEEP_FARTHER_M;
       const within = [];
       for (let k = 0; k < n(); k++) if (t.len[k] <= maxM) within.push(k);
       within.sort((a, b) => t.len[a] - t.len[b]);
@@ -1539,6 +1555,12 @@ export function layAreas(o) {
     // SWEEPS FROM WHERE THE LINES GO IN (SWEEP_OUT_M); the old loops only where no sweep can be laid.
     const sweeps = sweepsFrom(E, !!area.linesIn, !!area.near);
     area.sweeps = sweeps.length > 0;
+    // A TURN SPOT OF HIS THAT NO SWEEP TURNS AT IS SAID, never let go in silence (12/24; spotsOffSaid()).
+    if (area.near) {
+      const used = new Set(sweeps.map((l) => l.sweep && l.sweep.turnSpot).filter(Boolean).map((s) => String(s.at)));
+      const off = turnSpots.filter((sp) => !used.has(String(sp.at)));
+      if (off.length) area.spotsOff = off.map((sp) => ({ id: sp.id || null, at: sp.at, waterFt: [lineA - steer, lineA + steer] }));
+    }
     area.laps = area.sweeps ? sweeps : chooseLoops(loopCandidates(area, E), E).map(loopOf).filter(Boolean);
     if (!area.laps.length) { left.push({ ...area, left: `no loop on the ${lineSet.join(', ')} ft lines fits inside it` }); return; }
     area.pair = movePairFor(area);
@@ -1908,6 +1930,16 @@ export function landingSaid(l) {
   return `nearest landing ${l.name}, ${at(l.m)}`
     + (l.closed ? `, closed: ${l.closed.why} (${l.closed.source}, read ${l.closed.read})` : '')
     + (l.closed && l.open ? `; nearest open ${l.open.name}, ${at(l.open.m)}` : l.closed ? '; no open landing nearer than yours' : '');
+}
+
+/** His turn spots that no sweep from his landing turns at, in words, or ''. */
+export function spotsOffSaid(day) {
+  const off = ((day && day.areas) || []).flatMap((a) => a.spotsOff || []);
+  const seen = new Set();
+  return off.filter((s) => { const k = String(s.at); if (seen.has(k)) return false; seen.add(k); return true; })
+    .map((s) => `Your turn spot at ${Number(s.at[1]).toFixed(5)}, ${Number(s.at[0]).toFixed(5)} is not used: the sweeps have no way to `
+      + `${Math.round(s.waterFt[0])}-${Math.round(s.waterFt[1])} ft water by it from where the lines go in, or your other spot already turns that way.`)
+    .join(' ');
 }
 
 /** An option's timeline in words, one line a step. */

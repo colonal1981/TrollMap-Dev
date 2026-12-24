@@ -33,7 +33,7 @@ import { state } from '../core/state.js';
 import { LOOP_COLORS, TRANSIT_COLOR } from './plan-to-timeline.js';
 import { turnsReached } from './plan-troll-loop.js';
 import { findWater, trollForMe, buildFromPicked, loopForMap, riverHere, optionShapeSaid, bandFromSaid, layAreaOption } from './plan-water-ui.js';
-import { optionLines, RUN_MPH, hm, landingSaid, areaCountSaid } from './plan-areas.js';
+import { optionLines, RUN_MPH, hm, landingSaid, areaCountSaid, spotsOffSaid } from './plan-areas.js';
 import { optionColor, optionBadge } from './plan-tracks.js';
 import { turnSpotRecord, turnSpotsFor, linesInRecordFor, launchRecordFor, loadTurnSpots, saveTurnSpot, deleteTurnSpot, TURN_KIND, LINES_IN_KIND, LAUNCH_KIND } from './turn-spots.js';
 
@@ -707,7 +707,10 @@ function areasBar(loop, snap) {
       + 'within 3 weeks of this date but name no place for it, so the day is from the ramp. '
     : `<div style="margin-top:6px;color:#ffb300"><b>Laid by the fishing reports</b>: the areas they name for your ${sp} `
       + `within 3 weeks of this date, in any year from 2008${yours ? `, and in blue, where your own ${sp} came from in the same weeks` : ''}. `;
+  // his turn spot no sweep turns at, said where he set it (12/24: it was let go in silence)
+  const off = spotsOffSaid(day);
   return lead + how + '</div>'
+    + (off ? `<div style="margin-top:6px;color:#ff8a80">${esc(off)}</div>` : '')
     + areas
     + `<div style="margin-top:8px;color:#9fb3c3">Pick a way to spend the day:</div>${opts}`
     + `<div style="margin-top:6px;color:#c9d6df">${clock}</div>`
