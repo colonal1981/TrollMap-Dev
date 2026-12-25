@@ -61,7 +61,7 @@ describe('the night before, the plan reads every tray', () => {
     const boat = hisBoat();
     const snap = boatSnapshot(boat);
     assert.deepEqual(snap.aboard, ['deep', 'striper', 'arig', 'plastics']);
-    assert.equal(snap.trays.length, 5);
+    assert.equal(snap.trays.length, 6);   // his five and the second striper tray (12/25)
     assert.deepEqual(trayToLoad(snap, 'chatter_3eighth'), { id: 'other', name: 'Other boxes' });
     assert.equal(trayToLoad(snap, 'cb_hitstick_12'), null, 'already on the boat');
     assert.equal(trayToLoad(snap, 'cast_stickbait'), null, 'at home');

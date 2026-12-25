@@ -176,14 +176,15 @@ const AS_BOUGHT = [
   // ── Christmas presents, 2026-12-25, read off the packages in his photos ──────────────────────────────────────────
   // Strike King SSPN5.5-568. No weight on the card: 1.3 oz is Tackle Warehouse's and Omnia's (others print 1-1/4). A wide,
   // light flutter spoon like his Nichols, so it is trolled behind an inline weight like them.
-  { id:'spoon_sexy_55', name:'Strike King Sexy Spoon 5.5" 1.3oz (SSPN5.5)',
+  // These two, the bucktails, the poppers and the bone spook are in his second striper tray (his picture of it, 12/25).
+  { id:'spoon_sexy_55', name:'Strike King Sexy Spoon 5.5" 1.3oz (SSPN5.5)', boatTray:'striper2',
     type:'flutter_spoon', trollable:true, castable:true, weightOz:1.3, lengthIn:5.5 },
 
   // Five PROBEROS spoons, one of each colour. Nothing on the cards; his screenshot of the order, 12/25: "A1: 5 Pack
   // (1.9oz/4.7inch)". His, the same day: "They are shaped like a flutter spoons but thicker". So it trolls behind an inline
   // weight like his Nichols. I first had it as a casting spoon that goes down on its own weight, and that type's numbers put it
   // at 26-30 ft bare on 75 ft of line, deeper than his Nichols behind 2 oz (his "About 20 ft", at 70 ft): not possible.
-  { id:'spoon_proberos_47', name:'PROBEROS Scale Spoon 4.7" 1.9oz (tinsel treble)',
+  { id:'spoon_proberos_47', name:'PROBEROS Scale Spoon 4.7" 1.9oz (tinsel treble)', boatTray:'striper2',
     type:'flutter_spoon', trollable:true, castable:true, weightOz:1.9, lengthIn:4.7 },
 
   // TWO SIZES, ONE OF EACH. Ryan, 2026-11-22: "p-line lures that are the same color i believe are 2 different sizes",
@@ -295,7 +296,7 @@ const AS_BOUGHT = [
     type:'bucktail', trollable:true, castable:true, weightOz:1.0 },
 
   // Christmas, 12/25: XFISHMAN "New Bucktail Jig, White, 1 oz (28g), 3 Pack" on the package.
-  { id:'bucktail_xfishman_1oz', name:'XFISHMAN Bucktail Jig 1oz',
+  { id:'bucktail_xfishman_1oz', name:'XFISHMAN Bucktail Jig 1oz', boatTray:'striper2',
     type:'bucktail', trollable:true, castable:true, weightOz:1.0 },
 
   // ── Jigheads ─────────────────────────────────────────────────────────────
@@ -350,8 +351,9 @@ const AS_BOUGHT = [
     type:'popping_cork', trollable:true, castable:true, weightOz:0.75 },
 
   // ── Topwater (Surface Action) ─────────────────────────────────────────────
-  // In the striper box, his 12/25: "The bone colored spook is in there too" (HIS_MOVES for a box already set up).
-  { id:'tw_walker',  name:'Walking Bait / Spook', boatTray:'striper',
+  // In his second striper tray with the poppers, 12/25: "The bone colored spook is in there too", then his picture of the
+  // tray (HIS_MOVES for a box already set up).
+  { id:'tw_walker',  name:'Walking Bait / Spook', boatTray:'striper2',
     type:'topwater_troll', trollable:true, castable:true, weightOz:0.75 },
 
   { id:'tw_prop',    name:'Prop Bait / Choppo',
@@ -597,9 +599,9 @@ const AS_BOUGHT = [
     type:'topwater_cast', trollable:false, castable:true, weightOz:0.25 },
   // Pencil poppers, Christmas 12/25. Yo-Zuri's says "135mm 5-3/8" 30g 1oz" and floating; Cordell's C66 is 6", 1 oz. His:
   // "The poppers are going in the striper box so that they are on the water with me".
-  { id:'tw_yozuri_pencil_135', name:'Yo-Zuri 3D Inshore Pencil Popper 135mm 1oz', boatTray:'striper',
+  { id:'tw_yozuri_pencil_135', name:'Yo-Zuri 3D Inshore Pencil Popper 135mm 1oz', boatTray:'striper2',
     type:'topwater_cast', trollable:false, castable:true, weightOz:1.0, lengthIn:5.375 },
-  { id:'tw_cordell_pencil_c66', name:'Cotton Cordell Pencil Popper 6" 1oz (C66)', boatTray:'striper',
+  { id:'tw_cordell_pencil_c66', name:'Cotton Cordell Pencil Popper 6" 1oz (C66)', boatTray:'striper2',
     type:'topwater_cast', trollable:false, castable:true, weightOz:1.0, lengthIn:6 },
 
   // ── Skirted and spinner baits ──────────────────────────────────────────────────────────────

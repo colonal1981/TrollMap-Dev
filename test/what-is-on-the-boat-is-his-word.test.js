@@ -31,7 +31,7 @@ const trayOf = (trays, id) => trays.find((t) => t.items.includes(id))?.id;
 describe('what is on the boat is his word', () => {
   it('starts with the trays as he keeps them, every bait in one', () => {
     const trays = starterTrays(TACKLE_INVENTORY);
-    assert.deepEqual(trays.map((t) => t.id), ['deep', 'striper', 'arig', 'plastics', 'other']);
+    assert.deepEqual(trays.map((t) => t.id), ['deep', 'striper', 'striper2', 'arig', 'plastics', 'other']);
     assert.equal(trayOf(trays, 'cb_hitstick_12'), 'deep');
     assert.equal(trayOf(trays, 'cb_bomber_bd7f'), 'deep');
     assert.equal(trayOf(trays, 'spoon_nichols_118'), 'striper');
@@ -65,7 +65,7 @@ describe('what is on the boat is his word', () => {
     assert.ok(!ids.has('arig_light'), 'the A-rig boxes stayed home');
     assert.ok(ids.has('arig_medium'), 'but the A-rig tied on R5 is on the boat');
     assert.equal(boatSaid(boat), true);
-    assert.equal(boatSummary(boat), '3 of 5 trays aboard · R1, R5 tied on');
+    assert.equal(boatSummary(boat), '3 of 6 trays aboard · R1, R5 tied on');
   });
 
   it('says his rods as what is tied on, and the prompt says they are his word', () => {

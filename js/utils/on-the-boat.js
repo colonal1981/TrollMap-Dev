@@ -58,6 +58,9 @@ export const STARTER_TRAYS = Object.freeze([
     // The diver (12/10) was put with the weights and spreaders, mine: it rigs the same way, on a snap rod. It rides in
     // the bag, his 12/19: "The jet diver is going into the bag it doesn't fit in the box" (its `boatTray`, HIS_MOVES).
     types: [/^flutter_spoon$/, /^spoon_casting$/, /^bucktail$/, /^jighead$/, /^trolling_weight$/, /^spreader$/, /^diver$/] },
+  // HIS SECOND STRIPER TRAY, 12/25: "I may have to make a second tray for them", then his picture of it. Nothing goes in it by
+  // kind (`types` is empty); what he has in it says so (`boatTray`). A box already set up gets it once (HIS_TRAYS).
+  { id: 'striper2', name: 'Striper box 2', types: [] },
   { id: 'arig', name: 'A-rig boxes', types: [/^umbrella_rig$/] },
   { id: 'plastics', name: 'Soft plastics bag', types: [/^swimbait_paddle$/, /^cast_only$/] },
   { id: 'other', name: 'Other boxes', types: [/./] },
@@ -104,8 +107,30 @@ const HIS_MOVES = Object.freeze([
   // 12/25, of his five older small casting spoons: "they are in there along with the other small spoons from the advent
   // calendar I just put all of them in there"; and "The bone colored spook is in there too".
   { key: 'spoon_small_cast>striper 2026-12-25', id: 'spoon_small_cast', to: 'striper' },
-  { key: 'tw_walker>striper 2026-12-25', id: 'tw_walker', to: 'striper' },
+  { key: 'tw_walker>striper2 2026-12-25', id: 'tw_walker', to: 'striper2' },
 ]);
+
+/**
+ * TRAYS HE ADDED AFTER HIS BOX WAS SET UP, that he had set up here instead of on the card (12/25: "take a pic and see if you
+ * can do it for me"). Each is put in a saved box once, beside the tray it goes with and on the boat; one he then removes
+ * stays gone (its key is in `movesApplied` with the moves').
+ */
+const HIS_TRAYS = Object.freeze([{ key: 'tray striper2 2026-12-25', id: 'striper2', after: 'striper' }]);
+
+function addHisTrays(boat) {
+  const done = new Set(boat.movesApplied || []);
+  const todo = HIS_TRAYS.filter((h) => !done.has(h.key));
+  if (!todo.length) return boat;
+  let trays = boat.trays;
+  let aboard = boat.aboard || [];
+  for (const h of todo) {
+    if (trays.some((t) => t.id === h.id)) continue;
+    const at = trays.findIndex((t) => t.id === h.after) + 1 || trays.length;
+    trays = [...trays.slice(0, at), { id: h.id, name: STARTER_TRAYS.find((s) => s.id === h.id).name, items: [] }, ...trays.slice(at)];
+    aboard = [...aboard, h.id];
+  }
+  return { ...boat, trays, aboard, movesApplied: [...done, ...todo.map((h) => h.key)] };
+}
 
 function applyHisMoves(boat, inventory) {
   const done = new Set(boat.movesApplied || []);
@@ -170,7 +195,7 @@ export function reconcileBoat(boat, inventory) {
   if (!boat || !Array.isArray(boat.trays) || !boat.trays.length) return { boat, added: 0 };
   // His moves first: a colour that moved between baits is placed off its old bait's place, before pruneColours() drops
   // what the old bait no longer has.
-  boat = pruneColours(applyHisMoves(renameShippedTrays(boat), inventory), inventory);
+  boat = pruneColours(applyHisMoves(addHisTrays(renameShippedTrays(boat)), inventory), inventory);
   const placed = new Set([...(boat.home || []), ...boat.trays.flatMap((t) => t.items || [])]);
   const missing = (inventory || []).filter((l) => l && l.id && !placed.has(l.id));
   if (!missing.length) return { boat, added: 0 };

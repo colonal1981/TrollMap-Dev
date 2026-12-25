@@ -86,6 +86,16 @@ test('the calendar\'s nine: seven are colours of baits he has, two are a bait of
   assert.equal(byId('paddle_mudskipper').colors.reduce((s, c) => s + c.n, 0), 2);
 });
 
+// His picture of the second tray, 12/25: the PROBEROS spoons, the Sexy Spoon, the three white bucktails, the two Yo-Zuris, the
+// Cordell and the bone spook.
+const IN_TRAY_2 = ['bucktail_xfishman_1oz', 'spoon_proberos_47', 'spoon_sexy_55', 'tw_cordell_pencil_c66', 'tw_walker', 'tw_yozuri_pencil_135'];
+/** A box as his was before the second tray: five trays, and none of the moves made. */
+const beforeTheTray = (inventory) => {
+  const b = newBoat(inventory);
+  const extra = b.trays.find((t) => t.id === 'striper2').items;
+  const trays = b.trays.filter((t) => t.id !== 'striper2').map((t) => (t.id === 'other' ? { ...t, items: [...t.items, ...extra] } : t));
+  return { ...b, trays, aboard: trays.map((t) => t.id), movesApplied: [] };
+};
 const THREE = [['lipless_3in', 'blue back/silver w/ black spots'], ['inline_small', 'green/yellow dotted, green tail, gold blade'],
   ['inline_small', 'chartreuse/orange beads, firetiger blade']];
 
@@ -94,7 +104,7 @@ const THREE = [['lipless_3in', 'blue back/silver w/ black spots'], ['inline_smal
 test('in his box, already set up, what he put in the striper box goes there and nothing else moves', () => {
   // As it is before this: none of the new baits placed, his lipless and the spook in the other boxes, his small spoons home.
   const before = TACKLE_INVENTORY.filter((l) => !NEW[l.id]);
-  let boat = { ...newBoat(before), movesApplied: [] };
+  let boat = beforeTheTray(before);
   boat = moveBait(moveBait(moveBait(boat, 'lipless_3in', 'other'), 'spoon_small_cast', 'home'), 'tw_walker', 'other');
   const r = reconcileBoat(boat, TACKLE_INVENTORY);
   assert.equal(r.added, Object.keys(NEW).length);
@@ -102,18 +112,38 @@ test('in his box, already set up, what he put in the striper box goes there and 
   assert.equal(colourPlace(r.boat, 'lipless_3in', 'red craw'), 'other');
   for (const c of byId('spoon_small_cast').colors) assert.equal(colourPlace(r.boat, 'spoon_small_cast', c.name), 'striper', c.name);
   const tray = (id) => r.boat.trays.find((t) => t.id === id).items;
-  for (const id of ['paddle_mudskipper', 'underspin_head_half', 'underspin_head_3quarter', 'spoon_sexy_55', 'spoon_proberos_47', 'bucktail_xfishman_1oz',
-    'tw_yozuri_pencil_135', 'tw_cordell_pencil_c66', 'tw_walker', 'spoon_small_cast']) {
+  for (const id of ['paddle_mudskipper', 'underspin_head_half', 'underspin_head_3quarter', 'spoon_small_cast']) {
     assert.ok(tray('striper').includes(id), id);
   }
+  // THE SECOND TRAY, off his picture of it: nothing else is in it, it sits by the striper box and it is on the boat.
+  assert.deepEqual([...tray('striper2')].sort(), IN_TRAY_2);
+  assert.deepEqual(r.boat.trays.map((t) => t.id), ['deep', 'striper', 'striper2', 'arig', 'plastics', 'other']);
+  assert.equal(r.boat.trays.find((t) => t.id === 'striper2').name, 'Striper box 2');
+  assert.ok(r.boat.aboard.includes('striper2'));
   assert.ok(tray('other').includes('tw_popper'), 'his other topwaters stay put');
   // With only the striper box aboard, the one lipless is on the boat and his other thirty are not.
   const on = aboardInventory(TACKLE_INVENTORY, { ...r.boat, aboard: ['striper'] });
   assert.deepEqual(on.find((l) => l.id === 'lipless_3in').colors.map((c) => c.name), ['blue back/silver w/ black spots']);
   assert.equal(on.find((l) => l.id === 'spoon_small_cast').colors.length, 9);
   // A box set up from scratch puts them there too.
-  const fresh = newBoat(TACKLE_INVENTORY).trays.find((t) => t.id === 'striper').items;
-  for (const id of ['tw_walker', 'tw_yozuri_pencil_135', 'tw_cordell_pencil_c66', 'spoon_small_cast']) assert.ok(fresh.includes(id), id);
+  const fresh = newBoat(TACKLE_INVENTORY).trays;
+  assert.deepEqual([...fresh.find((t) => t.id === 'striper2').items].sort(), IN_TRAY_2);
+  assert.ok(fresh.find((t) => t.id === 'striper').items.includes('spoon_small_cast'));
+});
+
+test('the second tray is put in once: renamed or removed, it stays as he leaves it', () => {
+  const first = reconcileBoat(beforeTheTray(TACKLE_INVENTORY), TACKLE_INVENTORY).boat;
+  const renamed = { ...first, trays: first.trays.map((t) => (t.id === 'striper2' ? { ...t, name: 'Poppers and big spoons' } : t)) };
+  const again = reconcileBoat(renamed, TACKLE_INVENTORY).boat;
+  assert.equal(again.trays.filter((t) => t.id === 'striper2').length, 1);
+  assert.equal(again.trays.find((t) => t.id === 'striper2').name, 'Poppers and big spoons');
+  // Removed on the card, its baits go home (on-the-boat-ui.js) and it does not come back.
+  const items = first.trays.find((t) => t.id === 'striper2').items;
+  const removed = { ...first, trays: first.trays.filter((t) => t.id !== 'striper2'), aboard: first.aboard.filter((x) => x !== 'striper2'),
+    home: [...first.home, ...items] };
+  const after = reconcileBoat(removed, TACKLE_INVENTORY).boat;
+  assert.ok(!after.trays.some((t) => t.id === 'striper2'));
+  for (const id of items) assert.ok(after.home.includes(id), id);
 });
 
 test('the nine are placed once: a move of his afterwards stands', () => {
