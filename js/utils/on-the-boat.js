@@ -95,6 +95,14 @@ const HIS_MOVES = Object.freeze([
     ['pearl', 'pearl (Truscend)'], ['gold', 'gold'], ['olive/gold', 'olive, pepper flake'],
     ['green back', 'olive, pepper flake'], ['silver shad', 'silver shad'],
     ['pearl, orange tail', 'chartreuse/pearl, orange tail'], ['silver, orange belly', 'dark back, orange belly']] },
+  // 12/24, of the nine he kept from the advent calendar: "i will add all of these ... to the striper box on the boat". Seven
+  // are single colours of baits that live elsewhere, so the colours go and his other lipless and spinners stay put. (The two
+  // mudskippers are a bait of their own, with a `boatTray`.)
+  { key: 'calendar lipless>striper 2026-12-24', coloursOf: 'lipless_3in', to: 'striper', names: ['blue back/silver w/ black spots'] },
+  { key: 'calendar spinners>striper 2026-12-24', coloursOf: 'inline_small', to: 'striper',
+    names: ['green/yellow dotted, green tail, gold blade', 'chartreuse/orange beads, firetiger blade'] },
+  { key: 'calendar spoons>striper 2026-12-24', coloursOf: 'spoon_small_cast', to: 'striper',
+    names: ['silver scale, fish shape', 'gold scale', 'blue/white w/ red dots', 'red w/ gold dots'] },
 ]);
 
 function applyHisMoves(boat, inventory) {
@@ -102,7 +110,7 @@ function applyHisMoves(boat, inventory) {
   const have = new Set((inventory || []).filter((l) => l && l.id).map((l) => l.id));
   const placedAt = (id) => (boat.home || []).includes(id) || boat.trays.some((t) => (t.items || []).includes(id));
   const todo = HIS_MOVES.filter((m) => !done.has(m.key) && (m.colourFrom
-    ? have.has(m.colourTo) : have.has(m.id) && boat.trays.some((t) => t.id === m.to)));
+    ? have.has(m.colourTo) : have.has(m.coloursOf || m.id) && boat.trays.some((t) => t.id === m.to)));
   if (!todo.length) return boat;
   for (const m of todo) {
     if (m.colourFrom) {
@@ -110,6 +118,10 @@ function applyHisMoves(boat, inventory) {
       if (!placedAt(m.colourFrom) || !placedAt(m.colourTo)) continue;
       const before = boat;
       for (const [was, now] of m.names) boat = moveColour(boat, m.colourTo, now, colourPlace(before, m.colourFrom, was));
+      continue;
+    }
+    if (m.coloursOf) {
+      if (placedAt(m.coloursOf)) for (const name of m.names) boat = moveColour(boat, m.coloursOf, name, m.to);
       continue;
     }
     if (placedAt(m.id)) boat = moveBait(boat, m.id, m.to);   // one not placed yet goes in by its `boatTray` (reconcileBoat)

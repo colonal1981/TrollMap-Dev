@@ -72,7 +72,9 @@ describe('a colour can ride apart from its bait', () => {
       colours: { swimbait_4_0in: { 'Live Sardine': 'home', 'no such colour': 'home' }, gone_bait: { x: 'home' },
                  swimbait_6in: { 'Smoky Shad': 'tray-removed' } } };
     const { boat: b } = reconcileBoat(boat, TACKLE_INVENTORY);
-    assert.deepEqual(b.colours, { swimbait_4_0in: { 'Live Sardine': 'home' } });
+    assert.deepEqual(b.colours.swimbait_4_0in, { 'Live Sardine': 'home' });
+    // what is left beside it is the calendar baits he said ride in the striper box (HIS_MOVES, 12/24)
+    assert.deepEqual(Object.keys(b.colours).sort(), ['inline_small', 'lipless_3in', 'swimbait_4_0in']);
   });
 
   it('keeps a colour tied on, wherever it lives', () => {

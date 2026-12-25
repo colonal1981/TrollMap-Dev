@@ -75,6 +75,6 @@ test('the 1.16 oz metal jig is its own entry, with the three feathered ones off 
   assert.equal(j.trollable, byId('tsj_30g').trollable, 'trolls as the 30 g jig does');
   assert.deepEqual(colorsOf(j.name).map((c) => c.name), ['silver/blue', 'red head/silver', 'yellow/black']);
   const spoons = colorsOf(byId('spoon_small_cast').name).map((c) => c.name);
-  assert.equal(spoons.length, 5);
+  assert.equal(spoons.length, 9);   // his five, and the four from the advent calendar (12/24)
   assert.ok(!spoons.some((c) => /feather|yellow\/black/.test(c)), spoons.join('; '));
 });

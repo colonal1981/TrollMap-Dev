@@ -33,7 +33,7 @@ test('every colour list belongs to a lure in the box, and every lure carries its
   }
   // his Deep Hit Stick 12s, as he said them: "the 4 baits together are all berkeley deep hit stick 12s"
   assert.deepEqual(colorsOf('Berkley Deep Hit Stick 12').map((c) => c.name),
-    ['Black Gold', 'Slick Tennessee Shad', 'Pink Lemonade']);
+    ['Black Gold', 'Slick Tennessee Shad', 'Pink Lemonade', 'Black Silver']);   // the last two Christmas presents, 12/25
   // the weights carry no colour; they are not a bait
   assert.deepEqual(byId('troll_weight_2oz').colors, []);
 });
@@ -146,7 +146,7 @@ test('the catch journal keeps the colour and the plan hears it', () => {
   assert.equal(catchWhen({ ...c, lureColor: '' }).lureColor, undefined);
   assert.equal(catchWhen({ ...c, lure: '' }).lureColor, undefined, 'no colour without a lure');
   const html = colorChoices('Pink Lemonade', colorsOf(c.lure).map((x) => x.name));
-  assert.equal((html.match(/<option /g) || []).length, 4);
+  assert.equal((html.match(/<option /g) || []).length, 5);
   assert.match(html, /<option value="Pink Lemonade" selected>/);
   // a colour typed at review that is not on file is kept as a choice
   assert.match(colorChoices('purple', ['chartreuse']), /<option value="purple" selected>purple<\/option>/);

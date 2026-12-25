@@ -2402,6 +2402,13 @@ export function buildPlanRequest(o) {
       : `- ${promptSafeTackleName(n)}: the four outside heads ${ozLabel(h.outside)} — ${fits(h.outside)}; `
         + `the middle head ${ozLabel(h.middle)} — ${fits(h.middle)}`;
   });
+  // A BARE UNDERSPIN HEAD, the same way (his Christmas ones, 12/25): the swimbaits in the list whose bodies fit it.
+  const bareHeadLines = (o.tackle || []).map((n) => TACKLE_INVENTORY.find((l) => l.name === n)).filter((l) => l && l.takesBodyOz)
+    .map((l) => {
+      const inList = new Set(o.tackle || []);
+      const fits = trailersFor(l.takesBodyOz).filter((t) => inList.has(t.name)).map((t) => promptSafeTackleName(t.name));
+      return `- ${promptSafeTackleName(l.name)}: ${fits.join(', ') || 'none on the boat'}`;
+    });
 
   const gate = (() => {
     if (!Array.isArray(o.inventory) || !o.inventory.length) return null;
@@ -2563,6 +2570,10 @@ is one of that swimbait's colours above; a pre-rigged one goes on as it is, so o
 weigh what its own head does (the 1/4 oz pre-rigged ones on the 1/4 oz rig). The four outside arms carry the same bait, so the outside colour is one he has at least
 ${TRAILER_COUNT} of. The middle may be a different size or colour; he often runs one.
 ${arigLines.join('\n')}
+` : ''}${bareHeadLines.length ? `
+A BARE HEAD NEEDS A PLASTIC. On a rod with one of these, say in its \`why\` which swimbait and which of that
+swimbait's colours goes on it, from the ones that fit its head (not a pre-rigged one):
+${bareHeadLines.join('\n')}
 ` : ''}
 ${depthNotes.length ? `
 HOW EACH OF THESE GETS TO A DEPTH. There are only three ways to move a bait: the lead, the speed,

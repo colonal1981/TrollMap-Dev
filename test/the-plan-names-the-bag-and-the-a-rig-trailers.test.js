@@ -38,7 +38,7 @@ test('every soft-plastic colour says the bag it is in, and the tackle box shows 
     [[8, 'Rapala CrushCity Janitor 6"'], [12, 'Big Bite Baits Nekorama 7"']]);
   const lines = colorLines(TACKLE_INVENTORY.find((x) => x.id === 'swimbait_3_0in'));
   assert.equal(lines[0], 'BioBait Shadow Swimmer 3": Live Threadfin ×8 · Live Gizzard Shad ×8 · Live Menhaden ×8');
-  assert.equal(lines.length, 4);
+  assert.equal(lines.length, 5);   // the Aquilium 7-pack is the fifth bag (12/25)
 });
 
 test('a trailer fits a head by the head table, and a bait already on its own head is not a trailer', () => {

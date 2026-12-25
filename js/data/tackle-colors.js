@@ -50,7 +50,8 @@ export const COLORS_BY_ID = {
   // Berkley's names, his (11/22): "i have the black gold, pink lemonade and the last one is slick tennessee shad". They
   // were 'gold/orange w/ black back' and 'green/black back' as read off his photos.
   // One Pink Lemonade lost 12/5 on Wateree, snagged in the cove by Lakeside Marina: "subtract one from inventory".
-  cb_hitstick_12: [['Black Gold', 3], ['Slick Tennessee Shad', 1], ['Pink Lemonade', 1]],
+  // The two Black Silvers (BHBDHS12-BSV) are Christmas presents, 12/25.
+  cb_hitstick_12: [['Black Gold', 3], ['Slick Tennessee Shad', 1], ['Pink Lemonade', 1], ['Black Silver', 2]],
   cb_bandit_wd: [['chartreuse back/silver', 1], ['purple/teal w/ chartreuse spots', 1], ['pearl', 1],
     ['orange, red throat', 1], ['orange head, perch w/ green spots', 1], ['chrome w/ blue back, orange belly', 1],
     ['chartreuse w/ black dot', 1], ['pink head, white', 1],
@@ -108,7 +109,9 @@ export const COLORS_BY_ID = {
     ['blue/chartreuse w/ white bars', 1], ['white w/ red gills', 1], ['silver/orange belly', 1],
     ['green w/ black stripes', 1], ['bluegill', 1], ['blue back chartreuse scale', 1], ['gold/orange', 1],
     ['pink/white', 1], ['chartreuse/black scale', 1], ['red/black/orange', 1], ['sexy shad', 1], ['purple/pink', 1],
-    ['gold, red throat', 1], ['blue/black tiger, chartreuse head', 1]],
+    ['gold, red throat', 1], ['blue/black tiger, chartreuse head', 1],
+    // the PLUSINNO advent calendar, 12/24 (2-1/2"); in the striper box, HIS_MOVES in on-the-boat.js
+    ['blue back/silver w/ black spots', 1]],
   lipless_super_pogy: [['hi-p mullet', 1]],
   blade_3in: [['white/pearl', 1], ['black w/ white scale (skull)', 1], ['gold', 3]],
   // Ryan, 11/22, of his Amazon order: "1/2 oz tail spinner". The red one is in the set by my read; he marked it right.
@@ -130,7 +133,13 @@ export const COLORS_BY_ID = {
   swimbait_3_0in: [['Live Threadfin', 8, 'BioBait Shadow Swimmer 3"'], ['Live Gizzard Shad', 8, 'BioBait Shadow Swimmer 3"'],
     ['Live Menhaden', 8, 'BioBait Shadow Swimmer 3"'], ['Bluegill Flash', 10, 'Keitech Easy Shiner 3"'],
     ['pearl/lavender (pre-rigged 1/4 oz)', 2, 'Z-Man HerculeZ 3"'], ['Pearl Red Eye (pre-rigged 1/4 oz)', 5, 'Berkley PowerBait Swim Shad 3"'],
-    ['Perch (pre-rigged 1/4 oz)', 5, 'Berkley PowerBait Swim Shad 3"']],
+    ['Perch (pre-rigged 1/4 oz)', 5, 'Berkley PowerBait Swim Shad 3"'],
+    // Christmas, 12/25: "Aquilium Paddle Tail Soft Swimbaits, 7-Pack, 3 1/4 Inch, 0.15oz Each", one of each colour. No
+    // colour names on it; these are read off his photo, head to tail.
+    ['green w/ silver flake, red tail', 1, 'Aquilium Paddle Tail 3-1/4" (7-pack)'], ['pink w/ black flake, yellow tail', 1, 'Aquilium Paddle Tail 3-1/4" (7-pack)'],
+    ['black w/ red flake, chartreuse tail', 1, 'Aquilium Paddle Tail 3-1/4" (7-pack)'], ['green/red w/ gold flake', 1, 'Aquilium Paddle Tail 3-1/4" (7-pack)'],
+    ['pearl, pink tail', 1, 'Aquilium Paddle Tail 3-1/4" (7-pack)'], ['clear w/ silver flake, green tail', 1, 'Aquilium Paddle Tail 3-1/4" (7-pack)'],
+    ['chartreuse w/ black flake', 1, 'Aquilium Paddle Tail 3-1/4" (7-pack)']],
   swimbait_3in: [['blue-black back, silver (pre-rigged)', 4, '"Winnow 95" 3.75" (brand torn off)'],
     ['Orange Pearl', 2, 'Berkley PowerBait Ripple Shad 3.5"'], ['green/chartreuse flake', 6, 'LunkerHunt Hive Seeker Swimbait 3.5"'],
     ['dark w/ gold flake', 3, '"Flable Shad" 3.5" (Japanese pack)'], ['blue-purple back, pearl belly', 4, 'Big Bite Baits Suicide Shad 3.5"'],
@@ -182,7 +191,10 @@ export const COLORS_BY_ID = {
     ['pearl (Truscend)', 2, 'Truscend TRB10X 4" (10 cm) card'], ['gold', 2, 'Truscend TRB10X 4" (10 cm) card'],
     ['olive, pepper flake', 1, 'Truscend TRB10X 4" (10 cm) card'], ['silver shad', 1, 'Truscend TRB10X 4" (10 cm) card'],
     ['chartreuse/pearl, orange tail', 1, 'Truscend TRB10X 4" (10 cm) card'],
-    ['dark back, orange belly', 1, 'Truscend TRB10X 4" (10 cm) card']],
+    ['dark back, orange belly', 1, 'Truscend TRB10X 4" (10 cm) card'],
+    // Christmas, 12/25. Both are 100 mm on the package (3.9" and 3.94"), the Truscend card's length, so they are here with it.
+    ['Electric Blue Chartreuse', 12, 'LURITHM Pulse Rib Shad 3.9"'],
+    ['blue-grey back, pearl belly', 5, 'QualyQualy (THKFISH) shad 3.94"']],
   swimbait_4in: [['Green Pumpkin D', 5, 'Missile Baits Bomb Shad 4.5"'],
     ['black back, gold sides', 6, 'loose (most on jigheads)'], ['dark green pumpkin flake', 1, 'loose'],
     ['dark green pumpkin/gold', null, 'in the swimbait box']],
@@ -269,6 +281,9 @@ export const COLORS_BY_ID = {
     ['bone w/ teal head', 1], ['black/white (Hula Popper)', 1], ['frog (Hula Popper)', 1],
     ['white w/ red head (Hula Popper)', 1]],
   tw_jitterbug: [['black/silver', 1]],
+  // Christmas, 12/25. Each by the maker's name: the Cordell's card (C66BONE), the backs of the two Yo-Zuri boxes.
+  tw_yozuri_pencil_135: [['Silver Black', 1], ['Ghost Shad', 1]],
+  tw_cordell_pencil_c66: [['Bone', 1]],
 
   // ── Spinnerbaits, bladed jigs, spinners ─────────────────────────────────────────────────────
   // NONE IS MARKED WITH A WEIGHT. Ryan, 11/21: "i am not going to go weigh each type". 3/8 oz is the common size, and
@@ -288,9 +303,17 @@ export const COLORS_BY_ID = {
   jig_swim: [['black/blue', 2]],
   inline_small: [['chartreuse dotted, brown tail', 1], ['chartreuse dotted, olive tail', 1],
     ['chartreuse/green, yellow tail', 1], ['yellow marabou', 1], ['yellow, brown tail', 1],
-    ['white, brown tail', 1], ['silver blade', 1]],
+    ['white, brown tail', 1], ['silver blade', 1],
+    // the advent calendar, 12/24; in the striper box, HIS_MOVES in on-the-boat.js
+    ['green/yellow dotted, green tail, gold blade', 1], ['chartreuse/orange beads, firetiger blade', 1]],
   road_runner_quarter: [['chartreuse (beetle spin)', 1]],
   underspin_painted: [['firetiger', 3], ['perch', 1]],
+  // Christmas, 12/25, counted off his screenshots of the orders: 6 of the 1/2 oz; 25 of the 3/4 oz, "5 Colors Painted", the
+  // colours read off the maker's picture.
+  underspin_head_half: [['white, chartreuse eye', 6]],
+  underspin_head_3quarter: [['brown back/white', 5], ['red/black', 5], ['blue back/pearl', 5], ['chartreuse/white', 5],
+    ['black back/silver', 5]],
+  paddle_mudskipper: [['black', 1], ['clear w/ silver flake', 1]],
 
   // ── Bucktails, spoons, metal ────────────────────────────────────────────────────────────────
   // The head weights are my read off head size, given to him 11/22; he did not correct them.
@@ -308,13 +331,21 @@ export const COLORS_BY_ID = {
   // Bought 12/15 at Bass Pro, each by the colour on its package.
   spoon_drone_2: [['silver flash scale', 1]],
   bucktail_mylar_1oz: [['White', 1]],
+  // Christmas presents, 12/25. Green Gizzard Shad is Strike King's name for 568; the PROBEROS five are read off his photo.
+  bucktail_xfishman_1oz: [['White', 3]],
+  spoon_sexy_55: [['Green Gizzard Shad', 1]],
+  spoon_proberos_47: [['firetiger', 1], ['gold', 1], ['silver', 1], ['blue/silver, chartreuse stripe', 1], ['chartreuse', 1]],
   // One of each size, 11/22 (his tape: 3.75" and 4"). The name is P-Line's own for it, PLM-04.
   spoon_laser_minnow_2oz: [['Chartreuse Silver Blue', 1]],
   spoon_laser_minnow_3oz: [['Chartreuse Silver Blue', 1]],
   tsj_30g: [['blue holographic w/ black dots', 1], ['white/pearl, red head', 1], ['silver scale, red head', 1],
     ['silver scale, red eye', 1], ['chartreuse scale', 1]],
   spoon_small_cast: [['silver/blue (Kastmaster)', 1], ['silver, red bead, orange tube', 1], ['brass', 1],
-    ['gold, red bead', 1], ['gold (Kastmaster)', 1]],
+    ['gold, red bead', 1], ['gold (Kastmaster)', 1],
+    // the advent calendar, 12/24: "the bright colored spoons are actually fairly thick"; in the striper box, HIS_MOVES in
+    // on-the-boat.js
+    ['silver scale, fish shape', 1], ['gold scale', 1], ['blue/white w/ red dots', 1],
+    ['red w/ gold dots', 1]],
   // His two spreaders (hardware; the count is how many he has).
   spreader_tbead: [['chartreuse', 2]],
   // His diver (hardware; the count is how many he has). Luhr-Jensen's name off the card, 5540-020-0091, bought 12/10.

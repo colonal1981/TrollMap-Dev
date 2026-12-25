@@ -1644,6 +1644,10 @@ export const ACTION_SOURCE = Object.freeze({
   spoon_small_cast: 'the rod',
   // A Jitterbug gurgles at a crawl, well under the slowest the motor trolls; at 2 mph it skips.
   tw_jitterbug: 'the rod',
+  // A pencil popper is worked by whipping the rod tip (12/25), and the calendar's little rigged paddle tails are cast (12/24).
+  tw_yozuri_pencil_135: 'the rod',
+  tw_cordell_pencil_c66: 'the rod',
+  paddle_mudskipper: 'the rod',
   // The soft plastics he fishes on a cast: a worm, a leech and a rigged shrimp are worked with the rod, and the flap
   // tail and ribbon tail he rigs weedless. The crappie box has no head to tow them on that the planner prices.
   cast_flap_swimbait: 'the rod',

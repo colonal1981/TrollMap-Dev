@@ -141,6 +141,15 @@ const AS_BOUGHT = [
   { id:'underspin_owner', name:'Underspin Jig (Flashy Swimmer)',
     type:'underspin', trollable:true, castable:true, weightOz:0.375 },
 
+  // Christmas, 12/25: a box of OJY&DOIIIY underspin heads, the 1/2 oz ticked on the lid, white, with a willow blade. A bare
+  // head, so `takesBodyOz` has the plan say which of his swimbaits goes on it (his 11/22: "it tells me the weight of the
+  // jig head but not which of the million soft plastics i have to put on it"). With the other jig heads, in the striper box.
+  { id:'underspin_head_half', name:'Underspin Head 1/2oz (willow blade)', boatTray:'striper',
+    type:'underspin', trollable:true, castable:true, weightOz:0.5, takesBodyOz:0.5 },
+  // And the box he had missed: Goture underspin heads, "WEIGHT:21G Qty:25pcs" on its label (E11810-6), 21 g being 3/4 oz.
+  { id:'underspin_head_3quarter', name:'Underspin Head 3/4oz (willow blade)', boatTray:'striper',
+    type:'underspin', trollable:true, castable:true, weightOz:0.75, takesBodyOz:0.75 },
+
   // ── Spoons ────────────────────────────────────────────────────────────────
   // NO SPOON IS "THE ONE TIED ON" ANY MORE. Ryan, 2026-11-06, had the 4" behind his 2 oz weight, and a plan that picked the
   // other spoon called it a re-tie at the truck. 2026-11-22: "weight moved over... no weight on the 4 inch right now",
@@ -163,6 +172,18 @@ const AS_BOUGHT = [
   // the striper box, his 12/19: "The spoon and bucktail I bought ... are in the striper box with the other spoons and jigs".
   { id:'spoon_drone_2', name:'L.B. Huntington Original Drone Spoon #2', boatTray:'striper',
     type:'flutter_spoon', trollable:true, castable:true, weightOz:0.625, lengthIn:4.25 },
+
+  // ── Christmas presents, 2026-12-25, read off the packages in his photos ──────────────────────────────────────────
+  // Strike King SSPN5.5-568. No weight on the card: 1.3 oz is Tackle Warehouse's and Omnia's (others print 1-1/4). A wide,
+  // light flutter spoon like his Nichols, so it is trolled behind an inline weight like them.
+  { id:'spoon_sexy_55', name:'Strike King Sexy Spoon 5.5" 1.3oz (SSPN5.5)',
+    type:'flutter_spoon', trollable:true, castable:true, weightOz:1.3, lengthIn:5.5 },
+
+  // Five PROBEROS spoons, one of each colour. Nothing on the cards; his screenshot of the order, 12/25: "A1: 5 Pack
+  // (1.9oz/4.7inch)". A casting spoon by my read, not a flutter spoon: 1.9 oz in a 4.7" blade is about twice the metal for
+  // its size of his 5" Nichols, so it goes down on its own weight like the 2 oz Laser Minnow. It has its own swivel.
+  { id:'spoon_proberos_47', name:'PROBEROS Scale Spoon 4.7" 1.9oz (tinsel treble)',
+    type:'spoon_casting', trollable:true, castable:true, weightOz:1.9, lengthIn:4.7 },
 
   // TWO SIZES, ONE OF EACH. Ryan, 2026-11-22: "p-line lures that are the same color i believe are 2 different sizes",
   // then, measured, "no stamp or label the big one is 4 inches and the smaller one looks to be 3.75". P-Line makes the
@@ -272,6 +293,9 @@ const AS_BOUGHT = [
   { id:'bucktail_mylar_1oz', name:'Offshore Angler Holographic Mylar Jig 1oz (MBJ-W1)', boatTray:'striper',
     type:'bucktail', trollable:true, castable:true, weightOz:1.0 },
 
+  // Christmas, 12/25: XFISHMAN "New Bucktail Jig, White, 1 oz (28g), 3 Pack" on the package.
+  { id:'bucktail_xfishman_1oz', name:'XFISHMAN Bucktail Jig 1oz',
+    type:'bucktail', trollable:true, castable:true, weightOz:1.0 },
 
   // ── Jigheads ─────────────────────────────────────────────────────────────
   { id:'jighead_quarter',  name:'1/4oz Jighead',
@@ -569,6 +593,11 @@ const AS_BOUGHT = [
     type:'topwater_troll', trollable:true, castable:true, weightOz:0.25 },
   { id:'tw_jitterbug', name:'Jitterbug',
     type:'topwater_cast', trollable:false, castable:true, weightOz:0.25 },
+  // Pencil poppers, Christmas 12/25. Yo-Zuri's says "135mm 5-3/8\" 30g 1oz" and floating; Cordell's C66 is 6", 1 oz.
+  { id:'tw_yozuri_pencil_135', name:'Yo-Zuri 3D Inshore Pencil Popper 135mm 1oz',
+    type:'topwater_cast', trollable:false, castable:true, weightOz:1.0, lengthIn:5.375 },
+  { id:'tw_cordell_pencil_c66', name:'Cotton Cordell Pencil Popper 6" 1oz (C66)',
+    type:'topwater_cast', trollable:false, castable:true, weightOz:1.0, lengthIn:6 },
 
   // ── Skirted and spinner baits ──────────────────────────────────────────────────────────────
   { id:'jig_swim', name:'Swim Jig (skirted)',
@@ -596,6 +625,11 @@ const AS_BOUGHT = [
     type:'cast_only', trollable:false, castable:true, weightOz:0.25 },
   { id:'cast_shrimp', name:'Rigged Soft Shrimp (Prawn StarZ / D.O.A.)',
     type:'cast_only', trollable:false, castable:true, weightOz:0.5 },
+  // Two from the PLUSINNO advent calendar his wife gave him (12/24): "the 2 swimbaits are pre weighted and hooked... looks to
+  // be about 1/4 oz weight inside". Mudskipper paddle tails with the line eye in the nose; about 2-3/4" by his tape. Cast by
+  // my read. His idea for them: "could throw them on an a-rig as weird looking center". They ride in the striper box (his).
+  { id:'paddle_mudskipper', name:'Rigged Mudskipper Paddle Tail 2.75" 1/4oz', boatTray:'striper',
+    type:'cast_only', trollable:false, castable:true, weightOz:0.25, lengthIn:2.75 },
   { id:'arig_mini', name:'Mini A-Rig (1 willow, 4 minnows)',
     type:'umbrella_rig', trollable:false, castable:true, weightOz:null },
   // His crappie box, shot as it is. Cast baits here: the box has no 1/16-1/8 oz heads to troll them on.
