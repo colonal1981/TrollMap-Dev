@@ -349,7 +349,8 @@ const AS_BOUGHT = [
     type:'popping_cork', trollable:true, castable:true, weightOz:0.75 },
 
   // ── Topwater (Surface Action) ─────────────────────────────────────────────
-  { id:'tw_walker',  name:'Walking Bait / Spook',
+  // In the striper box, his 12/25: "The bone colored spook is in there too" (HIS_MOVES for a box already set up).
+  { id:'tw_walker',  name:'Walking Bait / Spook', boatTray:'striper',
     type:'topwater_troll', trollable:true, castable:true, weightOz:0.75 },
 
   { id:'tw_prop',    name:'Prop Bait / Choppo',
@@ -593,10 +594,11 @@ const AS_BOUGHT = [
     type:'topwater_troll', trollable:true, castable:true, weightOz:0.25 },
   { id:'tw_jitterbug', name:'Jitterbug',
     type:'topwater_cast', trollable:false, castable:true, weightOz:0.25 },
-  // Pencil poppers, Christmas 12/25. Yo-Zuri's says "135mm 5-3/8\" 30g 1oz" and floating; Cordell's C66 is 6", 1 oz.
-  { id:'tw_yozuri_pencil_135', name:'Yo-Zuri 3D Inshore Pencil Popper 135mm 1oz',
+  // Pencil poppers, Christmas 12/25. Yo-Zuri's says "135mm 5-3/8" 30g 1oz" and floating; Cordell's C66 is 6", 1 oz. His:
+  // "The poppers are going in the striper box so that they are on the water with me".
+  { id:'tw_yozuri_pencil_135', name:'Yo-Zuri 3D Inshore Pencil Popper 135mm 1oz', boatTray:'striper',
     type:'topwater_cast', trollable:false, castable:true, weightOz:1.0, lengthIn:5.375 },
-  { id:'tw_cordell_pencil_c66', name:'Cotton Cordell Pencil Popper 6" 1oz (C66)',
+  { id:'tw_cordell_pencil_c66', name:'Cotton Cordell Pencil Popper 6" 1oz (C66)', boatTray:'striper',
     type:'topwater_cast', trollable:false, castable:true, weightOz:1.0, lengthIn:6 },
 
   // ── Skirted and spinner baits ──────────────────────────────────────────────────────────────

@@ -342,8 +342,7 @@ export const COLORS_BY_ID = {
     ['silver scale, red eye', 1], ['chartreuse scale', 1]],
   spoon_small_cast: [['silver/blue (Kastmaster)', 1], ['silver, red bead, orange tube', 1], ['brass', 1],
     ['gold, red bead', 1], ['gold (Kastmaster)', 1],
-    // the advent calendar, 12/24: "the bright colored spoons are actually fairly thick"; in the striper box, HIS_MOVES in
-    // on-the-boat.js
+    // the advent calendar, 12/24: "the bright colored spoons are actually fairly thick"
     ['silver scale, fish shape', 1], ['gold scale', 1], ['blue/white w/ red dots', 1],
     ['red w/ gold dots', 1]],
   // His two spreaders (hardware; the count is how many he has).

@@ -83,28 +83,34 @@ test('the calendar\'s nine: seven are colours of baits he has, two are a bait of
   assert.equal(byId('paddle_mudskipper').colors.reduce((s, c) => s + c.n, 0), 2);
 });
 
-const SEVEN = [['lipless_3in', 'blue back/silver w/ black spots'], ['inline_small', 'green/yellow dotted, green tail, gold blade'],
-  ['inline_small', 'chartreuse/orange beads, firetiger blade'], ['spoon_small_cast', 'silver scale, fish shape'],
-  ['spoon_small_cast', 'gold scale'], ['spoon_small_cast', 'blue/white w/ red dots'], ['spoon_small_cast', 'red w/ gold dots']];
+const THREE = [['lipless_3in', 'blue back/silver w/ black spots'], ['inline_small', 'green/yellow dotted, green tail, gold blade'],
+  ['inline_small', 'chartreuse/orange beads, firetiger blade']];
 
-test('in his box, already set up, the nine go in the striper box and nothing else of theirs moves', () => {
-  // As it is before this: none of the new baits placed, his lipless in the other boxes, his small spoons left home.
+// 12/25: "they are in there along with the other small spoons from the advent calendar I just put all of them in there",
+// "The poppers are going in the striper box so that they are on the water with me. The bone colored spook is in there too".
+test('in his box, already set up, what he put in the striper box goes there and nothing else moves', () => {
+  // As it is before this: none of the new baits placed, his lipless and the spook in the other boxes, his small spoons home.
   const before = TACKLE_INVENTORY.filter((l) => !NEW[l.id]);
   let boat = { ...newBoat(before), movesApplied: [] };
-  boat = moveBait(moveBait(boat, 'lipless_3in', 'other'), 'spoon_small_cast', 'home');
+  boat = moveBait(moveBait(moveBait(boat, 'lipless_3in', 'other'), 'spoon_small_cast', 'home'), 'tw_walker', 'other');
   const r = reconcileBoat(boat, TACKLE_INVENTORY);
   assert.equal(r.added, Object.keys(NEW).length);
-  for (const [id, name] of SEVEN) assert.equal(colourPlace(r.boat, id, name), 'striper', name);
+  for (const [id, name] of THREE) assert.equal(colourPlace(r.boat, id, name), 'striper', name);
   assert.equal(colourPlace(r.boat, 'lipless_3in', 'red craw'), 'other');
-  assert.equal(colourPlace(r.boat, 'spoon_small_cast', 'gold (Kastmaster)'), 'home');
+  for (const c of byId('spoon_small_cast').colors) assert.equal(colourPlace(r.boat, 'spoon_small_cast', c.name), 'striper', c.name);
   const tray = (id) => r.boat.trays.find((t) => t.id === id).items;
-  for (const id of ['paddle_mudskipper', 'underspin_head_half', 'underspin_head_3quarter', 'spoon_sexy_55', 'spoon_proberos_47', 'bucktail_xfishman_1oz']) {
+  for (const id of ['paddle_mudskipper', 'underspin_head_half', 'underspin_head_3quarter', 'spoon_sexy_55', 'spoon_proberos_47', 'bucktail_xfishman_1oz',
+    'tw_yozuri_pencil_135', 'tw_cordell_pencil_c66', 'tw_walker', 'spoon_small_cast']) {
     assert.ok(tray('striper').includes(id), id);
   }
+  assert.ok(tray('other').includes('tw_popper'), 'his other topwaters stay put');
   // With only the striper box aboard, the one lipless is on the boat and his other thirty are not.
   const on = aboardInventory(TACKLE_INVENTORY, { ...r.boat, aboard: ['striper'] });
   assert.deepEqual(on.find((l) => l.id === 'lipless_3in').colors.map((c) => c.name), ['blue back/silver w/ black spots']);
-  assert.equal(on.find((l) => l.id === 'spoon_small_cast').colors.length, 4);
+  assert.equal(on.find((l) => l.id === 'spoon_small_cast').colors.length, 9);
+  // A box set up from scratch puts them there too.
+  const fresh = newBoat(TACKLE_INVENTORY).trays.find((t) => t.id === 'striper').items;
+  for (const id of ['tw_walker', 'tw_yozuri_pencil_135', 'tw_cordell_pencil_c66', 'spoon_small_cast']) assert.ok(fresh.includes(id), id);
 });
 
 test('the nine are placed once: a move of his afterwards stands', () => {

@@ -95,14 +95,16 @@ const HIS_MOVES = Object.freeze([
     ['pearl', 'pearl (Truscend)'], ['gold', 'gold'], ['olive/gold', 'olive, pepper flake'],
     ['green back', 'olive, pepper flake'], ['silver shad', 'silver shad'],
     ['pearl, orange tail', 'chartreuse/pearl, orange tail'], ['silver, orange belly', 'dark back, orange belly']] },
-  // 12/24, of the nine he kept from the advent calendar: "i will add all of these ... to the striper box on the boat". Seven
+  // 12/24, of the nine he kept from the advent calendar: "i will add all of these ... to the striper box on the boat". Three
   // are single colours of baits that live elsewhere, so the colours go and his other lipless and spinners stay put. (The two
-  // mudskippers are a bait of their own, with a `boatTray`.)
+  // mudskippers are a bait of their own, with a `boatTray`; the four spoons go with his other small ones, next.)
   { key: 'calendar lipless>striper 2026-12-24', coloursOf: 'lipless_3in', to: 'striper', names: ['blue back/silver w/ black spots'] },
   { key: 'calendar spinners>striper 2026-12-24', coloursOf: 'inline_small', to: 'striper',
     names: ['green/yellow dotted, green tail, gold blade', 'chartreuse/orange beads, firetiger blade'] },
-  { key: 'calendar spoons>striper 2026-12-24', coloursOf: 'spoon_small_cast', to: 'striper',
-    names: ['silver scale, fish shape', 'gold scale', 'blue/white w/ red dots', 'red w/ gold dots'] },
+  // 12/25, of his five older small casting spoons: "they are in there along with the other small spoons from the advent
+  // calendar I just put all of them in there"; and "The bone colored spook is in there too".
+  { key: 'spoon_small_cast>striper 2026-12-25', id: 'spoon_small_cast', to: 'striper' },
+  { key: 'tw_walker>striper 2026-12-25', id: 'tw_walker', to: 'striper' },
 ]);
 
 function applyHisMoves(boat, inventory) {
