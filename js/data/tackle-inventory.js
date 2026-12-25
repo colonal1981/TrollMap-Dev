@@ -180,10 +180,11 @@ const AS_BOUGHT = [
     type:'flutter_spoon', trollable:true, castable:true, weightOz:1.3, lengthIn:5.5 },
 
   // Five PROBEROS spoons, one of each colour. Nothing on the cards; his screenshot of the order, 12/25: "A1: 5 Pack
-  // (1.9oz/4.7inch)". A casting spoon by my read, not a flutter spoon: 1.9 oz in a 4.7" blade is about twice the metal for
-  // its size of his 5" Nichols, so it goes down on its own weight like the 2 oz Laser Minnow. It has its own swivel.
+  // (1.9oz/4.7inch)". His, the same day: "They are shaped like a flutter spoons but thicker". So it trolls behind an inline
+  // weight like his Nichols. I first had it as a casting spoon that goes down on its own weight, and that type's numbers put it
+  // at 26-30 ft bare on 75 ft of line, deeper than his Nichols behind 2 oz (his "About 20 ft", at 70 ft): not possible.
   { id:'spoon_proberos_47', name:'PROBEROS Scale Spoon 4.7" 1.9oz (tinsel treble)',
-    type:'spoon_casting', trollable:true, castable:true, weightOz:1.9, lengthIn:4.7 },
+    type:'flutter_spoon', trollable:true, castable:true, weightOz:1.9, lengthIn:4.7 },
 
   // TWO SIZES, ONE OF EACH. Ryan, 2026-11-22: "p-line lures that are the same color i believe are 2 different sizes",
   // then, measured, "no stamp or label the big one is 4 inches and the smaller one looks to be 3.75". P-Line makes the

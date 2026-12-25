@@ -20,7 +20,7 @@ const colour = (id, name) => byId(id).colors.find((c) => c.name === name);
 // id: [name, type, oz, trolls, colours]
 const NEW = {
   spoon_sexy_55: ['Strike King Sexy Spoon 5.5" 1.3oz (SSPN5.5)', 'flutter_spoon', 1.3, true, ['Green Gizzard Shad 1']],
-  spoon_proberos_47: ['PROBEROS Scale Spoon 4.7" 1.9oz (tinsel treble)', 'spoon_casting', 1.9, true,
+  spoon_proberos_47: ['PROBEROS Scale Spoon 4.7" 1.9oz (tinsel treble)', 'flutter_spoon', 1.9, true,
     ['firetiger 1', 'gold 1', 'silver 1', 'blue/silver, chartreuse stripe 1', 'chartreuse 1']],
   underspin_head_half: ['Underspin Head 1/2oz (willow blade)', 'underspin', 0.5, true, ['white, chartreuse eye 6']],
   underspin_head_3quarter: ['Underspin Head 3/4oz (willow blade)', 'underspin', 0.75, true,
@@ -50,12 +50,15 @@ test('each new bait is in the box by its own name, weight and colours, and a pla
   assert.equal(lureByName('Underspin Jig (Flashy Swimmer)').id, 'underspin_owner');
 });
 
-test('the Sexy Spoon goes behind a weight like his Nichols; the 1.9 oz PROBEROS goes down on its own', () => {
-  assert.equal(requiresInlineWeight(byId('spoon_sexy_55').type), true);
-  assert.equal(requiresInlineWeight(byId('spoon_proberos_47').type), false);
-  const w = depthWindow(byId('spoon_proberos_47'), { speedMph: 2, leadFt: 80 });
-  const two = depthWindow(byId('spoon_laser_minnow_2oz'), { speedMph: 2, leadFt: 80 });
-  assert.ok(Number.isFinite(w.min) && Math.abs(w.min - two.min) <= 1, `${w.min} beside the 2 oz Laser Minnow's ${two.min}`);
+// Ryan, 12/25: "those 1.9 oz spoons. Would they troll ok without an extra weight. They are shaped like a flutter spoons but
+// thicker". Bare they ride high, so the plan is never given a depth for one without its weight.
+test('the Sexy Spoon and the PROBEROS spoons go behind a weight like his Nichols, and have no depth without one', () => {
+  for (const id of ['spoon_sexy_55', 'spoon_proberos_47']) {
+    assert.equal(requiresInlineWeight(byId(id).type), true, id);
+    assert.equal(depthWindow(byId(id), { speedMph: 2, leadFt: 75 }).mode, 'needs_weight', id);
+    const w = depthWindow({ ...byId(id), inlineWeightOz: 2 }, { speedMph: 2, leadFt: 75 });
+    assert.ok(w.min >= 18 && w.max <= 28, `${id} ${w.min}-${w.max}`);
+  }
 });
 
 test('the presents that are colours of baits he has: the Hit Sticks and the three packs of paddle tails', () => {
