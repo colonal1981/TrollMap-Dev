@@ -30,6 +30,7 @@ import { esc } from '../utils/escape.js';
 
 const CACHE_MS = 5 * 60 * 1000;
 const cache = new Map();          // slug -> { at, c }
+let failed = false;               // the read on the strip failed: a click on it asks again
 let openState = false;
 let lastSlug = null;
 let seq = 0;                      // guards against an out-of-order response
@@ -705,7 +706,9 @@ function paint(rec, c) {
   // WHOSE NUMBERS THESE ARE. Without this the same strip means two different things depending
   // on a dropdown somewhere else on the page.
   const at = activeRamp ? ` <span class="cond-sub">@ ${esc(activeRamp.name)}</span>` : '';
-  if (e.line) e.line.innerHTML = `<b>${esc(name)}</b>${at} · ${esc(s.text)}${badge}`;
+  // a failed read says how to ask again: a click on the line does (wire())
+  failed = !!(rec.slug && c && c.error);
+  if (e.line) e.line.innerHTML = `<b>${esc(name)}</b>${at} · ${esc(s.text)}${failed ? '. <b>Click here to try again</b>' : ''}${badge}`;
   e.bar.dataset.tone = s.tone;
   if (e.caret) e.caret.textContent = openState ? '▴' : '▾';
   // Leaflet sizes itself once and does not watch its container. Shrinking #main by 26px without
@@ -747,7 +750,10 @@ export async function showConditionsFor(rec, opts = {}) {
   const c = await fetchWaterConditions(worker, rec, { date: opts.date, point: activeRamp });
   // A slower answer for a lake you already moved off must not overwrite the newer one.
   if (mine !== seq || lastSlug !== rec.slug) return c;
-  cache.set(key, { at: Date.now(), c });
+  // A READ THAT FAILED IS NOT KEPT. Ryan, 12/24: "i switched ramps... it pulled from blacks, i switched back to short stay and
+  // it says unavailable" -- five minutes of the old failure, given back without asking again.
+  if (c && c.error) cache.delete(key);
+  else cache.set(key, { at: Date.now(), c });
   paint(rec, c);
   conditionsRead(rec.slug, c);
   return c;
@@ -795,6 +801,7 @@ function wire() {
   if (!e.bar) return;
   e.bar.addEventListener('click', (ev) => {
     if (ev.target && ev.target.tagName === 'A') return;   // let the source link through
+    if (failed) { refreshConditions({ force: true }); return; }
     openState = !openState;
     refreshConditions();
   });

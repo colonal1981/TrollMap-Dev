@@ -884,8 +884,9 @@ test('NWPS reports flow in kcfs and it must not print as ft3/s', () => {
 
 // Ryan, 2026-11-22: "the conditions tab keeps saying conditions unavailable signal is aborted without reason". The
 // Worker's first answer after a deploy took 15-17 s against a 12 s cap.
-test('a cold Worker gets 30 s, and a read that runs out says so in words', async () => {
-  assert.equal(CONDITIONS_TIMEOUT_MS, 30000);
+// 12/24: 35 to 72 s with USGS slow, so 90.
+test('a slow first answer gets 90 s, and a read that runs out says so in words', async () => {
+  assert.equal(CONDITIONS_TIMEOUT_MS, 90000);
   const hang = (url, init) => new Promise((resolve, reject) => {
     init.signal.addEventListener('abort', () => reject(new DOMException('signal is aborted without reason', 'AbortError')));
   });

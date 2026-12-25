@@ -887,9 +887,11 @@ export function readConditions(j) {
  * is aborted without reason". It was 12 s, and the Worker's first answer after a deploy or an idle spell is slower than
  * that: timed from his PC the same day, 16.9 s and 15.3 s for the first request to a cold Worker, then 2.5 s. Every push
  * to main redeploys the Worker (.github/workflows/deploy-worker.yml), so after each one the next read was cut off. 30 s
- * lets a cold Worker answer, and a real hang still ends.
+ * let a cold Worker answer. On 12/24 USGS itself took 12 s a request, and the first answer for Short Stay and Wateree took
+ * 35, 35, 38, 40 and 72 s from his PC, then 12: every one but the last was cut off. 90 s lets those answer, and a real hang
+ * still ends.
  */
-export const CONDITIONS_TIMEOUT_MS = 30000;
+export const CONDITIONS_TIMEOUT_MS = 90000;
 
 /** One request. `fetchImpl` is injectable so this is testable without a network. */
 export async function fetchWaterConditions(worker, rec, opts = {}) {
