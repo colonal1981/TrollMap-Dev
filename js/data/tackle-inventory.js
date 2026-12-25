@@ -143,11 +143,12 @@ const AS_BOUGHT = [
 
   // Christmas, 12/25: a box of OJY&DOIIIY underspin heads, the 1/2 oz ticked on the lid, white, with a willow blade. A bare
   // head, so `takesBodyOz` has the plan say which of his swimbaits goes on it (his 11/22: "it tells me the weight of the
-  // jig head but not which of the million soft plastics i have to put on it"). With the other jig heads, in the striper box.
-  { id:'underspin_head_half', name:'Underspin Head 1/2oz (willow blade)', boatTray:'striper',
+  // jig head but not which of the million soft plastics i have to put on it"). In the bag with the plastics, his 12/25: "The
+  // underspins I left in [their] boxes and put them in the bag that goes with me that has all the soft plastics in it".
+  { id:'underspin_head_half', name:'Underspin Head 1/2oz (willow blade)', boatTray:'plastics',
     type:'underspin', trollable:true, castable:true, weightOz:0.5, takesBodyOz:0.5 },
   // And the box he had missed: Goture underspin heads, "WEIGHT:21G Qty:25pcs" on its label (E11810-6), 21 g being 3/4 oz.
-  { id:'underspin_head_3quarter', name:'Underspin Head 3/4oz (willow blade)', boatTray:'striper',
+  { id:'underspin_head_3quarter', name:'Underspin Head 3/4oz (willow blade)', boatTray:'plastics',
     type:'underspin', trollable:true, castable:true, weightOz:0.75, takesBodyOz:0.75 },
 
   // ── Spoons ────────────────────────────────────────────────────────────────

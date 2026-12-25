@@ -112,9 +112,9 @@ test('in his box, already set up, what he put in the striper box goes there and 
   assert.equal(colourPlace(r.boat, 'lipless_3in', 'red craw'), 'other');
   for (const c of byId('spoon_small_cast').colors) assert.equal(colourPlace(r.boat, 'spoon_small_cast', c.name), 'striper', c.name);
   const tray = (id) => r.boat.trays.find((t) => t.id === id).items;
-  for (const id of ['paddle_mudskipper', 'underspin_head_half', 'underspin_head_3quarter', 'spoon_small_cast']) {
-    assert.ok(tray('striper').includes(id), id);
-  }
+  for (const id of ['paddle_mudskipper', 'spoon_small_cast']) assert.ok(tray('striper').includes(id), id);
+  // "The underspins I left in [their] boxes and put them in the bag that goes with me that has all the soft plastics in it"
+  for (const id of ['underspin_head_half', 'underspin_head_3quarter']) assert.ok(tray('plastics').includes(id), id);
   // THE SECOND TRAY, off his picture of it: nothing else is in it, it sits by the striper box and it is on the boat.
   assert.deepEqual([...tray('striper2')].sort(), IN_TRAY_2);
   assert.deepEqual(r.boat.trays.map((t) => t.id), ['deep', 'striper', 'striper2', 'arig', 'plastics', 'other']);
