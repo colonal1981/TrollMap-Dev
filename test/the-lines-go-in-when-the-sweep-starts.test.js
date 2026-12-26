@@ -13,11 +13,13 @@
 //      line is water no shallower than the floor; over land or shallower water it keeps its bend; the run out uses it;
 //   2. "Lines in" on a day the box follows piece by piece waits until the box is on that leg's piece, near its start and
 //      going the way the leg goes; with no day, it comes up a minute ahead as before;
-//   3. the steering panel hands popupsDue() the piece the box is on.
+//   3. the steering panel hands popupsDue() the piece the box is on;
+//   4. a line the water router answers does the same as 1 at both its ends (12/26: the run out was asked of it again).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { noDoubleBackAtEnd } from '../js/modules/plan-areas.js';
+import { noDoubleBackAtEnd, comesStraightIn } from '../js/modules/plan-areas.js';
+import { byTheLane } from '../js/utils/ramp-line.js';
 import { planPopups, popupsDue, metres } from '../js/modules/plan-popups.js';
 
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -112,4 +114,39 @@ test('1. a run that ends with a short jog runs straight into where the lines go 
   assert.deepEqual(noDoubleBackAtEnd([CW_RAMP, CW_P2, CW_P3], water(30), { floorFt: 20 }), [CW_RAMP, CW_P2, CW_P3]);
   // jogM 0: only the doubling back, as on 12/21
   assert.deepEqual(noDoubleBackAtEnd(CW_RUN, water(30), { floorFt: 20, jogM: 0 }), CW_RUN);
+});
+
+// 12/26, Moultrie from Short Stay again: "Entry into sweep 1 is still stupid". The box's W lines had the 12/21 hook in
+// them: the line of a run with the lines up is asked of the water router again when the day is built, and neither fix
+// above was on that. This is the router's own answer that day, from the end of the docks' lane (two points, the last one
+// 23 m past where the lines go in).
+const LANE = [-79.988955, 33.254057], START26 = [-79.9881597, 33.2516693], RAMP26 = [-79.988716, 33.254519];
+const ROUTER = { distanceM: 276, coordinates: [[-79.988788, 33.253924], [-79.987988, 33.251524]], minDepthHeld: true };
+const router = async (from) => (from === LANE ? { ...ROUTER, coordinates: ROUTER.coordinates.slice() }
+  : { ...ROUTER, coordinates: ROUTER.coordinates.slice().reverse() });
+
+test('4. the water router\'s line runs straight into where the lines go in, both ways', async () => {
+  const route = comesStraightIn(router, water(30), { floorFt: 6 });
+  const out = await route(LANE, START26);
+  assert.deepEqual(out.coordinates, [LANE, START26]);
+  assert.ok(Math.abs(out.distanceM - 274) <= 2, `${out.distanceM}`);
+  assert.equal(out.minDepthHeld, true, 'what else the router said is kept');
+  assert.deepEqual((await route(START26, LANE)).coordinates, [START26, LANE]);
+  // with the docks' lane on the front it is the ramp, the lane's end, where the lines go in: nothing past it
+  const day = byTheLane(route, RAMP26, LANE);
+  assert.deepEqual((await day(RAMP26, START26)).coordinates, [RAMP26, LANE, START26]);
+  assert.deepEqual((await day(START26, RAMP26)).coordinates, [START26, LANE, RAMP26]);
+});
+
+test('4. it keeps the router\'s line where the straight one is too shallow, or there is no chart or no answer', async () => {
+  const shoal = (pt) => (pt[1] < 33.2525 && pt[1] > 33.2518 && pt[0] < -79.98815 ? 4 : 30);
+  const c = (await comesStraightIn(router, shoal, { floorFt: 6 })(LANE, START26)).coordinates;
+  assert.deepEqual(c[c.length - 2], ROUTER.coordinates[1], 'the hook stays over a 4 ft shoal');
+  assert.equal(comesStraightIn(router, null), router);
+  assert.equal(await comesStraightIn(async () => null, water(30))(LANE, START26), null);
+});
+
+test('4. Build the day uses it', () => {
+  assert.match(read('../js/modules/plan-water-ui.js'),
+    /byTheLane\(comesStraightIn\(waterRouter\([^;]*?\), T\.depthAt,\s*\{ floorFt: TRANSIT_MIN_DEPTH_FT \}\), T\.ramp/);
 });

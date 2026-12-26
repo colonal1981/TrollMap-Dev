@@ -204,6 +204,33 @@ export function noDoubleBackAtEnd(coords, depthAt, { floorFt = 0, stepM = 10, jo
   return c;
 }
 
+/**
+ * THE SAME FOR A ROUTE THE WATER ROUTER ANSWERS (2026-12-26). Ryan, the third time he had to say it: "Entry into
+ * sweep 1 is still stupid". The two fixes above are on the run as the areas lay it (runOf()), and that line never reached the
+ * box: a run with the lines up goes into the plan as a transit, and Build the day asks the water router for a transit's
+ * line again. The router's points are its graph's cell centres, 44 m apart, so its last one was the same point 23 m past
+ * where the lines go in as on 12/21, and the end was joined back on after it. So every line the router answers is
+ * straightened at both ends here, before the docks' lane goes on (ramp-line.js byTheLane()), over water no shallower than
+ * `floorFt`, the floor the router was asked for. With no chart to read (`depthAt`), the route is the router's own.
+ *
+ * @param {(from:number[], to:number[]) => Promise<object|null>} route
+ * @param {((pt:number[]) => number|null)|null} depthAt
+ * @param {{floorFt?:number, stepM?:number}} [o]
+ */
+export function comesStraightIn(route, depthAt, { floorFt = 0, stepM = 10 } = {}) {
+  if (typeof route !== 'function' || typeof depthAt !== 'function') return route;
+  return async (from, to) => {
+    const r = await route(from, to);
+    if (!r || !Array.isArray(r.coordinates) || !r.coordinates.length) return r;
+    const c = r.coordinates.slice();
+    if (metresBetween(c[0], from) >= 1) c.unshift(from);
+    if (metresBetween(c[c.length - 1], to) >= 1) c.push(to);
+    const o = { floorFt, stepM };
+    const coordinates = noDoubleBackAtEnd(noDoubleBackAtEnd(c, depthAt, o).reverse(), depthAt, o).reverse();
+    return { ...r, distanceM: lineM(coordinates), coordinates };
+  };
+}
+
 /** The crankbaits in his bag that can go out on a run, with the depth each is rated to. */
 export function runCrankbaits(inventory) {
   const seen = new Set();

@@ -56,7 +56,7 @@ import { askLaunchStatus, launchStatusNote } from './launch-status.js';
 import { askGuideReports, savedGuide } from './guide-reports.js';
 import { askThisWeek, turnsFromReports, rampsByReports, areasFromReports, endsFromReports, withEnds } from './reports-this-week.js';
 import { layAreas, optionLoop, optionLines, runCrankbaits, RUN_MPH, AREA_R_M, hm, landingSaid,
-         areasFromCatches, withYourFish, areaCountSaid, startOption } from './plan-areas.js';
+         areasFromCatches, withYourFish, areaCountSaid, startOption, comesStraightIn } from './plan-areas.js';
 import { shoreRays, roughLegs } from '../utils/wind-waves.js';
 import { inshoreSeasonFor } from '../data/inshore-season.js';
 import { seabedHabitatFor } from '../data/seabed-habitat.js';
@@ -2235,7 +2235,9 @@ export async function buildFromPicked() {
       // see the note in plan-from-water.js.
       // HIS FLOOR, ASKED FOR DIRECTLY. See waterRouter() for why nobody had ever sent one.
       // and out between the docks where they are measured, home in between them (ramp-line.js, 12/22)
-      routeWater: byTheLane(waterRouter(CF_WORKER_URL, T.r2Key, { minDepthFt: TRANSIT_MIN_DEPTH_FT }), T.ramp, pastTheDocks(T.ramp)),
+      // and straight into where the lines go in, not past it and back (plan-areas.js comesStraightIn(), 12/26)
+      routeWater: byTheLane(comesStraightIn(waterRouter(CF_WORKER_URL, T.r2Key, { minDepthFt: TRANSIT_MIN_DEPTH_FT }), T.depthAt,
+                                            { floorFt: TRANSIT_MIN_DEPTH_FT }), T.ramp, pastTheDocks(T.ramp)),
     });
   } catch (e) { return say(`Failed: ${e.message}`, true); }
 

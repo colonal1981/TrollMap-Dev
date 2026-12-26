@@ -193,6 +193,6 @@ describe('the box backs out along the ramp', () => {
   it('gives both the laid day and the built one the lane', () => {
     const ui = readFileSync(new URL('../js/modules/plan-water-ui.js', import.meta.url), 'utf8');
     assert.match(ui, /ramp: T\.ramp, rampOut: pastTheDocks\(T\.ramp\), daFeatures/);
-    assert.match(ui, /routeWater: byTheLane\(waterRouter\([^\n]*, T\.ramp, pastTheDocks\(T\.ramp\)\),/);
+    assert.match(ui, /routeWater: byTheLane\(comesStraightIn\(waterRouter\([^;]*?\), T\.ramp, pastTheDocks\(T\.ramp\)\),/);
   });
 });
