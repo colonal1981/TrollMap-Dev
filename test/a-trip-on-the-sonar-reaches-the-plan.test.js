@@ -195,12 +195,12 @@ describe('a trip on the sonar reaches the plan', () => {
       '48 marks at trolling speed, 11 of them solid arches (the bigger marks).',
       'The solid arches sat at 5.6-8.6 ft (middle 7.7), over 9.4-11 ft of water; 100% within 6 ft of the bottom.',
     ]);
-    assert.equal(c.plan, "A plan on Lake Wateree, SC for a day up to Fri 1 Jan keeps the research's fish depth and says "
-      + "this day's beside it: no fish caught on the sonar says which fish these were. Where the research has no depth for "
+    assert.equal(c.plan, "A plan on Lake Wateree, SC for a day up to Fri 1 Jan reads a trip here that has the fish on the sonar, or "
+      + "keeps the research's depth and says this day's beside it: no fish caught this day says which fish these were. Where the research has no depth for "
       + 'a fish, these stand in.');
     assert.equal(tripCard(trip({ bites: [CAUGHT] }), 'Lake Wateree, SC').plan,
                  'A plan on Lake Wateree, SC for a day up to Fri 1 Jan starts its fish depth for Striped Bass from the marks '
-                 + "before that bite (26.8-31.8 ft). For any other fish it keeps the research's depth and says this day's beside it.");
+                 + "before that bite (26.8-31.8 ft). For any other fish it reads a trip here that has one, or keeps the research's depth and says this day's beside it.");
     assert.equal(tripCard(trip(), '', { now: new Date('2026-12-25T07:00:00') }).plan,
                  'Not near a landing the planner knows, so no plan reads it.');
     assert.equal(tripCard(trip(), '', { now: new Date('2026-12-25T07:00:00') }).fresh, false);
@@ -429,6 +429,23 @@ describe('12/21: the fish he caught sets the depth for that fish', () => {
     assert.equal(tripCard(MOULTRIE(), 'Lake Moultrie, SC').plan,
                  'A plan on Lake Moultrie, SC for a day up to Mon 4 Jan starts its fish depth for Striped Bass from the marks '
                  + 'before that bite (17-31.1 ft); for Blue Catfish from the marks before that bite (34.4-40 ft). For any '
-                 + "other fish it keeps the research's depth and says this day's beside it.");
+                 + "other fish it reads a trip here that has one, or keeps the research's depth and says this day's beside it.");
+  });
+
+  it('a newer trip without the fish does not put his fish out of the plan (12/26)', () => {
+    const newer = trip({ trip: '26Dec26_Trip', date: '2026-12-26', bites: [{ kind: 'fish press', time: '14:16:53', sonar: true,
+      bottom_ft: [44, 44.3, 45], marks: [[-10, 41, false]] }] });
+    const q = { ...o('Striped Bass'), when: '2026-12-31' };
+    const d = withHisSonar(MRESEARCH, [newer, MOULTRIE()], q);
+    assert.deepEqual(d.band, [17, 31.1]);
+    assert.match(d.sonarNote, /Sat 26 Dec was nearer in time and had no Striped Bass on the sonar/);
+    // A fish on neither trip: the nearest trip is said, as before.
+    const lm = withHisSonar(MRESEARCH, [newer, MOULTRIE()], { ...q, species: 'Largemouth Bass' });
+    assert.deepEqual(lm.band, [30, 45]);
+    assert.match(lm.sonarAside, /Sat 26 Dec/);
+    // Two trips with it: the nearer.
+    const two = { ...newer, bites: [{ ...CAUGHT }] };
+    assert.equal(sonarForPlan([MOULTRIE(), two], q).rec.trip, '26Dec26_Trip');
+    assert.equal(sonarForPlan([MOULTRIE(), two], q).newer, null);
   });
 });

@@ -163,12 +163,17 @@ export function sonarBand(s) {
 /**
  * The trip a plan on `lakeName` for `when` reads: on that water, within SONAR_DAYS of the day, with fish depths in
  * it; the nearest in time, one before the day winning a tie with one after. Null when there is none.
+ *
+ * A TRIP WITH THE FISH ASKED FOR ON IT COMES FIRST (12/26). His 12/26 Moultrie day had no striper, and being the newer it
+ * would have put his 12/21 striper out of the next striper plan, two weeks early. So with `species`, the nearest trip
+ * that has a bite of it on the sonar is read, and only with none the nearest trip of all; `newer` is the day of a nearer
+ * trip passed over for it.
  */
-export function sonarForPlan(trips, { lakeName, when, lakeOf } = {}) {
+export function sonarForPlan(trips, { lakeName, when, lakeOf, species } = {}) {
   const key = waterKey(lakeName);
   const day = dayOf(when || new Date());
   if (!key || !day) return null;
-  let best = null;
+  let best = null, nearest = null;
   for (const rec of trips || []) {
     if (!rec || rec.kind !== TRIP_KIND) continue;
     const td = tripDay(rec);
@@ -180,9 +185,11 @@ export function sonarForPlan(trips, { lakeName, when, lakeOf } = {}) {
     const water = tripWater(rec, lakeOf);
     if (!water || waterKey(water) !== key) continue;
     const score = Math.abs(days) * 2 + (days < 0 ? 1 : 0);
-    if (!best || score < best.score) best = { rec, s, days, water, score };
+    const own = !!(species && biteDepth(rec, species));
+    if (nearest == null || score < nearest.score) nearest = { score, day: td };
+    if (!best || (own && !best.own) || (own === best.own && score < best.score)) best = { rec, s, days, water, score, own };
   }
-  return best;
+  return best ? { ...best, newer: nearest.score < best.score ? nearest.day : null } : null;
 }
 
 /**
@@ -279,7 +286,7 @@ function span(a, b) {
  * @param {{lakeName:string, when:Date|string, lakeOf:Function, species?:string}} o
  */
 export function withHisSonar(depth, trips, { lakeName, when, lakeOf, species } = {}) {
-  const pick = sonarForPlan(trips, { lakeName, when, lakeOf });
+  const pick = sonarForPlan(trips, { lakeName, when, lakeOf, species });
   if (!pick) return depth;
   const { rec, s, days, water } = pick;
   const day = tripDay(rec);
@@ -332,6 +339,7 @@ export function withHisSonar(depth, trips, { lakeName, when, lakeOf, species } =
                   layers: own.layers, bites: rec.bites_summary || null },
       sonarNote: `HIS OWN SONAR on this water, ${shortDay(day)} (${ago}): ${q}. The day's sonar as a whole was ${quote}`
         + `${others ? `, and he caught other fish in it (${others})` : ''}; the day's other fish are not taken as ${sp}`
+        + `${pick.newer ? `; ${shortDay(pick.newer)} was nearer in time and had no ${sp} on the sonar` : ''}`
         + `${had ? `. Without it the plan's answer for ${sp} was ${had}` : ''}. Start the baits at the depth before `
         + `${hisBites} and let the sounder over the first pass say whether they have moved.`,
     };
@@ -480,9 +488,10 @@ export function tripCard(rec, water, { now = new Date() } = {}) {
     : !s ? `Too few marks for a plan to read (it takes ${MIN_MARKS}).`
     : each.length
       ? `A plan on ${water} for a day up to ${until} starts its fish depth for ${each.join('; for ')}. For any other `
-        + "fish it keeps the research's depth and says this day's beside it."
-      : `A plan on ${water} for a day up to ${until} keeps the research's fish depth and says this day's beside it: no `
-        + 'fish caught on the sonar says which fish these were. Where the research has no depth for a fish, these stand in.';
+        + "fish it reads a trip here that has one, or keeps the research's depth and says this day's beside it."
+      : `A plan on ${water} for a day up to ${until} reads a trip here that has the fish on the sonar, or keeps the `
+        + "research's depth and says this day's beside it: no fish caught this day says which fish these were. Where the "
+        + 'research has no depth for a fish, these stand in.';
   const age = daysBetween(day, dayOf(now));
   return { day, title: shortDay(day) + (water ? ` \u00b7 ${water}` : ''), lines, plan, bites, bitesNote,
            fresh: age >= 0 && age <= 1, usable: !!(water && s) };
