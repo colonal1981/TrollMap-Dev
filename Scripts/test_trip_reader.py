@@ -66,6 +66,25 @@ class TestBites(unittest.TestCase):
             self.assertEqual(bites[1]['time'], '09:40:02')
             self.assertTrue(any('pause press' in s for s in said), 'a lone pause press is counted, not a bite')
 
+    def test_a_fish_press_he_says_was_not_a_fish_is_left_out(self):
+        # 12/26, his "I hit the fish on button instead of the left 10": <trip>\not_fish.txt, a press a line.
+        d = date(2026, 12, 26)
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'phone'))
+            with open(os.path.join(tmp, 'phone', 'trollmap_autopilot_log_2026-12-26.txt'), 'w') as fh:
+                fh.write('14:16:52.974 FISH on 33.26599,-80.01030 44.7ft 53.5F\n15:06:00.972 FISH on 33.24305,-80.00744 36.1ft 53.0F\n')
+            with open(os.path.join(tmp, 'not_fish.txt'), 'w') as fh:
+                fh.write('15:06:01  hit it instead of Left 10\n')
+            real = T.logged_bites
+            T.logged_bites = lambda day, say: []
+            try:
+                said = []
+                bites = T.bites_for(tmp, d, [], [], said.append)
+            finally:
+                T.logged_bites = real
+            self.assertEqual([b['time'] for b in bites], ['14:16:53'])
+            self.assertTrue(any('15:06:01' in s and 'not a fish' in s for s in said), said)
+
     def test_under_a_bite(self):
         t0 = 1_800_000_000.0
         secs = [[t0 + s, 34.3 + s * 1e-5, -80.7, 30.0 + (s % 3) * 0.1, 2.0] for s in range(-200, 10)]

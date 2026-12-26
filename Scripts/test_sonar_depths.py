@@ -202,6 +202,30 @@ class ScreenMarks(unittest.TestCase):
         self.assertTrue([m for m in bait if 495 <= m[0] <= 545 and 9 < m[1] < 15])
         self.assertTrue([m for m in marks if 695 <= m[0] <= 735 and 19 < m[1] < 21])
 
+    def test_arches_stacked_up_are_fish_not_bait(self):
+        """12/26: his 12:46 screen at 0072, "it looks like striper", was counted as bait: arches joined to each other."""
+        Z, S, D, t = water()
+        for top in (18.0, 20.0, 22.0):                 # three arches 2 ft apart, 45 pings each, their legs crossing
+            for p in range(45):
+                z = top + 4.0 * ((p - 22) / 22.0) ** 2
+                S[500 + p, (Z > z - 0.25) & (Z < z + 0.25)] = 3000.0
+        bait = []
+        marks, _, _ = SD.screen_marks(Z, as_column(S), D, t, bait=bait)
+        fish = sorted(m[1] for m in marks if 495 <= m[0] <= 550)
+        self.assertFalse([m for m in bait if 495 <= m[0] <= 550])
+        self.assertEqual(len(fish), 3, fish)
+        self.assertTrue(all(b - a > 1.0 for a, b in zip(fish, fish[1:])), fish)
+
+    def test_the_side_of_a_hump_is_not_bait_or_fish(self):
+        """12/26, 12:11 by the dam: the unit's bottom line sat 2-5 ft under the hump's own face, and the face between was bait."""
+        Z, S, D, t = water()
+        S[500:600, (Z > 33.0) & (Z < 40.0)] = 3500.0   # the hump's face, solid from 33 ft to the bottom line at 40
+        S[800:840, (Z > 33.0) & (Z < 38.5)] = 1600.0   # bait near the bottom, dimmer and with water under it
+        bait = []
+        marks, _, _ = SD.screen_marks(Z, as_column(S), D, t, bait=bait)
+        self.assertFalse([m for m in bait + marks if 495 <= m[0] <= 605])
+        self.assertTrue([m for m in bait if 795 <= m[0] <= 845])
+
     def test_a_long_arch_is_long_over_the_water_not_in_pings(self):
         """His "He is probably barely moving which is why they are much longer returns": the same fish draws twice the
         pings at half the speed, and is the same size."""

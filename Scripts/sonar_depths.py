@@ -406,6 +406,24 @@ SOLID_PINGS = 15
 #    30.0 to 11.2 ft for 6 s under a bait ball; 13:39:56, 22.6 to 12.7 for 1 s; 11:07:16, 26.6 to 14.2 for 3 s.
 MAX_THICK_FT = 0.75
 SOLID_DEG = 30.0
+# ARCHES STACKED UP, AND THE BOTTOM'S OWN SIDE, ARE NOT BAIT (12/26). His 12:46 screen at 0072, "No bites for this but it
+# looks like striper", and his 3:39 and 4:20 screens were all counted as bait: several arches joined to each other light
+# each ping deeper than MAX_THICK_FT between them. And over Moultrie's steep humps the side of the hump, which the beam
+# meets before the unit's own bottom line, was counted as bait too. Read off the recordings of 12/21, 12/22 and 12/26
+# with his photos beside them (_scratch\sonar_1226); the numbers are MINE:
+#  - ARCH_FILL: arches are thin curves, so they light little of the box drawn round them: 0.22-0.37 at 0072, 3:39, 4:20
+#    and the pair at 2:25. Bait fills its box: 0.44-0.70 for the masses on his 12/22 screens, 0.40-0.83 on 12/26. One of
+#    his eight 12/22 masses, two leaning streaks at 3.5-8.4 ft, is 0.35 and is still taken for arches.
+#  - ARCH_PIECE_FT: and each lit piece of a ping is a thin one: 1.03 ft at the most in those four; a leaning streak of
+#    bait at 15:08 on 12/22 was 2.2.
+#  - It has to be as bright as a solid arch (SOLID_PEAK): faint bait breaks up into pieces and fills little too.
+#  - EDGE_JOINED, EDGE_MIDDLE: the bottom's side is lit solidly all the way down to the bottom line (0.9-1.0 of the way in
+#    the middle ping) and bright through its middle (0.46-0.78); a bait ball sitting on the bottom is one or the other
+#    (13:48 on 12/26: joined 1.0, middle 0.37; 13:49: 0.81 and 0.60).
+ARCH_FILL = 0.40
+ARCH_PIECE_FT = 1.1
+EDGE_JOINED = 0.9
+EDGE_MIDDLE = 0.45
 BOTTOM_GAP_FT = 2.0
 JUMP_FT = 3.0
 JUMP_BACK_S = 30.0
@@ -451,9 +469,42 @@ def no_false_bottom(D, t):
     return D, spans
 
 
+def bottoms_side(sub, box, below, bottom_z, z0):
+    """Whether a thick mark is the side of the bottom itself: solid all the way down to the bottom line in its middle ping,
+    and bright through its middle. `box` is the scale over the mark's own box, `below` the same pings over all depths,
+    `bottom_z` each ping's bottom as a cell, `z0` the box's first cell."""
+    if float(np.median(box[sub])) < EDGE_MIDDLE:
+        return False
+    joined = []
+    for i in np.nonzero(sub.any(axis=1))[0]:
+        low = z0 + int(np.nonzero(sub[i])[0][-1])
+        seg = below[i, low:int(bottom_z[i])]
+        joined.append(float(np.mean(seg >= SOLID_PEAK)) if seg.size else 0.0)
+    return float(np.median(joined)) >= EDGE_JOINED
+
+
+def stacked_arches(sub, pk, dz):
+    """The arches in a thick mark, as (ping, first cell, cells) in its box, or [] when it is bait. The ping where the most
+    of them are lit at once (the 90th percentile of the count, so one speckled ping does not add a fish), nearest the
+    mark's middle, says how many and how deep."""
+    lit = sub.sum(axis=1)
+    on = np.nonzero(lit)[0]
+    pieces = (np.diff(np.c_[np.zeros(len(sub), bool), sub].astype(np.int8), axis=1) == 1).sum(axis=1)
+    if pk < SOLID_PEAK or sub.mean() >= ARCH_FILL or float(np.median(lit[on] / pieces[on])) * dz > ARCH_PIECE_FT:
+        return []
+    most = int(np.percentile(pieces[on], 90))
+    at = on[pieces[on] == most]
+    if not at.size:
+        at = on[pieces[on] >= most]
+    i = int(at[np.argmin(np.abs(at - len(sub) / 2))])
+    edge = np.diff(np.r_[0, sub[i].astype(np.int8), 0])
+    return [(i, int(a), int(b - a)) for a, b in zip(np.nonzero(edge == 1)[0], np.nonzero(edge == -1)[0])]
+
+
 def screen_marks(Z, E, D, tsec, bait=None):
     """Marks on the screen's scale: [(ping, depth ft, peak 0-1, pings, tall ft, seconds lit)], the valid water, windows
-    used. A mark lit deeper than MAX_THICK_FT a ping is bait: not a mark, and added to `bait` when a list is given."""
+    used. A mark lit deeper than MAX_THICK_FT a ping is bait (not a mark, and added to `bait` when a list is given), unless
+    it is arches stacked up (each one a mark) or the side of the bottom (neither)."""
     dz = float(Z[1] - Z[0])
     valid = (Z[None, :] >= ZTOP) & (Z[None, :] <= D[:, None] - BOTTOM_GAP_FT) & np.isfinite(E)
     win = np.floor((tsec - tsec[0]) / WIN_S).astype(int)
@@ -490,7 +541,12 @@ def screen_marks(Z, E, D, tsec, bait=None):
             secs = float(tsec[m[p1 - 1]] - tsec[m[p0]]) * (p1 - p0) / max(p1 - p0 - 1, 1)
             mark = (int(m[(p0 + p1) // 2]), zc, float(pk[j]), int(p1 - p0), float(tall), secs)
             if float(np.median(sub.sum(axis=1))) * dz > MAX_THICK_FT:
-                if bait is not None:
+                if bottoms_side(sub, Sc[sl], Sc[p0:p1], np.searchsorted(Z, np.nan_to_num(dep[p0:p1])), z0):
+                    continue
+                arches = stacked_arches(sub, float(pk[j]), dz)
+                for i, c0, nc in arches:
+                    out.append((int(m[p0 + i]), float(Z[z0 + c0 + nc // 2]), float(pk[j]), int(p1 - p0), nc * dz, secs))
+                if not arches and bait is not None:
                     bait.append(mark)
                 continue
             if tall > MAX_TALL_FT:

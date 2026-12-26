@@ -445,6 +445,22 @@ def fish_presses(folder, day):
     return [seen[t] for t in sorted(seen)]
 
 
+# A FISH PRESS THAT WAS NOT A FISH (12/26, his "I hit the fish on button instead of the left 10"). The log cannot tell it from
+# a bite: Fish, then Fish back 12 s later, both times. So what he says goes in <trip>\\not_fish.txt, a press a line:
+# "15:06:01  his words". A press within NOT_FISH_S of a time there is left out.
+NOT_FISH_S = 5
+
+
+def not_fish(folder, day):
+    """The times in <trip>\\not_fish.txt, as seconds. [] without the file."""
+    path = os.path.join(folder, 'not_fish.txt')
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding='utf-8-sig', errors='replace') as fh:
+        found = [re.match(r'\s*(\d{1,2}):(\d\d):(\d\d)\b', line) for line in fh]
+    return [datetime(day.year, day.month, day.day, *(int(x) for x in m.groups()), tzinfo=S.EASTERN).timestamp() for m in found if m]
+
+
 # A SNAG IN THE BOX'S LOG (12/21, for the wood pictures near snags and bites, his "snags and bites works for me"). On a
 # snag the box drops its hold with "turning the wrong way?" while the boat slows hard: 12/21 12:37, 1.9 to 1.0 mph; 12/5
 # 09:03, 2.0 to 1.2 (the 0061 snag). A rejoin that outran its turn drops the same way at its speed (eleven on 12/5).
@@ -549,7 +565,14 @@ def bites_for(folder, day, secs, all_marks, say):
         say(f'{len(lone)} pause press{"es" if len(lone) != 1 else ""} with no fish or missed bite logged before '
             f'{"them" if len(lone) != 1 else "it"}: not counted as bites (the pause button ends a hold until fish mode '
             'is built).')
-    for f in fish_presses(folder, day):
+    presses, wrong = fish_presses(folder, day), not_fish(folder, day)
+    left = [f for f in presses if any(abs(f['t'] - w) <= NOT_FISH_S for w in wrong)]
+    if left:
+        say(f'{len(left)} Fish press{"es" if len(left) != 1 else ""} not a fish (not_fish.txt): '
+            + ', '.join(datetime.fromtimestamp(f['t'], S.EASTERN).strftime('%H:%M:%S') for f in left) + '. Left out.')
+    for f in presses:
+        if f in left:
+            continue
         same = [b for b in bites if b['kind'] in ('catch', 'missed bite') and abs(b['t'] - f['t']) <= FISH_SAME_S]
         if same:
             b = min(same, key=lambda b: abs(b['t'] - f['t']))
