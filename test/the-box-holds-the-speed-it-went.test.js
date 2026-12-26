@@ -11,12 +11,13 @@
 //   1. the box's line carries the speed it holds (" moved 1.71", box 12/21w), and a box before it still reads;
 //   2. the panel's speed line shows it and the ECHOMAP's, and the GPS's speed only from a box before 12/21w;
 //   3. the ECHOMAP's speed is its distance covered over 8 s, off his own readings of 12/21, and nothing with a gap;
-//   4. the firmware holds the distance covered (when it is on this computer).
+//   4. the firmware holds the ECHOMAP's speed or its own (when it is on this computer);
+//   5. (12/26) by the fixes' own times the ECHOMAP's speed has no jump in it, and only a box that says it takes it is told.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { newStatus, applyLine, holdingText } from '../js/utils/autopilot-status.js';
-import { onEchomapEvent, echomapMph, echomapState, _resetEchomapForTest } from '../js/modules/echomap-depth.js';
+import { onEchomapEvent, echomapMph, echomapMphForBox, echomapState, _resetEchomapForTest } from '../js/modules/echomap-depth.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
@@ -72,12 +73,79 @@ test('3. the ECHOMAP\'s speed is its distance covered over 8 s', () => {
   _resetEchomapForTest();
 });
 
-test('4. the box holds the distance covered (12/21w), when the firmware is on this computer', () => {
+test('4. the box holds the speed it is told or works out, when the firmware is on this computer', () => {
   const fwUrl = new URL('../../Autopilot/firmware/trollmap_box/trollmap_box.ino', import.meta.url);
   if (!existsSync(fwUrl)) return;
   const fw = readFileSync(fwUrl, 'utf8');
   assert.match(fw, /const float CRUISE_TRACK_S = 8\.0f;/);
-  assert.match(fw, /float trk = trackMph\(CRUISE_TRACK_S\);\n    if \(trk >= 0\) cruiseMph = trk;/);
+  // 12/26: it holds the ECHOMAP's speed, or its own put right by that distance (speedread.h)
+  assert.match(fw, /float going = goingMph\(\);\n    if \(going >= 0\) cruiseMph = going;/);
+  assert.match(fw, /speedRead\.add\(gps\.speed \* 1\.15078f, trackMph\(CRUISE_TRACK_S\)/);
+  assert.match(fw, /case 'e': speedRead\.outside\(v, millis\(\)\); return;/);
+  assert.match(fw, /ramp %s echo"/, 'how the panel knows it takes it');
   assert.match(fw, /" moved %\.2f"/, 'the line the panel reads');
   assert.match(fw, /trackTick\(\);  \/\/ 12\/21w/);
+});
+
+// 12/26, Moultrie: "Speed hold still seems to be off. If my car did this on cruise control I would sell it". The ECHOMAP's
+// fixes come 0.95 s apart and the app hands the latest on every 1.00 s, so about every 19 s one is skipped. A boat at a
+// steady 2.00 mph, as the app hands it on:
+const steady = (withG, secs = 60) => {
+  _resetEchomapForTest();
+  const mps = 2.0 / 2.23694, seen = [];
+  for (let i = 0; i < secs; i++) {
+    const fix = Math.floor(i / 0.95), g = 518400 + fix * 0.95, lat = 33.24 + (fix * 0.95 * mps) / 111320;
+    const t = T0 + i * 1000;
+    onEchomapEvent({ type: 'echomap', kind: 'reading', t, depthM: 10, lat, lon: -79.99, ...(withG ? { gpsS: g } : {}) }, () => {});
+    if (i > 12) seen.push([echomapMph(8, echomapState(), t), echomapMphForBox(echomapState(), t)]);
+  }
+  _resetEchomapForTest();
+  return seen;
+};
+
+test('5. by the fixes\' own times it reads steady; without them it jumps, and is not sent to the box', () => {
+  const by = steady(true), without = steady(false);
+  for (const [shown, box] of by) {
+    assert.ok(Math.abs(shown - 2) < 0.01, `${shown}`);
+    assert.ok(Math.abs(box - 2) < 0.01, `${box}`);
+  }
+  const seen = without.map(([v]) => v);
+  assert.ok(Math.max(...seen) - Math.min(...seen) > 0.2, 'an app before 1.10: the skipped fix reads as speed');
+  assert.ok(without.every(([, box]) => box === null), 'so the box keeps its own');
+});
+
+test('5. a stale reading, a gap and the GPS week turning over are not a speed for the box', () => {
+  _resetEchomapForTest();
+  const mps = 2.0 / 2.23694;
+  const at = (i, g, m) => onEchomapEvent({ type: 'echomap', kind: 'reading', t: T0 + i * 1000, depthM: 10, lat: 33.24 + m / 111320, lon: -79.99, gpsS: g }, () => {});
+  for (let i = 0; i < 12; i++) at(i, 604790 + i, i * mps);              // to 604801: past the end of the week the unit starts at 0 again
+  assert.ok(Math.abs(echomapMphForBox(echomapState(), T0 + 11000) - 2) < 0.01);
+  assert.equal(echomapMphForBox(echomapState(), T0 + 14000), null, 'nothing new for 2.5 s');
+  at(12, 2, 12 * mps);
+  assert.equal(echomapMphForBox(echomapState(), T0 + 12000), null, 'the week turned over');
+  for (let i = 13; i < 20; i++) at(i, i - 10, i * mps);
+  assert.ok(Math.abs(echomapMphForBox(echomapState(), T0 + 19000) - 2) < 0.01, 'and carries on');
+  // the same fix handed on twice is kept once
+  const n = echomapState().track.length;
+  at(20, 9, 19 * mps);
+  assert.equal(echomapState().track.length, n);
+  _resetEchomapForTest();
+});
+
+test('5. only a box that says "echo" is told, each fix once, while it holds a speed and no route is going in', () => {
+  const s = newStatus();
+  applyLine(s, 'TSET max 100 limit 50 half 50 k 23.0 rev 1.0 ramp --');
+  assert.equal(s.takesEcho, false);
+  applyLine(s, 'TSET max 100 limit 50 half 50 k 23.0 rev 1.0 ramp 204 echo');
+  assert.equal(s.takesEcho, true);
+  assert.equal(s.ramp.outDeg, 204, 'and the ramp still reads');
+  applyLine(s, 'TSET max 100 limit 50 half 50 k 23.0 rev 1.0 ramp -- echo');
+  assert.equal(s.ramp.outDeg, null);
+  applyLine(s, 'CRUISE 2.0 gps 2.1 thr 47% go running moved 1.98 dist 2.40 own 2.11');
+  assert.equal(s.speed.movedMph, 1.98);
+  const panel = read('../js/modules/autopilot-panel.js');
+  assert.match(panel, /if \(!S\.status\.takesEcho \|\| S\.linkState !== 'on' \|\| S\.sending \|\| !\(S\.status\.speed && S\.status\.speed\.cruise\)\) return;/);
+  assert.match(panel, /if \(!nw \|\| nw\.t === S\.echoTold\) return;/);
+  assert.match(panel, /link\(\)\.send\(`Ue\$\{mph\.toFixed\(2\)\};`\)/);
+  assert.match(panel, /addEventListener\('trollmap-echomap-state', tellSpeed\)/);
 });

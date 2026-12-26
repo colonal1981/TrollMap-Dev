@@ -42,6 +42,10 @@ const TRACK_KEEP = 20;
  * agree. Worked the box's way (CRUISE_TRACK_S in the firmware): the distance between the ECHOMAP's positions over the
  * last `windowS` seconds, in pieces of at least 2 s, over their time. On 12/21 (09:33-09:48) it read 1.70 where the
  * box's fixes read 1.71 and the GPS's speed 1.80. Null with too few readings, a gap of more than 3 s, or nothing fresh.
+ *
+ * BY THE FIXES' OWN TIMES (12/26, app 1.10). The ECHOMAP's fixes come 0.95 s apart and the app hands one on every 1.00 s,
+ * so every 19 s a reading skipped one and this jumped about a quarter of a mile an hour for 8 s. With `g`, the fix's
+ * own time (seconds into the GPS week), it does not; an app before 1.10 sends none and it is as it was.
  */
 export function echomapMph(windowS = 8, s = E, now = Date.now()) {
   const tr = (s && s.track) || [];
@@ -50,15 +54,32 @@ export function echomapMph(windowS = 8, s = E, now = Date.now()) {
   if (now - nw.t > ECHO_STALE_MS) return null;
   const k = Math.cos((nw.lat * Math.PI) / 180);
   const m = (a, b) => Math.hypot((b.lat - a.lat) * 111320, (b.lon - a.lon) * 111320 * k);
-  let metres = 0, secs = 0, prev = tr.length - 1;
+  const dt = (a, b) => (Number.isFinite(a.g) && Number.isFinite(b.g) ? b.g - a.g : (b.t - a.t) / 1000);
+  let metres = 0, secs = 0, prev = tr.length - 1, last = prev;
   for (let i = tr.length - 2; i >= 0; i--) {
-    if ((tr[i + 1].t - tr[i].t) / 1000 > 3) break;          // a gap: nothing older counts
-    if ((nw.t - tr[i].t) / 1000 > windowS + 0.5) break;
-    const piece = (tr[prev].t - tr[i].t) / 1000;
-    if (piece >= 1.99) { metres += m(tr[i], tr[prev]); secs += piece; prev = i; }
+    const step = dt(tr[i], tr[i + 1]);
+    if (!(step >= 0 && step <= 3)) break;                   // a gap (or the GPS week turning over): nothing older counts
+    if (dt(tr[i], nw) > windowS + 0.5) break;
+    last = i;
+    const piece = dt(tr[i], tr[prev]);
+    if (piece >= 1.85) { metres += m(tr[i], tr[prev]); secs += piece; prev = i; }
   }
+  // what is left over at the far end, under 2 s of it (a fix skipped leaves one there)
+  if (last !== prev && dt(tr[last], tr[prev]) >= 0.9) { metres += m(tr[last], tr[prev]); secs += dt(tr[last], tr[prev]); }
   if (secs < windowS - 1.5) return null;
   return (metres / secs) * 2.23694;
+}
+
+/**
+ * ITS SPEED FOR THE BOX TO HOLD (12/26, firmware 12/26c). Ryan, 12/21: "Also would it be better to use the echomap
+ * speed?", and on 12/26 the box's own reading was off by up to 0.7 mph at Moultrie. Over the last 6 s (mine; the box holds
+ * it as it comes), and only by the fixes' own times: null from an app before 1.10, so the box keeps its own.
+ */
+export const BOX_SPEED_S = 6;
+export function echomapMphForBox(s = E, now = Date.now()) {
+  const tr = (s && s.track) || [], nw = tr[tr.length - 1];
+  if (!nw || !Number.isFinite(nw.g) || now - nw.t > 2500) return null;
+  return echomapMph(BOX_SPEED_S, s, now);
 }
 
 /** The app's Wi-Fi state (1.6), or null from an app before it. */
@@ -110,7 +131,9 @@ export function onEchomapEvent(ev, keep = keepLine) {
     if (Number.isFinite(ev.lat) && Number.isFinite(ev.lon)) {
       E.lat = ev.lat; E.lon = ev.lon;
       // kept for its speed (echomapMph()): one place a reading, the last TRACK_KEEP
-      E.track.push({ t, lat: ev.lat, lon: ev.lon });
+      // (1.10: with the fix's own time, and the same fix handed on twice kept once)
+      const g = Number.isFinite(ev.gpsS) ? ev.gpsS : undefined, was = E.track[E.track.length - 1];
+      if (g === undefined || !was || was.g !== g) E.track.push(g === undefined ? { t, lat: ev.lat, lon: ev.lon } : { t, lat: ev.lat, lon: ev.lon, g });
       if (E.track.length > TRACK_KEEP) E.track.splice(0, E.track.length - TRACK_KEEP);
     }
     if (E.state !== 'on') E.state = 'on';

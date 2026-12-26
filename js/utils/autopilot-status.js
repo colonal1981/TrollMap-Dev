@@ -38,6 +38,7 @@
  * THE RAMP'S LINE (firmware 12/22b, ramp-line.js): backing near a ramp it was told of, the bow is held to the ramp's
  * line instead of to where it pointed:
  *   TSET ... rev 1.0 ramp 230           it knows the command; the way out it holds, or "ramp --" for none
+ *   TSET ... ramp 230 echo              (12/26c) it takes the ECHOMAP's speed (Ue1.98;) and holds that while it comes
  *   RAMP line out 230                   what it was just told
  *   REV on: backing straight on 148, 1.0 mph, throttle from 2%, the ramp's line out 230 (the bow was 19 left of it)
  *   REV the bow is 114 off the ramp's line: ...     too far off it to swing onto: the bow held where it points
@@ -158,7 +159,8 @@ export function applyLine(s, line, now = Date.now()) {
     s.speed = { ...(s.speed || {}), maxPct: Number(m[1]), limitPct: Number(m[2]), half: Number(m[3]), k: Number(m[4]) };
     if (m[5] != null) s.speed.revMph = Number(m[5]);
     // Only a box that says "ramp" is ever sent a ramp's line (ramp-line.js).
-    const r = / ramp (--|\d+)$/.exec(t);
+    const r = / ramp (--|\d+)( echo)?$/.exec(t);
+    s.takesEcho = !!(r && r[2]);   // and only one that says "echo" is ever sent the ECHOMAP's speed
     if (r) s.ramp = { outDeg: r[1] === '--' ? null : Number(r[1]) };
     return null;
   }

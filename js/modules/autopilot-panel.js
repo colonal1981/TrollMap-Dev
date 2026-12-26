@@ -85,7 +85,7 @@ import { planPopups, popupsDue, nextAfter, setPopupsLive } from './plan-popups.j
 import { keepDay, keptDay } from '../utils/kept-day.js';
 import { downloadGpx, gpxFileName, tappedRouteGpx } from '../utils/gpx-download.js';
 import { pairBattery, disconnectBattery, batteryState, batteryLine, BATTERY_STALE_MS } from './ble-motor.js';
-import { echomapState, echomapLine, echomapWarn, setEchomapEnabled, echomapWantsWifi, askEchomapWifi, echomapMph } from './echomap-depth.js';
+import { echomapState, echomapLine, echomapWarn, setEchomapEnabled, echomapWantsWifi, askEchomapWifi, echomapMph, echomapMphForBox } from './echomap-depth.js';
 import { legSpeedNear } from '../utils/plan-speed.js';
 import { startGPS } from './gps.js';
 // THE RAMP'S LINE (12/22): which way the ramp he is at runs, from his own trips, for the box to back him out along.
@@ -238,6 +238,22 @@ function tellRamp() {
   if (S.rampSent === cmd) return;
   S.rampSent = cmd;
   send(cmd).catch(() => { S.rampSent = null; });
+}
+
+/**
+ * THE ECHOMAP'S SPEED, TOLD TO THE BOX (12/26, firmware 12/26c), one for each of its fixes while the box holds a speed, so
+ * the box holds the speed he sees on the ECHOMAP. Ryan had asked for it on 12/21. Never to a box that has not said it takes
+ * it, nor while a route is going in. Kept out of the day's log (one a second): the box's CRUISE line says what it holds.
+ * When it stops, for any reason, the box carries on with its own within 3 s.
+ */
+function tellSpeed() {
+  if (!S.status.takesEcho || S.linkState !== 'on' || S.sending || !(S.status.speed && S.status.speed.cruise)) return;
+  const ec = echomapState(), nw = ec.track[ec.track.length - 1];
+  if (!nw || nw.t === S.echoTold) return;
+  const mph = echomapMphForBox(ec);
+  if (!Number.isFinite(mph)) return;
+  S.echoTold = nw.t;
+  Promise.resolve(link().send(`Ue${mph.toFixed(2)};`)).catch(() => {});
 }
 
 /**
@@ -1301,6 +1317,7 @@ function build() {
   document.addEventListener('trollmap-battery', render);
   // The ECHOMAP's depth line (12/18, app 1.4): redrawn on each reading and change, and by the 2 s tick when they stop.
   document.addEventListener('trollmap-echomap-state', render);
+  document.addEventListener('trollmap-echomap-state', tellSpeed);   // 12/26: and its speed, for the box to hold
   // THE RAMP CHECK (12/19): the ECHOMAP's positions are what the box's GPS speed is checked against, and the check is
   // worked out every 2 s whether or not lines are coming in (a box that went quiet still has its cards up).
   document.addEventListener('trollmap-echomap-state', () => {
