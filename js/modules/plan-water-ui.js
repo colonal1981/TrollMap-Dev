@@ -89,7 +89,9 @@ import { keepPlan } from '../utils/kept-day.js';
 import { loadSessionFromPlan, isEnabled, launchFrom } from './notifications.js';
 import { renderAll } from '../core/map-init.js';
 import { TACKLE_INVENTORY, lureByName } from '../data/tackle-inventory.js';
-import { connectionFor, snapEligibleFrom, snapFirst, depthWindow } from '../data/lure-knowledge.js';
+import { FISHING_STYLE } from '../data/fishing-style-profile.js';
+import { connectionFor, snapEligibleFrom, snapFirst, depthWindow, speedForDepth, LURE_KNOWLEDGE } from '../data/lure-knowledge.js';
+const LURE_KNOWLEDGE_SPEED_MIN = (l) => { const k = LURE_KNOWLEDGE[l.type]; return k && k.speed && Number(k.speed.min) > 0 ? Number(k.speed.min) : null; };
 import { readInputs, rampCoords, preparePlanInputs, keepToThePool } from './smart-plan-v2-wiring.js';
 import { esc } from '../utils/escape.js';
 import { stepTimer, timingNote } from '../utils/step-timer.js';
@@ -1536,10 +1538,32 @@ export async function trollForMe(opts = {}) {
       bait = dbIsReady() ? baitFloorFrom(await dbGetAll('plans'), { slug: T.r2Key, date: T.dateStr },
                                          lureByName, (l) => depthWindow(l, { speedMph: 2.0, leadFt: null })) : null;
     } catch (e) { console.warn('[pick-water] his crankbaits for the floor:', e && e.message); bait = null; }
+    // THE BAITS AND THE SPEED FIRST, THEN THE SWEEPS (12/27). Ryan, of a day whose sweeps were timed at 2 mph and fished at
+    // 1.6 to get the A-rig down: "sounds like we need to lay the baits and speeds before we lay the sweeps... that way they
+    // actually fit the day?", and "i would never run an a-rig at 2mph before i made this app... i was always told to troll
+    // them close to 1.5mph". So the sweeps are timed at the speed his A-rig needs to reach the middle of the fish's depth
+    // on his longest line, never faster than TROLL_MPH; where the fish are shallower than it runs at that, TROLL_MPH as
+    // before. The A-rig because it is the slowest of the baits he slows down for deep fish (11/9: "an a-rig, spoon,
+    // paddletail, or bucktail") -- the others reach the same depth at its speed with less line or a lighter weight.
+    // Mine: the five 1/2 oz heads rig (his 12/21 striper's), the middle of the band, his 120 ft.
+    const aimDepth = his ? fishOverHisWater(T.depth, his, { species: T.species }) : T.depth;
+    const aimBand = aimDepth && Array.isArray(aimDepth.band) && aimDepth.band.length === 2 ? aimDepth.band : null;
+    const arig = TACKLE_INVENTORY.find((l) => l.type === 'umbrella_rig' && /five 1\/2oz heads/.test(l.name)) || null;
+    const need = aimBand && arig ? speedForDepth(arig, (aimBand[0] + aimBand[1]) / 2,
+      { maxLeadFt: FISHING_STYLE.rigging?.maxLeadFt ?? 120, fastestMph: TROLL_MPH }) : null;
+    // Deeper than it reaches even at its slowest: its slowest, and the plan says the rest.
+    const arigMin = arig ? Number((LURE_KNOWLEDGE_SPEED_MIN(arig))) : null;
+    T.layMph = need ? need.mph : (aimBand && arigMin ? arigMin : TROLL_MPH);
+    const mid = aimBand ? Math.round((aimBand[0] + aimBand[1]) / 2) : null;
+    T.layMphWhy = need && need.mph < TROLL_MPH
+      ? `the speed his ${arig.name} needs to run ${mid} ft, the middle of the ${aimBand[0]}-${aimBand[1]} ft the fish are at, on ${need.leadFt} ft of line`
+      : !need && aimBand && arigMin
+        ? `the slowest his ${arig.name} is trolled, and it still runs above the ${aimBand[0]}-${aimBand[1]} ft the fish are at on his longest line`
+        : '';
     const lay = (withBait) => layAreas({
       ramp: T.ramp, rampOut: pastTheDocks(T.ramp), daFeatures: T.daFeatures, koFeatures: T.koFeatures, shoreFeatures: T.shoreFeatures,
       offsetFt: T.offsetFt || 0, places, waterFt, fishFt: RA ? RA.fishFt : (rep && rep.fishFt) || null,
-      windowMin: T.windowMin, stopMin: stopsWanted() * DEFAULT_STOP_MIN, cranks: runCrankbaits(TACKLE_INVENTORY),
+      windowMin: T.windowMin, stopMin: stopsWanted() * DEFAULT_STOP_MIN, cranks: runCrankbaits(TACKLE_INVENTORY), trollMph: T.layMph,
       marks: T.spots, launchTime: T.launchTime, landings, turnSpots, linesIn,
       // his fish of the day's species on this water, any date: a sweep going over his turn spot goes over the ones by it
       fishAt: catchesOnThisWater().map((c) => [parseFloat(c.lon), parseFloat(c.lat)]),
@@ -2111,6 +2135,9 @@ export async function buildFromPicked() {
       order: trollOrderOf(picked) || undefined,
       // AND HOW THE TROLL RUNS EACH PIECE, under the same condition. See trollLeg().
       troll: trollOrderOf(picked) ? T.trollSteps : undefined,
+      // AND THE SPEED THE DAY WAS LAID FOR (12/27), so its legs are timed at it and the model is told why.
+      trollMph: trollOrderOf(picked) && T.areaDay ? T.layMph : undefined,
+      trollMphWhy: trollOrderOf(picked) && T.areaDay ? T.layMphWhy : undefined,
       spots: T.spots,
       // WHAT HE TICKED, not what the app thinks is nearby. A spot he chose is a commitment the day
       // has to carry; the rest are still sent so the model can suggest one, but only these are his.

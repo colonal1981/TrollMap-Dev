@@ -1476,6 +1476,10 @@ export function areaDayBlock(candidates) {
   if (!runs.length && !trolls.length) return '';
   const baits = [...new Set(runs.flatMap((c) => c.theRun.baits || []))];
   const firsts = trolls.filter((c) => c.oneTroll.first).map((c) => c.runId);
+  // The speed the app laid the laps for (12/27): the one the baits need for the fish, worked out before the sweeps.
+  const laidAt = trolls.find((c) => Number(c.oneTroll.mph) > 0);
+  const layMph = laidAt ? Number(laidAt.oneTroll.mph) : TROLL_MPH;
+  const layWhy = laidAt && laidAt.oneTroll.mphWhy ? laidAt.oneTroll.mphWhy : '';
   return `
 THE DAY IS SPENT IN AN AREA THE FISHING REPORTS NAME (OR, IF HE PICKED IT, WHERE HIS OWN FISH CAME FROM IN THESE
 WEEKS), NOT TURNED AT IT. The legs above are, in order, ${runs.length ? 'the run out to the area, ' : ''}the laps inside it
@@ -1504,8 +1508,8 @@ ${runs.length ? 'with the moves between them, and the run home (a day in two are
   A structure listed again on a later lap carries \`passedBefore\`.` : ''}
 - THE SPEED ON A LAP IS THE SPEED THAT HOLDS THE BAITS AT THE DEPTH YOU WANT THEM, and nothing else. Faster runs a
   weighted bait shallower and slower runs it deeper. NEVER RAISE IT TO FIT THE DISTANCE INTO THE TIME: the app laid
-  whole laps to fit the day at ${TROLL_MPH} mph, and where a slower speed runs past the return time, the plan says
-  where the clock runs out rather than speeding up. Time the laps leave over is his: say it.
+  whole laps to fit the day at ${layMph} mph${layWhy ? ` -- ${layWhy}` : ''}, and where a slower speed runs past the return
+  time, the plan says where the clock runs out rather than speeding up. Time the laps leave over is his: say it.
 `;
 }
 

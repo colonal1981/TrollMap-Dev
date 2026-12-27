@@ -936,6 +936,24 @@ export function ratedDepthOf(lure) {
   return (k && k.ratedDepth) || null;
 }
 
+/**
+ * THE SPEED A BAIT NEEDS TO REACH A DEPTH ON HIS LINE (12/27): the fastest, in tenths of a mph from `fastestMph` down to
+ * the bait's own slowest (its `speed.min`, else 1.0), at which it reaches `depthFt` on no more than `maxLeadFt` of line.
+ * {mph, leadFt}, or null when it does not get there even at its slowest. Used to lay a day before its sweeps: Ryan, of a
+ * day timed at 2 mph and fished at 1.6, "sounds like we need to lay the baits and speeds before we lay the sweeps".
+ */
+export function speedForDepth(lure, depthFt, { maxLeadFt = 120, fastestMph = 2.0 } = {}) {
+  if (!lure || !(Number(depthFt) > 0)) return null;
+  const k = LURE_KNOWLEDGE[lure.type] || {};
+  const slowest = Number(k.speed && k.speed.min) > 0 ? Number(k.speed.min) : 1.0;
+  for (let t = Math.round(fastestMph * 10); t >= Math.round(slowest * 10); t -= 1) {
+    const mph = t / 10;
+    const lead = leadForDepth(lure, depthFt, mph);
+    if (Number.isFinite(lead) && lead > 0 && lead <= maxLeadFt) return { mph, leadFt: lead };
+  }
+  return null;
+}
+
 export function leadForDepth(lure, targetDepthFt, speedMph) {
   // Behind the diver the window is centred on the target like every lead bait's: the diver half a leader above it.
   const diver = diverOf(lure);

@@ -209,8 +209,10 @@ function legFrom(piece, i, ramp, slug, wind, extra = {}) {
   const a = coords[0], b = coords[coords.length - 1];
   // Walked both ways along the piece's real geometry rather than resolved against the chord between
   // its ends -- see ampHoursAlong() in plan-candidates.js for why a bending leg needs a sum.
-  const legBand = ampHoursAlong(coords, TROLL_MPH, { wind });
-  const legBandBack = ampHoursAlong([...coords].reverse(), TROLL_MPH, { wind });
+  // At the speed the day is laid for (o.trollMph, 12/27), else TROLL_MPH.
+  const trollMph = Number(extra.trollMph) > 0 ? Number(extra.trollMph) : TROLL_MPH;
+  const legBand = ampHoursAlong(coords, trollMph, { wind });
+  const legBandBack = ampHoursAlong([...coords].reverse(), trollMph, { wind });
   const dearer = legBand.ah >= legBandBack.ah ? legBand : legBandBack;
   return {
     runId: piece.runId || piece.key,
@@ -311,7 +313,7 @@ function legFrom(piece, i, ramp, slug, wind, extra = {}) {
     // On the nose, in mph, length-weighted along the piece's own line. Null when nothing was
     // forecast: a piece nobody forecast is not calm, it is unknown.
     headwindMph: wind ? dearer.headwindMph : null,
-    estMin: Math.round(minutesFor(lengthM, piece.run && Number(piece.run.mph) > 0 ? Number(piece.run.mph) : TROLL_MPH)),
+    estMin: Math.round(minutesFor(lengthM, piece.run && Number(piece.run.mph) > 0 ? Number(piece.run.mph) : trollMph)),
     // A RUN TO OR FROM AN AREA (plan-areas.js): trolled at its own speed with the two deep divers it names.
     run: piece.run || undefined,
     runLedges: null,
@@ -352,7 +354,7 @@ function legFrom(piece, i, ramp, slug, wind, extra = {}) {
  * @param {object} leg    legFrom() output, changed in place
  * @param {object} s      trollShape() entry for its piece
  */
-function trollLeg(leg, s, ramp, wind) {
+function trollLeg(leg, s, ramp, wind, trollMph = TROLL_MPH) {
   if (!s) return;
   if (s.reversed) {
     const c = leg.coordinates || [];
@@ -371,7 +373,7 @@ function trollLeg(leg, s, ramp, wind) {
   leg.coordinates = [...leg.coordinates, s.onTo];
   leg.end = s.onTo;
   leg.lengthM = (leg.lengthM || 0) + s.onM;
-  const mph = leg.run && Number(leg.run.mph) > 0 ? Number(leg.run.mph) : TROLL_MPH;
+  const mph = leg.run && Number(leg.run.mph) > 0 ? Number(leg.run.mph) : trollMph;
   leg.estMin = Math.round(minutesFor(leg.lengthM, mph));
   leg.batteryAh = Number((leg.batteryAh + ampHoursAlong([from, s.onTo], mph, { wind }).ah).toFixed(2));
   leg.transitOutM = ramp ? Math.round(metresBetween(s.onTo, ramp)) : 0;
@@ -479,10 +481,12 @@ export async function planFromWater(o) {
     spotsOn.get(key).push(s);
   }
 
+  // THE SPEED THE DAY WAS LAID FOR (12/27): its legs are timed and priced at it.
+  const trollMph = Number(o.trollMph) > 0 ? Number(o.trollMph) : TROLL_MPH;
   const legs = ordered.map((p, i) => legFrom(p, i, o.ramp, o.slug, wind, {
-    structures: o.structures || null, spots: spotsOn.get(p.key) || [], chosenKeys,
+    structures: o.structures || null, spots: spotsOn.get(p.key) || [], chosenKeys, trollMph,
   }));
-  if (trolled) legs.forEach((l, i) => trollLeg(l, shape.get(ordered[i].key), o.ramp, wind));
+  if (trolled) legs.forEach((l, i) => trollLeg(l, shape.get(ordered[i].key), o.ramp, wind, trollMph));
   markRepeats(legs);
   // ONE TROLL, ONE CEILING (12/1, one-troll.js): the lap legs of a day in the areas follow on with the lines in, and he
   // rigs them once, so every bait on them clears the shallowest water of the whole troll, and each leg says which troll
@@ -491,7 +495,8 @@ export async function planFromWater(o) {
     const floors = g.map((i) => Number(legs[i].maxRunDepthFt ?? legs[i].depthFt)).filter(Number.isFinite);
     const low = floors.length ? Math.min(...floors) : null;
     g.forEach((i, k) => {
-      legs[i].oneTroll = { troll: n + 1, legs: g.length, first: k === 0, firstRunId: legs[g[0]].runId };
+      legs[i].oneTroll = { troll: n + 1, legs: g.length, first: k === 0, firstRunId: legs[g[0]].runId, mph: trollMph,
+                           ...(o.trollMphWhy ? { mphWhy: o.trollMphWhy } : {}) };
       if (low != null) legs[i].maxRunDepthFt = low;
     });
   });

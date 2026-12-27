@@ -532,6 +532,11 @@ export function layAreas(o) {
   const R = Number(o.radiusM) || AREA_R_M;
   const cellM = Number(o.cellM) || 25;
   const ramp = o.ramp;
+  // THE SPEED THE DAY IS TROLLED AT, which the sweeps are timed by (12/27): the speed the baits need for the fish, worked
+  // out before the sweeps are laid (plan-water-ui.js), or TROLL_MPH where nobody gave one. Ryan, of a day timed at 2 mph
+  // and fished at 1.6: "sounds like we need to lay the baits and speeds before we lay the sweeps... that way they
+  // actually fit the day?"
+  const trollMph = fin(o.trollMph) && o.trollMph > 0 ? Number(o.trollMph) : TROLL_MPH;
   const budgetMin = Math.max(0, (Number(o.windowMin) || 0) - (Number(o.stopMin) || 0));
   const [lo, hi] = water[0] <= water[1] ? water : [water[1], water[0]];
   const lineA = Math.round((lo + hi) / 2);
@@ -657,7 +662,7 @@ export function layAreas(o) {
   };
 
   const inCircle = (c, at) => metresBetween(G.lonLat(c), at) <= R;
-  const mPerMin = (TROLL_MPH * 1609.344) / 60;
+  const mPerMin = (trollMph * 1609.344) / 60;
   const cranks = o.cranks || [];
   const fishFt = Array.isArray(o.fishFt) && o.fishFt.length === 2 && o.fishFt.every(fin) ? o.fishFt.map(Number) : null;
 
@@ -1114,7 +1119,7 @@ export function layAreas(o) {
     }
     if (firstOn < 0) return null;
     const lengthM = Math.round(walked);
-    return { coords, lengthM, turnAcrossM: turn ? turn.acrossM : null, minutes: Math.round(minutesFor(lengthM, TROLL_MPH)), acrossM: Math.round(firstOn),
+    return { coords, lengthM, turnAcrossM: turn ? turn.acrossM : null, minutes: Math.round(minutesFor(lengthM, trollMph)), acrossM: Math.round(firstOn),
              backAcrossM: Math.round(walked - lastOn), otherSideM: Math.round(onM),
              overMid: [(F[0] + other[0][0]) / 2, (F[1] + other[0][1]) / 2],
              held: { headings: h.headings, legsM: h.legsM, inRange: Math.round(h.inRange * 100) / 100, shallowestFt: h.shallowestFt,
@@ -1376,7 +1381,7 @@ export function layAreas(o) {
     const m = out.lengthM + backLeg.lengthM;
     const wideM = Math.round(wideTurns(legs).legs.reduce((a, l) => a + l.lengthM, 0));
     return { lineFt: c.lineFt, legs, m: wideM, laidM: m, start: out.coords[0], end: back.coords[back.coords.length - 1],
-             minutes: Math.round(minutesFor(wideM, TROLL_MPH)), structure: 0, held: true, ...(overFish ? { overFish } : {}) };
+             minutes: Math.round(minutesFor(wideM, trollMph)), structure: 0, held: true, ...(overFish ? { overFish } : {}) };
   };
   /** The sweeps from `E` as laps, each with what its far end offers ({arm, farEnd, farther, cross}). */
   /**
@@ -1697,7 +1702,7 @@ export function layAreas(o) {
     // Timed as it is fished: round its far end, not to a point. Its legs stay as laid: the day's turns are made once,
     // with the legs either side (optionLoop()), so the turn onto the next loop is made too.
     const wideM = Math.round(wideTurns(legs).legs.reduce((a, l) => a + l.lengthM, 0));
-    return { lineFt: c.lineFt, legs, m: wideM, laidM: Math.round(m), start, end, minutes: Math.round(minutesFor(wideM, TROLL_MPH)),
+    return { lineFt: c.lineFt, legs, m: wideM, laidM: Math.round(m), start, end, minutes: Math.round(minutesFor(wideM, trollMph)),
              structure: (lap.score && lap.score.structure) || 0 };
   };
   // ── THE MOVES BETWEEN LOOPS: AT 3 MPH WITH THE TWO DIVERS, OVER WATER THEY CLEAR ─────────────────────────────────
@@ -1806,10 +1811,10 @@ export function layAreas(o) {
       if (memo.has(key)) return memo.get(key);
       const crow = metresBetween(a, b);
       let out;
-      if (crow < MIN_MOVE_M / 1.3) out = { kind: 'join', m: Math.round(crow * 1.15), minutes: minutesFor(crow * 1.15, TROLL_MPH) };
+      if (crow < MIN_MOVE_M / 1.3) out = { kind: 'join', m: Math.round(crow * 1.15), minutes: minutesFor(crow * 1.15, trollMph) };
       else {
         const short = wayOn(flat(), a, b);
-        if (short.m < MIN_MOVE_M) out = { kind: 'join', m: short.m, minutes: minutesFor(short.m, TROLL_MPH) };
+        if (short.m < MIN_MOVE_M) out = { kind: 'join', m: short.m, minutes: minutesFor(short.m, trollMph) };
         else {
           const dv = area.pair ? wayOn(diverCost(), a, b) : null;
           const st = dv && dv.found && dv.m <= MOVE_DETOUR * short.m ? diversStretch(dv.pr.depths, dv.pr.cum, need) : null;
@@ -2044,7 +2049,7 @@ export function layAreas(o) {
     if ((A.sweep && A.sweep.fresh) || (B.sweep && B.sweep.fresh)) { row.set(B, out); return out; }
     const upNext = mv && (mv.kind === 'up' || (mv.kind === 'divers' && mv.m - (mv.outM != null ? mv.outM : mv.m) > 20));
     if (mv && !upNext) {
-      const lap = (l, up) => ({ coords: l.coords, lengthM: l.lengthM, mph: TROLL_MPH, ...(up ? { upBefore: true } : {}) });
+      const lap = (l, up) => ({ coords: l.coords, lengthM: l.lengthM, mph: trollMph, ...(up ? { upBefore: true } : {}) });
       const moveLeg = mv.kind === 'divers' ? { coords: mv.coords, lengthM: mv.trolledM || mv.m, mph: RUN_MPH } : null;
       const legs = [...A.legs.map((l) => lap(l)), ...(moveLeg ? [moveLeg] : []), ...B.legs.map((l) => lap(l))];
       const wide = wideTurns(legs).legs;
@@ -2055,9 +2060,9 @@ export function layAreas(o) {
         if (l.mph === RUN_MPH) diversTogether += t;
         // a join the turn did not run through is still trolled
         const nx = wide[k + 1];
-        if (nx && l.mph === TROLL_MPH && nx.mph === TROLL_MPH && mv.kind === 'join') {
+        if (nx && l.mph === trollMph && nx.mph === trollMph && mv.kind === 'join') {
           const gap = metresBetween(l.coords[l.coords.length - 1], nx.coords[0]);
-          if (gap >= 1) together += minutesFor(gap, TROLL_MPH);
+          if (gap >= 1) together += minutesFor(gap, trollMph);
         }
       });
       const diversApart = moveLeg ? minutesFor(moveLeg.lengthM, RUN_MPH) : 0;
