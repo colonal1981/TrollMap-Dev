@@ -124,7 +124,6 @@ export const LURE_KNOWLEDGE = {
     label: 'Lipless Crankbait',
     depthMode: 'lead',
     ratedDepth: null,
-    leadRatio: 4.0,
     speedAffectsLead: true,
     // IT LEVELS OFF. Line out takes a light lipless down only so far, then it rides there: more line buys nothing.
     // Ryan, 11/8, of the plan's 3" at 10-15 ft on 60 ft at 2 mph: "I could let all of my line out on my real and that
@@ -145,7 +144,6 @@ export const LURE_KNOWLEDGE = {
     label: 'Blade Vibe Bait',
     depthMode: 'lead',
     ratedDepth: null,
-    leadRatio: 4.0,
     speedAffectsLead: true,
     speed:     { min:1.4, ideal:1.8, max:2.4 },
     speedIsHardLimit: false,
@@ -163,12 +161,17 @@ export const LURE_KNOWLEDGE = {
     // "so i snagged in 30 feet of water monday with an a-rig with about 100 ft of line out going
     // 1.5 mph... and i only snagged once i got that slow". His sonar has the stop at 3:35:20 PM
     // over 27.6 ft, after six minutes at 1.3-1.6 mph over 27.6-28.3 ft.
-    // The ratio is that one point taken back through speedFactor(); every other weight follows
-    // from it by applyWeight(). The series it replaces (1.65 / 2.65 / 3.5 oz at 7.5 / 6.5 / 5.5)
-    // came with the first upload, unsourced, and put this rig at 20.7 ft. speedFactor()'s own
-    // shape is still uncalibrated: one point cannot draw it. 11/2 agrees with it at 2.0 mph
-    // (24.6 ft on 100 ft, above the bottom he did not snag).
-    leadRatio: { base: 100 / (28 * speedFactor(1.4)), refOz: 1.6 + 5 * 0.375 },
+    // SINCE 2026-12-27 IT RUNS ON THE SINKER CURVE (Troll Master's bucktail on his line, below
+    // the table), as the bucktail of whatever weight puts that rig at 28 ft on 100 ft at 1.4 mph:
+    // about 0.55 of its own weight, five baits of drag against a bucktail's one. Every other rig
+    // and speed follows from that. 11/2 agrees at 2.0 mph (about 18.6 ft on 100 ft, above the
+    // bottom he did not snag), and so does 12/26: the 1/2 oz-head rig at 2.0 mph runs about 22 ft
+    // on 120 ft, and it touched a 21.5 ft hump (his "A rig just tapped bottom in 21 ft water";
+    // not taken as a reading, the line out being "A cast behind me and 15 2 ft pulls").
+    // Troll Master's free version has no umbrella rig to check it against.
+    sinksAs: { rigOz: 1.6 + 5 * 0.375, leadFt: 100, mph: 1.4, depthFt: 28,
+               said: 'his A-rig hit bottom in 28 ft on about 100 ft at 1.4 mph, 11/2' },
+    defaultOz: 1.6 + 5 * 0.375,
     speedAffectsLead: true,
     speed:     { min:1.4, ideal:1.8, max:2.4 },
     speedIsHardLimit: false,
@@ -180,7 +183,6 @@ export const LURE_KNOWLEDGE = {
     label: 'Paddle Tail Swimbait',
     depthMode: 'lead',
     ratedDepth: null,
-    leadRatio: 4.0,
     // WHAT HEAD GOES ON WHAT BAIT, AND WHICH END OF THAT IS A RULE.
     //
     // Ryan, 2026-08-30, after asking what weight the plan was using: "3.8 in can go with
@@ -239,8 +241,11 @@ export const LURE_KNOWLEDGE = {
     // refOz on the spoon alone the OTHER Nichols in the box -- the 5" 1-1/8oz, same type, same
     // 2oz weight -- was scaled as if it were 50% heavier when the two rigs differ by 14% of
     // system mass. Right constant, wrong axis.
-    leadRatio: { base: 3.5, refOz: 2.75,
-                 quotedFor: 'a 3/4oz Nichols behind a 2oz inline weight' },
+    //
+    // SINCE 2026-12-27 the depth is the sinker curve's for the whole rig (Troll Master's bucktail on
+    // his line), and that agrees with him: 2.75 oz on 70 ft at 2 mph runs 20.1 ft. The 2.75 stays as
+    // the rig to price when no weight is named.
+    defaultOz: 2.75,
 
     // A FLUTTER SPOON IS A PLANING SURFACE. That is what makes it flutter, and it is why no
     // amount of line sinks a bare one. Ryan, 2026-09-14: "a 3/4oz spoon unweighted at 2mph is
@@ -264,7 +269,6 @@ export const LURE_KNOWLEDGE = {
     label: 'Spinnerbait',
     depthMode: 'lead',
     ratedDepth: null,
-    leadRatio: 4.0,
     speedAffectsLead: true,
     speed:     { min:1.4, ideal:2.0, max:2.8 },
     speedIsHardLimit: false,
@@ -276,7 +280,6 @@ export const LURE_KNOWLEDGE = {
     label: 'Chatterbait',
     depthMode: 'lead',
     ratedDepth: null,
-    leadRatio: 4.0,
     speedAffectsLead: true,
     speed:     { min:1.4, ideal:2.0, max:2.8 },
     speedIsHardLimit: false,
@@ -288,7 +291,6 @@ export const LURE_KNOWLEDGE = {
     label: 'Vertical / Knife Jig',
     depthMode: 'lead',
     ratedDepth: null,
-    leadRatio: 4.0,
     speedAffectsLead: true,
     speed:     { min:1.5, ideal:2.2, max:3.0 },
     speedIsHardLimit: false,
@@ -307,7 +309,6 @@ export const LURE_KNOWLEDGE = {
     label: 'Inline Spinner',
     depthMode: 'lead',
     ratedDepth: null,
-    leadRatio: 4.0,
     speedAffectsLead: true,
     speed:     { min:1.0, ideal:1.5, max:2.0 },
     speedIsHardLimit: false,
@@ -319,7 +320,6 @@ export const LURE_KNOWLEDGE = {
     label: 'Bucktail Jig',
     depthMode: 'lead',
     ratedDepth: null,
-    leadRatio: 4.0,
     speedAffectsLead: true,
     speed:     { min:1.3, ideal:1.7, max:2.2 },
     speedIsHardLimit: false,
@@ -331,7 +331,6 @@ export const LURE_KNOWLEDGE = {
     label: 'Marabou Jig',
     depthMode: 'lead',
     ratedDepth: null,
-    leadRatio: 4.0,
     speedAffectsLead: true,
     speed:     { min:1.2, ideal:1.6, max:2.0 },
     speedIsHardLimit: false,
@@ -343,7 +342,6 @@ export const LURE_KNOWLEDGE = {
     label: 'Road Runner / Beetle Spin',
     depthMode: 'lead',
     ratedDepth: null,
-    leadRatio: 4.0,
     speedAffectsLead: true,
     speed:     { min:1.2, ideal:1.6, max:2.2 },
     speedIsHardLimit: false,
@@ -355,7 +353,6 @@ export const LURE_KNOWLEDGE = {
     label: 'Jighead (bare or with swimbait)',
     depthMode: 'lead',
     ratedDepth: null,
-    leadRatio: 4.0,
     speedAffectsLead: true,
     speed:     { min:1.2, ideal:1.7, max:2.2 },
     speedIsHardLimit: false,
@@ -415,7 +412,6 @@ export const LURE_KNOWLEDGE = {
     label: 'Underspin Jig',
     depthMode: 'lead',
     ratedDepth: null,
-    leadRatio: 4.0,
     speedAffectsLead: true,
     speed:     { min:1.4, ideal:1.8, max:2.2 },
     speedIsHardLimit: false,
@@ -427,7 +423,8 @@ export const LURE_KNOWLEDGE = {
     label: 'Casting Spoon / Diamond Jig',
     depthMode: 'lead',
     ratedDepth: null,
-    leadRatio: { base: 3.5, refOz: 1.0 },    // quoted for the 1oz Dr.Fish diamond jig (lost 2026-11-22; the ratio stands)
+    // its depth is the sinker curve's for its weight (2026-12-27); the old 3.5 at 1 oz, quoted for the 1oz Dr.Fish
+    // diamond jig (lost 2026-11-22), no longer sets one
     speedAffectsLead: true,
     speed:     { min:1.6, ideal:2.2, max:2.8 },
     speedIsHardLimit: false,
@@ -439,7 +436,6 @@ export const LURE_KNOWLEDGE = {
     label: 'Football Jig',
     depthMode: 'lead',
     ratedDepth: null,
-    leadRatio: 4.0,
     speedAffectsLead: true,
     speed:     null,
     speedIsHardLimit: false,   // never trolled — no trolling speed to cap
@@ -451,7 +447,6 @@ export const LURE_KNOWLEDGE = {
     label: 'Ned Rig / Finesse Jig',
     depthMode: 'lead',
     ratedDepth: null,
-    leadRatio: 4.0,
     speedAffectsLead: true,
     speed:     null,
     speedIsHardLimit: false,   // never trolled — no trolling speed to cap
@@ -589,13 +584,15 @@ export function getSpeedRange(lureType) {
 //
 //   'rated'   the lip/leader fixes it. Band comes from ratedDepth. Casting and
 //             trolling agree, because the lip does not care how it got there.
-//   'lead'    sinking bait. depth = f(lead, speed, weight) via leadRatio.
+//   'lead'    sinking bait. depth = f(lead, speed, weight): the sinker curve (Troll Master's bucktail on his
+//             line, 2026-12-27, below), not a leadRatio.
 //   'surface' on top. ratedDepth is 0-1ft and lead is a flat setback.
 //
 // leadRatio is feet of lead per foot of depth, seeded from the numbers
 // autoCalculateLead() already used so this refactor changes NO behaviour. The
 // ratios are working values, not measurements — calibrate against sonar before
-// treating any of them as fact.
+// treating any of them as fact. Since 2026-12-27 only the rated crankbaits (and the
+// popping cork) read one; a sinking bait goes by the sinker curve.
 
 // speedAffectsLead was, until 2026-08-03, a faithful reproduction of a quirk in the
 // old autoCalculateLead(): it multiplied by a speed factor for the three A-rig
@@ -622,6 +619,8 @@ export function getSpeedRange(lureType) {
 // (the spoon's 3.5 is his "About 20 ft sounds right" at 70 ft and 2 mph), and the A-rig's one measured point
 // (28 ft on 100 ft at 1.4 mph, 11/2) is taken back through it, so that point still holds exactly.
 // A crankbait is not on it: its bill sets its depth, and its speed is a ceiling (CRANK_MAX_MPH).
+// SINCE 2026-12-27 a sinking bait's depth goes with speed by Troll Master's numbers (the sinker curve, below), and this
+// curve moves only the lipless's ceiling (levelsOffFt()) and the rated baits' leads that read it.
 // A function, not a const, for the reference: LURE_KNOWLEDGE above calls speedFactor() while this file is loading.
 function speedFactor(speedMph) {
   const ref = 2.0;
@@ -650,7 +649,95 @@ function speedFactor(speedMph) {
 //
 // STILL UNCALIBRATED against sonar. A defensible shape with a working constant,
 // not a measurement.
+//
+// SINCE 2026-12-27 IT SETS ONE THING: how the lipless's ceiling moves with weight (levelsOffFt()). Every bait whose
+// depth is its weight now goes by the sinker curve below, and the ratios above no longer set any depth.
 const WEIGHT_EXPONENT = 0.4;
+
+// ── HOW DEEP A WEIGHT RUNS ON HIS LINE: TROLL MASTER'S BUCKTAIL, HIS TWELVE RUNS (2026-12-27) ────────────────────────
+//
+// WHY. His Dec 30 plan ran a 1 oz bucktail on 120 ft at 2 mph at "28-32 ft". Ryan: "how sure are we that a 1 oz bucktail
+// at 2mph actually gets that deep?", then "is there better data we should be basing this stuff on? seems like we have a
+// bunch of guesses that combine to make it almost impossible to trust... speed is certain... weight is known because it
+// is stamped on the lure or package... what we don't know is the sink rate and what the bait actually does under water".
+// The ratio it came from (4 ft of line per foot of depth at 1 oz and 2 mph, scaled by weight^-0.4 and by 1/speed) was
+// never measured: it came with the first upload of the app.
+//
+// THE SOURCE. The Troll Master Depth Calculator (Android, free version, on his phone): physics for the whole line, with
+// each lure's drag tested on the water against a depth probe, by its maker's account. Checked first against a number
+// measured by someone else: Luhr-Jensen rates the Jet Diver 20 at 20 ft on 100 ft of 17 lb mono, and Troll Master puts
+// 20 ft at 79.5 ft of 15 lb mono and 126.7 ft of 20 lb, about 98 ft at 17 lb. Its free version has one sinking bait,
+// "Saltwater > Bucktail", with any lure weight and any trolling weight. His runs, on HIS line (PowerPro 30 lb, a 5 ft
+// leader, rod tip 1 ft), the line out it gives for each depth:
+//
+//   bucktail  weight ahead  mph   depth  line         bucktail  weight ahead  mph   depth  line
+//   1 oz      -             2.0   10     59.9         1/2 oz    -             2.0   10     213.2
+//   1 oz      -             2.0   12     93.3         2 oz      -             2.0   15     58.6
+//   1 oz      -             2.0   15     178.0        2 oz      -             2.0   20     114.2
+//   1 oz      -             1.5   15     69.5         1 oz      2 oz          2.0   20     61.9
+//   1 oz      -             1.5   20     158          1 oz      2 oz          2.0   25     100.7
+//   1 oz      -             2.5   10     104.3        1 oz      2 oz          1.5   25     48.4
+//
+// THE CURVE (mine, least squares over those twelve; every one within 0.3 ft):
+//   depth = s * ln(line / L0),  s = 4.62 w^0.712 (2/mph)^0.954,  L0 = 6.89 w^0.200 (mph/2)^0.516
+// w the ounces of lead on the line, the bait and any weight ahead of it together (systemWeightOz()). So line out buys
+// less and less (1 oz at 2 mph: 10 ft on 60, 12 on 93, 15 on 178), weight a little less than in proportion, and speed
+// about in step with itself. Outside what he ran (lighter than 1/2 oz or heavier than 3, slower than 1.5 or faster than
+// 2.5 mph, less than 50 or more than 215 ft of line) it is the same curve carried on, and nobody has checked it there.
+//
+// EVERY BAIT THAT SINKS BY ITS WEIGHT GOES ON IT AS THE BUCKTAIL DOES, unless its type says otherwise (`sinksAs`). That
+// is what the old model said too (one 4.0 ratio for nearly all of them); only the A-rig has a reading of its own. A
+// paddle tail kicks and a spinnerbait's blade lifts, so both likely run somewhat shallower than a bucktail of their
+// weight; by how much nobody has measured. Checked against his word: the 3/4 oz spoon behind his 2 oz weight on 70 ft at
+// 2 mph comes out at 20.1 ft, and he said "About 20 ft sounds right" (2026-09-14).
+//
+// The line is his ("line out is a complete guess", 11/8). Past about 100 ft, 20 ft more or less of it moves a 1 oz
+// bucktail at 2 mph about a foot; half a mile an hour moves it about 5.
+export const SINKER_CURVE = Object.freeze({ a: 4.6204, p: 0.7124, q: 0.954, b: 6.8883, r: 0.1998, t: 0.5163,
+  source: "Troll Master's bucktail on PowerPro 30 lb, his twelve runs (2026-12-27)" });
+
+function sinkerMph(speedMph) {
+  const s = Number(speedMph) > 0 ? Number(speedMph) : 2.4;   // autoCalculateLead's default, as speedFactor()
+  return Math.min(4, Math.max(0.6, s));
+}
+function sinkerShape(oz, speedMph) {
+  const C = SINKER_CURVE, v = sinkerMph(speedMph), w = Math.max(0.05, Number(oz) || 1);
+  return { s: C.a * Math.pow(w, C.p) * Math.pow(2 / v, C.q), L0: C.b * Math.pow(w, C.r) * Math.pow(v / 2, C.t) };
+}
+/** How deep `oz` of lead runs on this much line at this speed (feet; 0 on a line too short to sink it). */
+export function sinkerDepthFt(oz, speedMph, lineFt) {
+  const { s, L0 } = sinkerShape(oz, speedMph);
+  const L = Number(lineFt);
+  return Number.isFinite(L) && L > L0 ? s * Math.log(L / L0) : 0;
+}
+/** The line `oz` of lead needs to run at this depth at this speed (feet). */
+export function sinkerLineFt(oz, speedMph, depthFt) {
+  const { s, L0 } = sinkerShape(oz, speedMph);
+  return L0 * Math.exp(Math.max(0, Number(depthFt) || 0) / s);
+}
+
+// A BAIT THAT DOES NOT SINK LIKE A BUCKTAIL says so with `sinksAs: { rigOz, leadFt, mph, depthFt, said }`: one reading of
+// its own, and it runs as a bucktail of whatever weight puts it there. Solved once, the first time it is asked for.
+const sinksAsFactor = new Map();
+function sinkerFactor(type) {
+  const sa = LURE_KNOWLEDGE[type]?.sinksAs;
+  if (!sa) return 1;
+  if (sinksAsFactor.has(type)) return sinksAsFactor.get(type);
+  let lo = 0.02, hi = 5;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if (sinkerDepthFt(sa.rigOz * mid, sa.mph, sa.leadFt) < sa.depthFt) lo = mid; else hi = mid;
+  }
+  const f = (lo + hi) / 2;
+  sinksAsFactor.set(type, f);
+  return f;
+}
+/** The ounces of bucktail this bait sinks like: what is on the line (or its type's usual rig), times its own reading. */
+function sinkerOzOf(lure) {
+  const k = LURE_KNOWLEDGE[lure?.type];
+  const w = systemWeightOz(lure) || (k && k.defaultOz) || 1.0;
+  return w * sinkerFactor(lure?.type);
+}
 
 /**
  * A BAIT BEHIND HIS DIVER. Ryan bought a Luhr-Jensen Jet Diver 20 on 2026-12-10 ("I bought it since I haven't seen anything
@@ -668,14 +755,30 @@ const WEIGHT_EXPONENT = 0.4;
  *   - on less line it dives in proportion (50 ft, 10 ft), so a lead can be shortened to keep it off the bottom;
  *   - on more line it is held at the maker's depth, because nothing says how much deeper it goes;
  *   - the bait runs from the diver's depth to BAIT_BELOW_DIVER_FT under it, the most a 4-5 ft leader lets it hang.
+ *
+ * ON HIS LINE, SINCE 2026-12-27: Troll Master's numbers, when the diver carries them (`curve`, tackle-inventory.js). His
+ * runs of the #20 Jet Diver with a Flicker Minnow 5 behind it on PowerPro 30 lb and a 5 ft 20 lb fluorocarbon leader: 20 ft
+ * on 87.9 ft of line at 1.5, 2.0 and 2.5 mph alike, 25 ft on 173.3 ft. The same law as a weight's, depth = s ln(line / L0),
+ * through those two points (s 7.37, L0 5.82): about 21 ft on 100 ft and 22 on 120, with no change for speed inside the
+ * maker's 1.5-2.5 mph. The line-out it would take for under 20 ft is the same curve carried on, not run.
  */
 export const BAIT_BELOW_DIVER_FT = 4;
 function diverOf(lure) {
   const d = lure && lure.diver;
   return d && Number(d.divesToFt) > 0 && Number(d.atLeadFt) > 0 ? d : null;
 }
-/** How deep the diver itself is on this much line (mine below the maker's lead, the maker's at and past it). */
+function diverCurve(diver) {
+  const c = diver && diver.curve;
+  return c && Number(c.s) > 0 && Number(c.L0) > 0 ? c : null;
+}
+/** How deep the diver itself is on this much line: Troll Master's curve for his line when it has one, else the maker's
+ *  point (mine below the maker's lead, the maker's at and past it). */
 export function diverDepthFt(diver, leadFt) {
+  const c = diverCurve(diver);
+  if (c) {
+    const L = Number(leadFt) || 0;
+    return L > Number(c.L0) ? Number(c.s) * Math.log(L / Number(c.L0)) : 0;
+  }
   const lead = Math.max(0, Math.min(Number(leadFt) || 0, Number(diver.atLeadFt)));
   return (Number(diver.divesToFt) * lead) / Number(diver.atLeadFt);
 }
@@ -795,6 +898,11 @@ export function leadForDepth(lure, targetDepthFt, speedMph) {
   // Behind the diver the window is centred on the target like every lead bait's: the diver half a leader above it.
   const diver = diverOf(lure);
   if (diver) {
+    const c = diverCurve(diver);
+    if (c) {
+      const want = Math.max(0, Number(targetDepthFt) - BAIT_BELOW_DIVER_FT / 2);
+      return Math.round(Number(c.L0) * Math.exp(want / Number(c.s)));
+    }
     const want = Math.max(0, Math.min(Number(targetDepthFt) - BAIT_BELOW_DIVER_FT / 2, Number(diver.divesToFt)));
     return Math.round((Number(diver.atLeadFt) * want) / Number(diver.divesToFt));
   }
@@ -813,6 +921,8 @@ export function leadForDepth(lure, targetDepthFt, speedMph) {
   // Nor can one that levels off be leaded past where it does: the lead for its ceiling is the most it takes.
   const ceil = levelsOffFt(lure, speedMph);
   if (ceil != null) targetDepthFt = Math.min(targetDepthFt, ceil);
+  // A BAIT THAT SINKS BY ITS WEIGHT: the sinker curve (Troll Master's bucktail on his line, 2026-12-27).
+  if (k.depthMode === 'lead') return Math.round(sinkerLineFt(sinkerOzOf(lure), speedMph, targetDepthFt));
   const ratio = resolveLeadRatio(k.leadRatio, { weightOz: systemWeightOz(lure), targetDepthFt });
   const sf = k.speedAffectsLead ? speedFactor(speedMph) : 1;
   return Math.round(targetDepthFt * ratio * sf);
@@ -828,12 +938,17 @@ export function depthWindow(lure, { speedMph, leadFt } = {}) {
   // box and a flutter spoon's missing weight never answer for a bait the diver is carrying.
   const diver = diverOf(lure);
   if (diver) {
-    const by = `the ${diver.name || 'diver'} on the line out (the maker's ${diver.divesToFt} ft on ${diver.atLeadFt} ft`
-      + `${Array.isArray(diver.mph) ? ` at ${diver.mph[0]}-${diver.mph[1]} mph` : ''})`;
+    const c = diverCurve(diver);
+    const by = c
+      ? `the ${diver.name || 'diver'} on the line out (Troll Master's numbers for it on ${c.line || 'his line'}: `
+        + `${c.said || 'an estimate'})`
+      : `the ${diver.name || 'diver'} on the line out (the maker's ${diver.divesToFt} ft on ${diver.atLeadFt} ft`
+        + `${Array.isArray(diver.mph) ? ` at ${diver.mph[0]}-${diver.mph[1]} mph` : ''})`;
     if (leadFt == null) return { min: null, max: null, mode: 'lead', claimed: false, controlledBy: by };
     const d = diverDepthFt(diver, leadFt);
     return { min: Math.round(d), max: Math.round(d + BAIT_BELOW_DIVER_FT), mode: 'lead', claimed: false,
-             diver: diver.name || 'diver', atCeiling: Number(leadFt) >= Number(diver.atLeadFt),
+             // on Troll Master's curve more line is a little deeper: there is no line past which it stops
+             diver: diver.name || 'diver', atCeiling: c ? false : Number(leadFt) >= Number(diver.atLeadFt),
              ...(diverSpeedOutside(diver, speedMph) ? { outsideMakerSpeed: true } : {}),
              inlineWeightOz: null, controlledBy: by };
   }
@@ -894,12 +1009,8 @@ export function depthWindow(lure, { speedMph, leadFt } = {}) {
     return { min: null, max: null, mode: 'lead', controlledBy: 'lead length + speed + weight' };
   }
   const sf = speedFactor(speedMph);
-  const guess = d => leadForDepth(lure, d, speedMph);
-  let lo = 0, hi = 120;                                     // invert numerically; ratio may be banded
-  for (let i = 0; i < 40; i++) {
-    const mid = (lo + hi) / 2;
-    if (guess(mid) < leadFt) lo = mid; else hi = mid;
-  }
+  // The sinker curve read straight: how deep this much lead runs on this much line at this speed.
+  const lo = sinkerDepthFt(sinkerOzOf(lure), speedMph, leadFt);
   const ceil = levelsOffFt(lure, speedMph);
   const d = Math.round(ceil != null ? Math.min(lo, ceil) : lo);
   // NAME THE RIG IN THE ANSWER. "lead length + speed + weight" was true and unreadable: it is
@@ -917,6 +1028,10 @@ export function depthWindow(lure, { speedMph, leadFt } = {}) {
            controlledBy: rigged
              ? `lead length + speed + the ${ozLabel(inline)} inline weight ahead of it`
              : 'lead length + speed + weight',
+           // where the number comes from, for anything that says it: an estimate, not a measurement on his boat
+           depthFrom: LURE_KNOWLEDGE[lure?.type]?.sinksAs
+             ? `Troll Master's bucktail on his line, set to his own reading of this bait (${LURE_KNOWLEDGE[lure.type].sinksAs.said})`
+             : "Troll Master's bucktail on his line, for this much weight",
            speedFactor: sf };
 }
 
@@ -945,8 +1060,8 @@ export function jigheadRangeOz(lengthIn, type = 'swimbait_paddle') {
  *
  * It never goes lighter than `startOz` on its own. A lighter head is legal -- he said so -- but
  * the only thing it buys is action, and action is his judgement, not the app's arithmetic. What
- * it costs IS arithmetic: leadRatio 4.0 is quoted at 1oz and scales by w^-0.4, so a 1/4oz head
- * needs ~74% more lead than a 1oz for the same depth.
+ * it costs IS arithmetic, the sinker curve's (2026-12-27): at 2 mph a 1oz head reaches 10 ft on
+ * about 60 ft of line, a 1/2oz on about 210, a 1/4oz on no line he runs.
  *
  * When the cap is what stops you, `cappedBy` is 'length' and the fix is a LONGER bait. Reporting
  * that as "cannot reach depth" would send you looking for more weight, which is the exact thing

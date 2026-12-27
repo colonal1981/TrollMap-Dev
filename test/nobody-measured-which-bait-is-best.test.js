@@ -298,7 +298,10 @@ test('THE GAP IS CLOSED — the fluke is offered, and every length gets its own 
   const big = lead('Speedworm 7" – Jighead');
   assert.ok(small, 'the fluke is on the list now');
   assert.ok(small.jigheadOz < big.jigheadOz, 'a small fluke takes a lighter head');
-  assert.ok(small.leadFt > big.leadFt, 'so it needs MORE line to reach the same depth');
+  // Since 12/27 (the sinker curve, Troll Master's bucktail on his line) neither reaches Wateree's 19.7 ft floor inside
+  // his 120 ft, so both go out on all of it and the light head is the one that runs shallower there.
+  assert.ok(small.leadFt > big.leadFt || (small.leadFt === big.leadFt && small.covers[1] < big.covers[1]),
+    'so it needs MORE line to reach the same depth, or on the same line runs shallower');
   for (const l of g.legal) {
     if (l.jigheadOz) assert.ok(l.leadFt <= 120, `${l.name} quoted ${l.leadFt} ft`);
   }

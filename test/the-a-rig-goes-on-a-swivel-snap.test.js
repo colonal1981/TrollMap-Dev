@@ -109,7 +109,7 @@ test('a spoon takes a snap rod before a cast bait, and says its weight and leade
   const BUCK = 'SPRO Prime Bucktail Jig 1oz (SBTJ-1)';
   const rods = [{ id: 'R1', lure: 'DD3 Crankbait (20-25ft)' }, { id: 'R2', lure: 'DD2 Crankbait (16-20ft)' },
                 { id: 'R3', lure: BUCK, role: 'cast' }, { id: 'R4', lure: 'Walking Bait / Spook', role: 'cast' },
-                { id: 'R5', lure: 'A-Rig – five 1/2oz heads (~4.1oz)' }, { id: 'R6', lure: BIG, runsDepthFt: [26, 32] }];
+                { id: 'R5', lure: 'A-Rig – five 1/2oz heads (~4.1oz)' }, { id: 'R6', lure: BIG, runsDepthFt: [20, 24] }];   // [26, 32] until 12/27: on the sinker curve that wants the 3 oz weight
   const type = new Map(TACKLE_INVENTORY.map((l) => [l.name, l.type]));
   const conn = (n) => (type.has(n) ? connectionFor(type.get(n)) : null);
   const seat = seatRods(rods, conn, (n) => type.has(n) && snapFirst(type.get(n)), needsInlineWeightByName);
@@ -122,7 +122,7 @@ test('a spoon takes a snap rod before a cast bait, and says its weight and leade
   // trolling... so if it is for trolling it needs to tell which spoon and what weight and i will rig it". The plan names
   // the spoon and the weight, and neither one is a re-tie.
   assert.equal(RIGGED_SPOON, null);
-  const big = spoonRig({ id: 'R6', lure: BIG, runsDepthFt: [26, 32] });
+  const big = spoonRig({ id: 'R6', lure: BIG, runsDepthFt: [20, 24] });
   assert.equal(big.weightOz, 2);
   assert.match(big.said, /behind the 2oz inline weight on the swivel snap, 5 ft fluoro leader to the spoon/);
   assert.equal(big.retie, undefined);

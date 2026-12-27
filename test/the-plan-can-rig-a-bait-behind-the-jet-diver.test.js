@@ -40,17 +40,19 @@ test('the diver is one, with the maker\'s numbers on it, and carries a spoon, bu
   assert.ok(!g.legal.some((l) => l.type === 'diver') && !g.refused.some((r) => r.type === 'diver'));
 });
 
-test('behind the diver the bait runs where the diver is: 20-24 ft on 100 ft, shallower on less, no deeper on more', () => {
+// SINCE 2026-12-27 ON HIS LINE: Troll Master's runs of the Jet Diver on his PowerPro 30 lb, 20 ft on 87.9 ft of line and
+// 25 on 173.3 (DIVER.curve). Before, the maker's 20 ft on 100 ft of 17 lb mono, in proportion below and flat past it.
+test('behind the diver the bait runs where the diver is: 21-25 ft on 100 ft of his braid, shallower on less, a little deeper on more', () => {
   const sq = withDiver(lureByName(SQ));
   assert.equal(BAIT_BELOW_DIVER_FT, 4);
-  assert.deepEqual([depthWindow(sq, { speedMph: 2, leadFt: 100 }).min, depthWindow(sq, { speedMph: 2, leadFt: 100 }).max], [20, 24]);
-  assert.deepEqual([depthWindow(sq, { speedMph: 2, leadFt: 50 }).min, depthWindow(sq, { speedMph: 2, leadFt: 50 }).max], [10, 14]);
-  assert.equal(depthWindow(sq, { speedMph: 2, leadFt: 120 }).max, 24);
+  assert.deepEqual([depthWindow(sq, { speedMph: 2, leadFt: 100 }).min, depthWindow(sq, { speedMph: 2, leadFt: 100 }).max], [21, 25]);
+  assert.deepEqual([depthWindow(sq, { speedMph: 2, leadFt: 50 }).min, depthWindow(sq, { speedMph: 2, leadFt: 50 }).max], [16, 20]);
+  assert.equal(depthWindow(sq, { speedMph: 2, leadFt: 120 }).max, 26);
   assert.equal(depthWindow(sq, { speedMph: 2, leadFt: 100 }).mode, 'lead');
   assert.equal(depthWindow(lureByName(SQ), { speedMph: 2, leadFt: 100 }).max, 5, 'the bare squarebill is still its box');
-  assert.equal(leadForDepth(sq, 22, 2), 100);
-  assert.equal(leadForDepth(sq, 40, 2), 100, 'never past the maker\'s line');
-  assert.equal(leadForDepth(sq, 12, 2), 50);
+  assert.equal(leadForDepth(sq, 22, 2), 88);
+  assert.ok(leadForDepth(sq, 40, 2) > 120, 'no line he runs takes it to 40 ft');
+  assert.equal(leadForDepth(sq, 12, 2), 23);
   assert.equal(depthWindow(sq, { speedMph: 2.8, leadFt: 100 }).outsideMakerSpeed, true);
   // a flutter spoon behind it needs no weight: the diver answers before the spoon's own rule does
   assert.equal(depthWindow(withDiver(lureByName(SPOON)), { speedMph: 2, leadFt: 100 }).mode, 'lead');
@@ -59,7 +61,8 @@ test('behind the diver the bait runs where the diver is: 20-24 ft on 100 ft, sha
 test('the model is told of it, and how to ask for it, and is not told to use it', () => {
   const b = diverBlock();
   assert.match(b, /\*\*HIS DIVER\.\*\* He has one \(Luhr-Jensen Jet Diver 20\), bought 12\/10 and not yet fished/);
-  assert.match(b, /On 100 ft of line at\s+1\.5-2\.5 mph the maker puts the diver at 20 ft, so the bait runs about 20-24 ft/);
+  assert.match(b, /On his PowerPro 30 lb it runs about 21 ft on 100 ft of line and 22 on 120, the same at 1\.5-2\.5 mph/);
+  assert.match(b, /Troll Master's numbers for it, which agree with the maker's 20 ft on 100 ft of 17 lb mono/);
   assert.match(b, /It floats/);
   assert.match(b, /not an A-rig/);
   assert.match(b, /add `"diver": true`/);
@@ -104,15 +107,15 @@ const onDiver = { id: 'R5', lure: SQ, color: 'chartreuse w/ black dot', role: 't
                   runsDepthFt: [20, 24], rigSaid: diverRig({ lure: SQ }).said };
 const other = { id: 'R1', lure: DEEP, color: 'Purple Shad', role: 'troll', rig: 'fluoro', leadFt: 100 };
 
-test('on deep water the app puts it on the maker\'s 100 ft, says the depth, and every card names the diver', () => {
+test('on deep water the app puts it on the line the depth asks for (88 ft of his braid), says the depth, and every card names the diver', () => {
   const plan = build(leg('wateree_lake#81', 30), [onDiver, other]);
   const l = plan.legs.find((x) => x.type === 'troll');
   assert.equal(l.rodPlan.R5.diver, true);
-  assert.equal(l.rodPlan.R5.leadFt, 100);
+  assert.equal(l.rodPlan.R5.leadFt, 88);
   assert.deepEqual(l.rodPlan.R5.runsDepthFt, [20, 24]);
   assert.equal(l.rodPlan.R5.inlineWeightOz, undefined);
   const said = [...(plan.decisions || []), ...(plan.warnings || [])].join('\n');
-  assert.match(said, /R5 on wateree_lake#81[^\n]*: a Squarebill Crankbait behind the Jet Diver 20 goes on 100 ft of line for the 20-24 ft the plan asked for, and runs 20-24 ft on it/);
+  assert.match(said, /R5 on wateree_lake#81[^\n]*: a Squarebill Crankbait behind the Jet Diver 20 goes on 88 ft of line for the 20-24 ft the plan asked for, and runs 20-24 ft on it — Troll Master's numbers for the diver on your PowerPro 30 lb/);
   assert.match(stopRodLine(onDiver, l, plan.legs), /^R5: Squarebill Crankbait · chartreuse w\/ black dot · behind the Jet Diver 20$/);
   const tl = planToTimeline(plan);
   assert.match(JSON.stringify(tl), /"diver":"Jet Diver 20"/);
@@ -124,9 +127,9 @@ test('on deep water the app puts it on the maker\'s 100 ft, says the depth, and 
 test('over an 18 ft rise the line comes in so the bait clears it, as for any lead bait', () => {
   const plan = build(leg('wateree_lake#82', 18), [onDiver, other]);
   const l = plan.legs.find((x) => x.type === 'troll');
-  assert.ok(l.rodPlan.R5.leadFt < 100, String(l.rodPlan.R5.leadFt));
+  assert.ok(l.rodPlan.R5.leadFt < 88, String(l.rodPlan.R5.leadFt));
   assert.ok(l.rodPlan.R5.runsDepthFt[1] <= 17, JSON.stringify(l.rodPlan.R5.runsDepthFt));
-  assert.match((plan.decisions || []).join('\n'), /behind the Jet Diver 20 on 100 ft of lead at 2 mph runs to 24 ft, and this leg comes up to 18 ft/);
+  assert.match((plan.decisions || []).join('\n'), /behind the Jet Diver 20 on 88 ft of lead at 2 mph runs to 24 ft, and this leg comes up to 18 ft/);
 });
 
 test('fished faster than the maker rates it, the plan says so', () => {

@@ -249,9 +249,16 @@ const AS_BOUGHT = [
   // What depth that makes on other leads is lure-knowledge.js's business (depthWindow(), BAIT_BELOW_DIVER_FT); what goes
   // behind one is diverCarries() below. It rides in the soft plastics bag, his 12/19: "The jet diver is going into the bag
   // it doesn't fit in the box" (`boatTray`, and HIS_MOVES in on-the-boat.js for a box already set up).
+  //
+  // ON HIS LINE (`curve`, 2026-12-27): his runs in the Troll Master Depth Calculator, the #20 Jet Diver with a Flicker
+  // Minnow 5 behind it on PowerPro 30 lb and a 5 ft 20 lb fluorocarbon leader: 20 ft on 87.9 ft of line at 1.5, 2.0 and 2.5
+  // mph alike, 25 ft on 173.3 ft. Troll Master was first checked against the maker: 20 ft on about 98 ft of 17 lb mono,
+  // between its 79.5 ft of 15 lb and 126.7 of 20 lb. depth = s ln(line / L0) through his two points (mine).
   { id:'diver_jet_20', name:'Luhr-Jensen Jet Diver 20', boatTray:'plastics',
     type:'diver', trollable:false, castable:false, weightOz:null,
-    divesToFt:20, atLeadFt:100, lineLb:17, mph:[1.5, 2.5] },
+    divesToFt:20, atLeadFt:100, lineLb:17, mph:[1.5, 2.5],
+    curve: { s: 5 / Math.log(173.3 / 87.9), L0: 87.9 / Math.exp(20 / (5 / Math.log(173.3 / 87.9))),
+             line: 'PowerPro 30 lb', said: '20 ft on 88 ft of line, 25 ft on 173, the same at 1.5-2.5 mph' } },
 
   // ── Vertical / Knife Jigs ────────────────────────────────────
   // None. The two P-Line Haruki jigs that stood here were never his (2026-11-22, above). The type stays in
@@ -1071,7 +1078,7 @@ export function diverCarries(lure) {
 export function withDiver(lure) {
   if (!DIVER || !lure) return lure;
   return { ...lure, diver: { name: DIVER.name, divesToFt: DIVER.divesToFt, atLeadFt: DIVER.atLeadFt,
-                             mph: DIVER.mph, lineLb: DIVER.lineLb } };
+                             mph: DIVER.mph, lineLb: DIVER.lineLb, ...(DIVER.curve ? { curve: DIVER.curve } : {}) } };
 }
 
 /** The spoon tied behind the rigged weight now, or null. Null since 2026-11-22: he rigs whichever the plan names. */

@@ -377,11 +377,13 @@ function capBaitDepth(rods, deploy, ceilingFt, speedMph, lureByName, runId, warn
     if (inlineOz) forThisLeg[id] = { ...(forThisLeg[id] || {}), inlineWeightOz: inlineOz, ...(rod.spreader ? { spreader: true } : {}) };
     if (onDiver) {
       forThisLeg[id] = { ...(forThisLeg[id] || {}), diver: true };
-      // THE LINE OUT IS THE APP'S, AS A WEIGHTED BAIT'S IS: the depth asked for, or the maker's own line when none was,
-      // and never past it (more line is not counted as deeper). Said once for the day, like the weight's fit below.
+      // THE LINE OUT IS THE APP'S, AS A WEIGHTED BAIT'S IS: the depth asked for, or the maker's own line when none was.
+      // Never past the most he runs; and, without Troll Master's curve for his line, never past the maker's line either
+      // (the maker's point says nothing of more line). Said once for the day, like the weight's fit below.
       const asked = Array.isArray(rod.runsDepthFt) && rod.runsDepthFt.length === 2
         && rod.runsDepthFt.every(Number.isFinite) ? rod.runsDepthFt : null;
-      const want = Math.min(Number(DIVER.atLeadFt),
+      const diverMostFt = DIVER.curve ? (FISHING_STYLE.rigging?.maxLeadFt ?? 120) : Number(DIVER.atLeadFt);
+      const want = Math.min(diverMostFt,
         (asked ? leadWithin(rigged, (asked[0] + asked[1]) / 2, Infinity, speedMph) : null) || Number(DIVER.atLeadFt));
       if (Number.isFinite(want) && want > 0) {
         const at = depthWindow(lure, { speedMph, leadFt: want });
@@ -392,8 +394,10 @@ function capBaitDepth(rods, deploy, ceilingFt, speedMph, lureByName, runId, warn
           decisions.push(`${id} on ${runId}${saidFits ? ' and every leg after it at this speed' : ''}: `
                       + `a ${rod.lure}${rigWords} goes on ${want} ft of line`
                       + `${asked ? ` for the ${asked[0]}-${asked[1]} ft the plan asked for` : ''}, and runs `
-                      + `${at.min}-${at.max} ft on it — the maker's ${DIVER.divesToFt} ft on ${DIVER.atLeadFt} ft, `
-                      + `the bait up to a leader under it (the app's number, not measured).`);
+                      + `${at.min}-${at.max} ft on it — ${DIVER.curve
+                        ? `Troll Master's numbers for the diver on your ${DIVER.curve.line} (${DIVER.curve.said})`
+                        : `the maker's ${DIVER.divesToFt} ft on ${DIVER.atLeadFt} ft`}, `
+                      + `the bait up to a leader under it (an estimate, not measured on your boat).`);
         }
         leadFt = want;
         forThisLeg[id] = { ...(forThisLeg[id] || {}), leadFt };
@@ -510,7 +514,8 @@ function capBaitDepth(rods, deploy, ceilingFt, speedMph, lureByName, runId, warn
           if (saidFits) saidFits.add(key);
           decisions.push(`${id} on ${runId}${saidFits ? ' and every leg after it at this speed' : ''}: `
                       + `the plan asked for the ${rod.lure}${rigWords} at ${asked[0]}-${asked[1]} ft and named no `
-                      + `lead. ${want} ft of lead runs it ${at.min}-${at.max} ft (the app's number, not measured).`);
+                      + `lead. ${want} ft of lead runs it ${at.min}-${at.max} ft (${at.depthFrom
+                        ? `${at.depthFrom}: an estimate` : "the app's number"}, not measured on your boat).`);
         }
         leadFt = want;
         forThisLeg[id] = { ...(forThisLeg[id] || {}), leadFt };
@@ -624,7 +629,8 @@ function capBaitDepth(rods, deploy, ceilingFt, speedMph, lureByName, runId, warn
                   + `${leadFt} ft of lead at ${speedMph} mph`
                   + rigWords
                   + `${fit ? ` on a ${ozLabel(fit.weightOz)} head` : ''} puts a ${rod.lure} at `
-                  + `${w.max} ft — going with the app's number, worked from ${w.controlledBy}`);
+                  + `${w.max} ft — going with the app's number, worked from ${w.controlledBy}`
+                  + `${w.depthFrom ? ` (${w.depthFrom})` : ''}`);
       forThisLeg[id] = { ...(forThisLeg[id] || {}), runsDepthFt: [w.min, w.max] };
     }
 

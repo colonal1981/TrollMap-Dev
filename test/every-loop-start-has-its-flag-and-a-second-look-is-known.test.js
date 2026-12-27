@@ -62,11 +62,12 @@ test('the same hump on a later leg says which leg and id it was first listed und
 test('a lead bait whose deep end is the floor is lifted a foot, and a bill bait on its floor is left alone', () => {
   // His L1: the 4" lipless on 100 ft at 2 mph ran 20-24 ft over a 24 ft floor -- gap 0, "taps". From 11/9 the lipless
   // levels off (about 13 ft for 3/4 oz), so the same 3/4 oz and 4.0 ratio is carried by the 3/4 oz bucktail, a lead
-  // bait with no ceiling; every number is unchanged.
-  const LIPLESS = TACKLE_INVENTORY.find((l) => l.name === '3/4oz Bucktail Jig');
+  // bait with no ceiling. From 12/27 a bait's depth is the sinker curve's (Troll Master's bucktail on his line), and 3/4 oz on
+  // 100 ft runs only about 13 ft; his 3 oz bucktail runs 20-24 ft on 75 ft, so it carries the same case.
+  const LIPLESS = TACKLE_INVENTORY.find((l) => l.name === 'SPRO Prime Bucktail Jig 3oz (SBTJ-3)');
   const DD2 = TACKLE_INVENTORY.find((l) => /^DD2 Crankbait/.test(l.name));
   const lureByName = (n) => TACKLE_INVENTORY.find((l) => l.name === n) || null;
-  assert.equal(depthWindow(LIPLESS, { speedMph: 2.0, leadFt: 100 }).max, 24);
+  assert.equal(depthWindow(LIPLESS, { speedMph: 2.0, leadFt: 75 }).max, 24);
   const leg = { runId: 'lake_marion#loop1-out', lengthM: 4158, depthFt: 27, maxRunDepthFt: 24,
                 start: [-80.2212613, 33.5425632], end: [-80.1975489, 33.5154237],
                 coordinates: [[-80.2212613, 33.5425632], [-80.1975489, 33.5154237]], passes: [], speedMph: 2.0 };
@@ -75,8 +76,8 @@ test('a lead bait whose deep end is the floor is lifted a foot, and a bill bait 
     deploy: { [leg.runId]: { port: rod.id } }, stops: [], changes: [],
     launchTime: '06:00', returnTime: '15:00', usableAh: 80, lureByName });
   const rodPlan = (plan, id) => (plan.legs.find((l) => l.type === 'troll').rodPlan || {})[id] || {};
-  const lifted = rodPlan(build({ id: 'R3', lure: LIPLESS.name, rig: 'fluoro', role: 'troll', leadFt: 100, runsDepthFt: [20, 24] }), 'R3');
-  assert.equal(lifted.leadFt, 96);
+  const lifted = rodPlan(build({ id: 'R3', lure: LIPLESS.name, rig: 'fluoro', role: 'troll', leadFt: 75, runsDepthFt: [20, 24] }), 'R3');
+  assert.equal(lifted.leadFt, 72);
   assert.equal(bottomGapFt(24, depthWindow(LIPLESS, { speedMph: 2.0, leadFt: lifted.leadFt }).max), 1);
   // a DD2 rates 16-20: on a 20 ft floor its deep end is the floor, cannotUse offers it, and it stays
   if (DD2) {

@@ -62,7 +62,7 @@ import { compassOf } from '../utils/compass.js';
 import { NO_GO_SUSTAINED_MPH, NO_GO_GUST_MPH } from '../utils/wind-waves.js';
 import { isNum, num } from '../utils/num.js';
 import { depthWindow, jigheadRangeOz, trollableBaits, describeBait, LURE_KNOWLEDGE,
-         gpsWindowFor, leadForDepth, requiresInlineWeight, levelsOffFt } from '../data/lure-knowledge.js';
+         gpsWindowFor, leadForDepth, requiresInlineWeight, levelsOffFt, diverDepthFt } from '../data/lure-knowledge.js';
 import { RIGGED_TROLLING_WEIGHT_OZ, JIGHEADS_OWNED_OZ, TROLLING_WEIGHTS_OWNED_OZ, TACKLE_INVENTORY, colorsOf, colorInBox,
          arigHeadsOz, trailerFits, trailersFor, colorFitsHead, ownHeadOz, TRAILER_COUNT,
          SPREADERS_OWNED, SPREADER_NAME, spreaderCarries,
@@ -2269,6 +2269,14 @@ export function buildPlanRequest(o) {
            + `weight and the lead to the app — a depth you quote for this bait without a weight `
            + `behind it is a number about a lure that is skipping along the top.`;
     }
+    // HOW DEEP HIS LINE TAKES IT (2026-12-27): on all the line he runs, at three speeds, by the sinker curve (Troll
+    // Master's bucktail on his PowerPro 30 lb). Ryan, of a plan's 1 oz bucktail at "28-32 ft" on 120 ft at 2 mph: "how sure
+    // are we that a 1 oz bucktail at 2mph actually gets that deep?" -- it runs about 13. The model is told the number.
+    const mostLineFt = FISHING_STYLE.rigging?.maxLeadFt ?? 120;
+    const onHisLine = (bait) => [1.5, 2.0, 2.5].map((v) => {
+      const at = depthWindow(bait, { speedMph: v, leadFt: mostLineFt });
+      return Number.isFinite(at.min) && Number.isFinite(at.max) ? Math.round((at.min + at.max) / 2) : null;
+    });
     if (w.mode === 'lead') {
       // A PADDLE TAIL HAS NO WEIGHT UNTIL A HEAD IS ON IT, and the model was never told so. It
       // picked 60 ft of lead for Ryan's 4.6" swimbait on his 2026-08-30 Wateree plan — a number
@@ -2280,7 +2288,16 @@ export function buildPlanRequest(o) {
              + `want this bait at and leave the lead to the app: it clips on the head this bait `
              + `carries (${range.startOz}-${range.maxOz} oz) and works out the line from that, `
              + `the speed and the depth you asked for. A lead you pick is a number about a bait `
-             + `with no weight on it yet.`;
+             + `with no weight on it yet.`
+             + (() => {
+               const lo = onHisLine({ ...lure, weightOz: range.startOz })[1];
+               const hi = onHisLine({ ...lure, weightOz: range.maxOz })[1];
+               return lo != null && hi != null
+                 ? ` On his ${mostLineFt} ft at 2 mph a ${range.startOz} oz head runs about ${lo} ft and a `
+                   + `${range.maxOz} oz about ${hi} (Troll Master's numbers for his line, an estimate); deeper than `
+                   + `that takes a slower boat or a weight ahead of it.`
+                 : '';
+             })();
       }
       // A BAIT THAT LEVELS OFF IS NOT "as deep as you feed it" (the lipless, 11/8-11/9): more line stops taking it
       // down, and only a slower boat does.
@@ -2293,8 +2310,16 @@ export function buildPlanRequest(o) {
              + `its action` : ''}. Slower is deeper, faster is shallower; past that depth more line buys nothing. `
              + `Treat it as a shallow bait unless the leg is trolled slow for it.`;
       }
+      const d = onHisLine(lure);
       return `${name} — depth set by LEAD and SPEED. More line out or slower is deeper; `
-           + `shorter or faster is shallower. No ceiling: it will go as deep as you feed it.`;
+           + `shorter or faster is shallower. No ceiling, but more line buys less and less`
+           + (d.every((x) => x != null)
+             ? `: on his ${mostLineFt} ft it runs about ${d[0]} ft at 1.5 mph, ${d[1]} at 2 and ${d[2]} at 2.5 `
+               + `(${LURE_KNOWLEDGE[lure.type]?.sinksAs
+                 ? `Troll Master's curve for his line, set to his own reading of it: ${LURE_KNOWLEDGE[lure.type].sinksAs.said}`
+                 : "Troll Master's numbers for his line"}; an estimate). Deeper than that takes a slower boat `
+               + `or a weight ahead of it, not more line.`
+             : '.');
     }
     if (w.mode === 'surface') return `${name} — stays on the surface. No running depth.`;
     return `${name} — depth set by its BILL. It runs about ${w.min}-${w.max} ft and NO amount of `
@@ -3477,10 +3502,15 @@ export function diverBlock() {
   const mph = Array.isArray(DIVER.mph) ? `${DIVER.mph[0]}-${DIVER.mph[1]} mph` : 'trolling speed';
   return `
 **HIS DIVER.** He has ${DIVERS_OWNED === 1 ? 'one' : DIVERS_OWNED} (${promptSafeTackleName(DIVER.name)}), bought 12/10 and not yet fished.
-His swivel snap clips to its front fin and the bait trails 4-5 ft of leader off its bottom snap. On ${DIVER.atLeadFt} ft of line at
+His swivel snap clips to its front fin and the bait trails 4-5 ft of leader off its bottom snap. ${DIVER.curve
+  ? `On his ${DIVER.curve.line} it runs about ${Math.round(diverDepthFt(DIVER, 100))} ft on 100 ft of line and ${Math.round(diverDepthFt(DIVER, 120))} on 120, the same at ${mph}
+(Troll Master's numbers for it, which agree with the maker's ${DIVER.divesToFt} ft on ${DIVER.atLeadFt} ft of ${DIVER.lineLb} lb mono; an estimate),
+and the bait up to a leader under it. More line buys little: ${Math.round(diverDepthFt(DIVER, 173.3))} ft takes about 173 ft. On less line it runs
+shallower, and the app shortens the line to keep it off the bottom.`
+  : `On ${DIVER.atLeadFt} ft of line at
 ${mph} the maker puts the diver at ${DIVER.divesToFt} ft, so the bait runs about ${DIVER.divesToFt}-${DIVER.divesToFt + 4} ft (the app's
 number: the maker's depth to a leader under it). On less line it runs shallower, and the app shortens the line to keep
-it off the bottom; more line is not counted as deeper. It floats: when the boat slows or stops it rises instead of
+it off the bottom; more line is not counted as deeper.`} It floats: when the boat slows or stops it rises instead of
 sinking, so it hangs up in brush and wood less than a weight does. It carries a spoon, a bucktail or a paddle-tail
 swimbait up to ${ozLabel(DIVER_MAX_BAIT_OZ)}, or a squarebill, a crank rated ${DIVER_CRANK_MAX_FT} ft or shallower (his Frittsides) or a lipless up to the same weight -- not a deeper,
 heavier-pulling crank, which rolls the diver over or pulls it up, and

@@ -72,14 +72,17 @@ test('the picker starts where the bait starts and never goes lighter on its own'
   // A 1/4oz head IS legal on a 4.6" — "i mean the 1/4 can go with a 4.6 i was just trying to make
   // it a little easier on the app" — but the only thing it buys is action, which is his call.
   // Choosing it for him is what asked for 104 ft of lead to hold 15 ft.
-  for (const d of [3, 6, 10, 15]) {
+  // (Since 12/27, the sinker curve: a 1/2oz head reaches about 8 ft on his 120 ft at 2 mph, so the depths are 3-8.)
+  for (const d of [3, 6, 8]) {
     assert.equal(jigheadForSwimbait(sb46, d, 2.0, box).weightOz, 0.5, `${d} ft`);
   }
 });
 
 test('it goes heavier only to reach a depth, and stops at the hook-size cap', () => {
-  assert.equal(jigheadForSwimbait(sb46, 15, 2.0, box).weightOz, 0.5);
-  assert.equal(jigheadForSwimbait(sb46, 25, 2.0, box).weightOz, 0.75);
+  // the sinker curve (12/27): on 120 ft at 2 mph a 1/2oz head reaches about 8.5 ft, a 3/4oz 11, a 1oz 13
+  assert.equal(jigheadForSwimbait(sb46, 8, 2.0, box).weightOz, 0.5);
+  assert.equal(jigheadForSwimbait(sb46, 10, 2.0, box).weightOz, 0.75);
+  assert.equal(jigheadForSwimbait(sb46, 13, 2.0, box).weightOz, 1.0);
   assert.equal(jigheadForSwimbait(sb46, 40, 2.0, box).weightOz, 1.0);   // the cap, not the box
 });
 
@@ -148,12 +151,13 @@ const planned = (plan, rodId) =>
 
 test('the plan fits a head instead of pricing the bait as a 1oz', () => {
   // fishing_plan 12, R5 verbatim: lead 60, speed 2, depth "13-17", jigWeight "".
-  // 13-17 is what 60 ft returns for a 1oz head, and 1oz is above what this bait carries at all.
+  // 13-17 is what 60 ft returned for a 1oz head then, and 1oz is above what this bait carries at all.
+  // (8-12 on the sinker curve since 12/27; still a 1oz head nobody chose. The depth asked is 9-11, which a 3/4oz makes.)
   const before = depthWindow({ ...sb46 }, { speedMph: 2, leadFt: 60 });
-  assert.deepEqual([before.min, before.max], [13, 17], 'the bug it shipped with');
+  assert.deepEqual([before.min, before.max], [8, 12], 'the bug it shipped with');
 
   const plan = planWith({ id: 'R5', lure: 'Swimbait 4.6" – Jighead', leadFt: 60,
-                          runsDepthFt: [22, 25], role: 'troll', rig: 'snap' });
+                          runsDepthFt: [9, 11], role: 'troll', rig: 'snap' });
   const over = planned(plan, 'R5');
   assert.equal(over.jigheadOz, 0.75, 'a head was fitted');
   assert.ok(over.leadFt > 60, `lead followed the head, got ${over.leadFt}`);
@@ -168,13 +172,13 @@ test('the depth is the model\'s call and the lead is the app\'s arithmetic', () 
   // The model was never told a head weight, so the lead it asks for is a number about a bait
   // with no mass. Its DEPTH is judgement and survives; its lead does not.
   const shallow = planWith({ id: 'R5', lure: 'Swimbait 4.6" – Jighead', leadFt: 200,
-                             runsDepthFt: [8, 12], role: 'troll', rig: 'snap' });
+                             runsDepthFt: [4, 6], role: 'troll', rig: 'snap' });
   const deep = planWith({ id: 'R5', lure: 'Swimbait 4.6" – Jighead', leadFt: 200,
-                          runsDepthFt: [22, 25], role: 'troll', rig: 'snap' });
+                          runsDepthFt: [9, 11], role: 'troll', rig: 'snap' });
   const a = planned(shallow, 'R5'), b = planned(deep, 'R5');
   assert.ok(a.leadFt < b.leadFt, 'the same asked-for lead produced the same depth');
-  assert.equal(a.jigheadOz, 0.5);      // 8-12 ft: the head the bait starts on
-  assert.equal(b.jigheadOz, 0.75);     // 22-25 ft: one step up, to reach it
+  assert.equal(a.jigheadOz, 0.5);      // 4-6 ft: the head the bait starts on (8-12 before the sinker curve)
+  assert.equal(b.jigheadOz, 0.75);     // 9-11 ft: one step up, to reach it (22-25 before)
   assert.notEqual(a.leadFt, 200);      // and neither is the 200 ft the model asked for
   assert.notEqual(b.leadFt, 200);
 });
@@ -183,7 +187,7 @@ test('a rod the model gave no lead at all still gets a head and a lead', () => {
   // The guard used to `continue` on a missing lead, which for a paddle tail is the one bait whose
   // lead the app can work out from scratch.
   const plan = planWith({ id: 'R5', lure: 'Swimbait 4.6" – Jighead',
-                          runsDepthFt: [14, 16], role: 'troll', rig: 'snap' });
+                          runsDepthFt: [5, 7], role: 'troll', rig: 'snap' });
   const over = planned(plan, 'R5');
   assert.equal(over.jigheadOz, 0.5);
   assert.ok(Number.isFinite(over.leadFt) && over.leadFt > 0);
@@ -213,12 +217,13 @@ test('and on deep water with a rise, the head is fitted and the bait clears the 
   // ahead"), so the lead comes up until it clears. What still has to be true is that the head was
   // fitted first -- the window quoted is about a bait with mass on it -- and that the sentence
   // names the head, since the head is what he ties on and therefore what the number depends on.
+  // (Since 12/27 the rise is 12 ft: on the sinker curve no head this bait carries reaches a 24 ft one inside 120 ft.)
   const plan = planWith({ id: 'R5', lure: 'Swimbait 4.6" – Jighead', leadFt: 60,
-                          runsDepthFt: [38, 42], role: 'troll', rig: 'snap' });
+                          runsDepthFt: [38, 42], role: 'troll', rig: 'snap' }, 12);
   const over = planned(plan, 'R5');
   assert.ok(Number.isFinite(over.jigheadOz), 'a head was still fitted');
   const w = depthWindow({ ...sb46, weightOz: over.jigheadOz }, { speedMph: 2, leadFt: over.leadFt });
-  assert.ok(w.max < 24, `runs to ${w.max} ft over a 24 ft rise`);
+  assert.ok(w.max < 12, `runs to ${w.max} ft over a 12 ft rise`);
   // `decisions`: the app set the lead and the card prints it; nothing in it for him to do.
   const said = plan.decisions.filter((w2) => /^R5 /.test(w2)).join(' | ');
   assert.match(said, /one bait for the whole pass, so the lead is shortened to/);
@@ -238,7 +243,7 @@ test('the head reaches the rod row, written the way it is sold', () => {
   // `jigWeight` was an empty string on every row of every plan, which is why he had nowhere to
   // look this up.
   const plan = planWith({ id: 'R5', lure: 'Swimbait 4.6" – Jighead', leadFt: 60,
-                          runsDepthFt: [22, 25], color: 'Blueback Herring',
+                          runsDepthFt: [9, 11], color: 'Blueback Herring',
                           role: 'troll', rig: 'snap' });
   const { routeRods } = planToTimeline(plan, {});
   const row = routeRods.L1.find((r) => r.rod === 'R5');

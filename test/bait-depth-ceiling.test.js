@@ -26,16 +26,17 @@ import { planToTimeline } from '../js/modules/plan-to-timeline.js';
 // that quietly made all of them the other case.
 //
 // These tests use REAL inventory and REAL lure physics rather than a stub, because the whole
-// point is that the app can compute this and does not have to ask. A 3" Lipless Crankbait on
-// 120 ft of lead at 2.0 mph runs to 25 ft — that is `depthWindow` inverting `leadForDepth`, not
-// a number written here.
+// point is that the app can compute this and does not have to ask. A 3 oz bucktail on 120 ft of
+// lead at 2.0 mph runs to 29 ft — that is `depthWindow` on the sinker curve, not a number written here.
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
 // A 1/2 OZ LEAD BAIT WITH NO CEILING. This was the 3" lipless until 2026-11-09, when the lipless was given the
 // depth it levels off at (about 11 ft for 1/2 oz: LURE_KNOWLEDGE.lipless.levelsOff), so 120 ft no longer takes it
 // to 25. The 3" blade vibe has the same 1/2 oz and the same 4.0 ratio, so every number below is unchanged; the name
 // is kept so the tests still read as they were written.
-const LIPLESS = TACKLE_INVENTORY.find((l) => l.type === 'blade_vibe' && l.weightOz === 0.5);
+// SINCE 2026-12-27 a 1/2 oz bait runs about 8 ft on 120 ft at 2 mph (the sinker curve: Troll Master's bucktail on his
+// line), so the deep bait these tests need is his 3 oz bucktail, 25-29 ft on 120 ft. The name is kept again.
+const LIPLESS = TACKLE_INVENTORY.find((l) => l.name === 'SPRO Prime Bucktail Jig 3oz (SBTJ-3)');
 const lureByName = (n) => TACKLE_INVENTORY.find((l) => l.name === n) || null;
 
 // TWO NUMBERS, BECAUSE SINCE 2026-09-14 THE ANSWER DEPENDS ON BOTH.
@@ -69,11 +70,11 @@ const build = (leg, rod, extra = {}) => assemblePlan({
 
 describe('a bait too deep for the whole stretch is brought up', () => {
   it('shortens the lead rather than refusing the plan', () => {
-    // 120 ft of lead puts this bait at 25 ft, and this leg is 20 ft of water coming up to 18 —
-    // shallow the whole way along, so 25 ft is wrong for the pass and not merely for one rise.
-    expect(depthWindow(LIPLESS, { speedMph: 2.0, leadFt: 120 }).max).toBe(25);
+    // 120 ft of lead puts this bait at 29 ft, and this leg is 20 ft of water coming up to 18 —
+    // shallow the whole way along, so 29 ft is wrong for the pass and not merely for one rise.
+    expect(depthWindow(LIPLESS, { speedMph: 2.0, leadFt: 120 }).max).toBe(29);
     const rod = { id: 'R1', lure: LIPLESS.name, rig: 'snap', role: 'troll', leadFt: 120,
-                  runsDepthFt: [21, 25] };
+                  runsDepthFt: [25, 29] };
     const plan = build(LEG(18, 20), rod);
     const got = planned(plan, 0, 'R1');
     expect(got.leadFt < 120).toBe(true);
@@ -87,12 +88,12 @@ describe('a bait too deep for the whole stretch is brought up', () => {
     const said = plan.decisions.filter((w) => /the lead is shortened to/.test(w));
     expect(said.length).toBe(1);
     // The number Ryan would look for has to be IN the sentence, both of them.
-    expect(/18 ft/.test(said[0]) && /25 ft/.test(said[0])).toBe(true);
+    expect(/18 ft/.test(said[0]) && /29 ft/.test(said[0])).toBe(true);
   });
 
   it('leaves a bait that already clears completely alone', () => {
     const rod = { id: 'R1', lure: LIPLESS.name, rig: 'snap', role: 'troll', leadFt: 120,
-                  runsDepthFt: [21, 25] };
+                  runsDepthFt: [25, 29] };
     const plan = build(LEG(34), rod);
     expect(rod.leadFt).toBe(120);
     expect(planned(plan, 0, 'R1').leadFt).toBe(undefined);
@@ -118,7 +119,7 @@ describe('a bait too deep for the whole stretch is brought up', () => {
   });
 
   it('corrects a runsDepthFt the model got wrong', () => {
-    // The model claims 12-14 ft while asking for 120 ft of lead, which is 25. Nothing has ever
+    // The model claims 12-14 ft while asking for 120 ft of lead, which is 29. Nothing has ever
     // checked one against the other, and the claim is what a reader believes.
     const rod = { id: 'R1', lure: LIPLESS.name, rig: 'snap', role: 'troll', leadFt: 120,
                   runsDepthFt: [12, 14] };
@@ -127,7 +128,7 @@ describe('a bait too deep for the whole stretch is brought up', () => {
     // is the app reporting what it settled, not something he has to settle. Still said, still
     // pinned, in the list that is not competing for his attention at the ramp.
     expect(plan.decisions.some((w) => /says it runs to 14 ft/.test(w))).toBe(true);
-    expect(planned(plan, 0, 'R1').runsDepthFt[1]).toBe(25);
+    expect(planned(plan, 0, 'R1').runsDepthFt[1]).toBe(29);
     expect(rod.runsDepthFt).toEqual([12, 14]);   // the model's claim is left as the model's claim
   });
 
@@ -474,8 +475,9 @@ describe('one bait for the whole pass: a rise on deeper water is cleared like sh
     depthMinFt: minFt, depthMaxFt: maxFt, maxRunDepthFt: minFt,
     start: [-80.70, 34.35], end: [-80.68, 34.36],
     coordinates: [[-80.70, 34.35], [-80.68, 34.36]], passes: [], speedMph: 2.0 });
-  const ROD = { id: 'R6', lure: '3" Blade Vibe Bait', rig: 'snap', role: 'troll',   // the lipless until 11/9: see LIPLESS
-                leadFt: 80, runsDepthFt: [12, 16] };
+  // the lipless until 11/9, the 3" blade vibe on 80 ft until 12/27; now his 3 oz bucktail, 13-17 ft on 38 ft (see LIPLESS)
+  const ROD = { id: 'R6', lure: 'SPRO Prime Bucktail Jig 3oz (SBTJ-3)', rig: 'snap', role: 'troll',
+                leadFt: 38, runsDepthFt: [13, 17] };
   const run = (c) => assemblePlan({
     candidates: [c], launch: [-80.71, 34.348], loadout: { rods: [ROD] },
     deploy: { 'wateree_lake#216': { starboard: 'R6' } }, stops: [], changes: [],
@@ -485,15 +487,15 @@ describe('one bait for the whole pass: a rise on deeper water is cleared like sh
   const leadOn = (p) => (p.legs.find((l) => l.runId === 'wateree_lake#216') || {})
     .rodPlan?.R6?.leadFt;
 
-  // 45, NOT 48: 48 ft of lead runs this lipless 7-11 ft, its deep end ON the 11 ft rise, which the
-  // card calls gap 0, taps. 45 runs it 6-10, a foot up, the least the card prints as off the bottom.
+  // 18, NOT 20: 20 ft of lead runs this bucktail 7-11 ft, its deep end ON the 11 ft rise, which the
+  // card calls gap 0, taps. 18 runs it 5-9, off the bottom. (45 and 48 for the 1/2 oz blade vibe until 12/27.)
   // See bottomGapFt() in plan-assemble.js.
   it('shortens the lead on 11-25 ft water with a median of 20, so it clears the 11 ft', () => {
     expect(depthWindow(TACKLE_INVENTORY.find((l) => l.name === ROD.lure),
-                       { speedMph: 2.0, leadFt: 48 }).max).toBe(11);
+                       { speedMph: 2.0, leadFt: 20 }).max).toBe(11);
     const p = run(leg(11, 20, 25));
-    expect(leadOn(p)).toBe(45);
-    expect(said(p)).toMatch(/one bait for the whole pass, so the lead is shortened to 45 ft, which runs it 6-10 ft: 1 ft off the bottom at the shallowest/);
+    expect(leadOn(p)).toBe(18);
+    expect(said(p)).toMatch(/one bait for the whole pass, so the lead is shortened to 18 ft, which runs it 5-9 ft: 2 ft off the bottom at the shallowest/);
   });
 
   it('states the numbers it decided on: the bait, the floor and the median', () => {
@@ -505,8 +507,8 @@ describe('one bait for the whole pass: a rise on deeper water is cleared like sh
 
   it('water that really is shallow all along is corrected the same way', () => {
     const p = run(leg(11, 12, 14));
-    expect(leadOn(p)).toBe(45);
-    expect(said(p)).toMatch(/the lead is shortened to 45 ft, which runs it 6-10 ft: 1 ft off the bottom/);
+    expect(leadOn(p)).toBe(18);
+    expect(said(p)).toMatch(/the lead is shortened to 18 ft, which runs it 5-9 ft: 2 ft off the bottom/);
   });
 
   it('is said with what the app settled, and no longer leaves a rise to decide about', () => {
@@ -516,7 +518,7 @@ describe('one bait for the whole pass: a rise on deeper water is cleared like sh
   });
 
   it('a bait that already clears the floor says nothing at all', () => {
-    const shallowRod = { ...ROD, leadFt: 30 };
+    const shallowRod = { ...ROD, leadFt: 15 };
     const p = assemblePlan({
       candidates: [leg(11, 20, 25)], launch: [-80.71, 34.348],
       loadout: { rods: [shallowRod] }, deploy: { 'wateree_lake#216': { starboard: 'R6' } },

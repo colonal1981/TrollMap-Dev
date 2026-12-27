@@ -16,14 +16,18 @@ import { TACKLE_INVENTORY } from '../js/data/tackle-inventory.js';
 const by = (n) => TACKLE_INVENTORY.find((l) => l.name === n);
 const L3 = by('3" Lipless Crankbait');
 
-test('the 3" (1/2 oz) runs 7-11 ft once out on enough line, and more line does not take it deeper', () => {
+// SINCE 2026-12-27 the line takes it down by the sinker curve (Troll Master's bucktail on his line): a 1/2 oz runs about
+// 6.5 ft on 60 ft at 2 mph, 8.4 on 120, 9.9 on 200, which is the forum's 7-11 ft from the other side. The ceiling stays,
+// and binds only on more line than he runs.
+test('the 3" (1/2 oz) runs 6-10 ft on his 120 ft, and no line takes it past 11 ft', () => {
   assert.equal(levelsOffFt(L3), 11);
-  for (const lead of [60, 80, 120, 200]) {
+  const usual = depthWindow(L3, { speedMph: 2.0, leadFt: 120 });
+  assert.deepEqual([usual.min, usual.max], [6, 10]);
+  for (const lead of [60, 80, 120, 200, 400, 1000]) {
     const w = depthWindow(L3, { speedMph: 2.0, leadFt: lead });
-    assert.equal(w.max, 11, `${lead} ft`);
-    assert.equal(w.min, 7, `${lead} ft`);
-    assert.equal(w.atCeiling, true);
+    assert.ok(w.max <= 11, `${lead} ft: ${JSON.stringify(w)}`);
   }
+  assert.equal(depthWindow(L3, { speedMph: 2.0, leadFt: 1000 }).atCeiling, true);
   // short of the ceiling the line still sets it
   const short = depthWindow(L3, { speedMph: 2.0, leadFt: 30 });
   assert.ok(short.max < 11 && short.atCeiling === false, JSON.stringify(short));
@@ -35,7 +39,7 @@ test('asked for deeper than it goes, it says so instead of handing out more line
   assert.equal(c.ok, false);
   assert.equal(c.limitedBy, 'levels off');
   assert.match(c.detail, /levels off at about 11 ft at 2 mph/);
-  assert.equal(canReachDepth(L3, 10, 2.0, { maxLeadFt: 120 }).ok, true);
+  assert.equal(canReachDepth(L3, 8, 2.0, { maxLeadFt: 120 }).ok, true);   // 10 until 12/27; on the sinker curve 10 ft takes 213
 });
 
 test('heavier goes deeper, lighter shallower; his 1 1/4 oz Super Pogy about 16 ft', () => {
@@ -53,13 +57,14 @@ test('and slower goes deeper: its ceiling moves with the speed by the same curve
   assert.equal(levelsOffFt(L3, 2.0), 11);
   assert.equal(levelsOffFt(L3, 1.6), 13.8);
   assert.equal(levelsOffFt(L3, 2.4), 9.2);
+  // and on his 120 ft the line itself takes it deeper slower (the sinker curve, 12/27): about 11 ft at 1.6, 8 at 2.0, 7 at 2.4
   const slow = depthWindow(L3, { speedMph: 1.6, leadFt: 120 });
+  const usual = depthWindow(L3, { speedMph: 2.0, leadFt: 120 });
   const fast = depthWindow(L3, { speedMph: 2.4, leadFt: 120 });
-  assert.ok(slow.max > 11 && fast.max < 11, JSON.stringify({ slow, fast }));
-  assert.equal(slow.atCeiling, true);
-  // 13 ft is out of reach at 2 mph and in reach at 1.6 on the same line
-  assert.equal(canReachDepth(L3, 13, 2.0, { maxLeadFt: 120 }).ok, false);
-  assert.equal(canReachDepth(L3, 13, 1.6, { maxLeadFt: 120 }).ok, true);
+  assert.ok(slow.max > usual.max && usual.max > fast.max && slow.max > 11, JSON.stringify({ slow, usual, fast }));
+  // 10 ft is out of reach at 2 mph and in reach at 1.6 on the same line
+  assert.equal(canReachDepth(L3, 10, 2.0, { maxLeadFt: 120 }).ok, false);
+  assert.equal(canReachDepth(L3, 10, 1.6, { maxLeadFt: 120 }).ok, true);
 });
 
 test('the plan is told it levels off, and that slower takes it deeper, not that it goes as deep as it is fed', async () => {

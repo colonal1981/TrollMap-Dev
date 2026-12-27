@@ -191,10 +191,13 @@ describe('depth model — one source, four modes', () => {
     }
   });
 
-  it('every lead-controlled type has a leadRatio, and no other type does', () => {
+  // A SINKING BAIT GOES BY THE SINKER CURVE (Troll Master's bucktail on his line, 2026-12-27), so it carries no ratio
+  // that could be mistaken for its depth; a rated bait keeps the one its lead is read from.
+  it('a sinking bait carries no leadRatio (the sinker curve sets it); a rated bait has one', () => {
     for (const [t, k] of Object.entries(LURE_KNOWLEDGE)) {
       if (k.depthMode === 'surface') continue;
       if (k.depthMode === 'none') { expect(k.leadRatio, t).toBeNull(); continue; }
+      if (k.depthMode === 'lead') { expect(k.leadRatio, t).toBeUndefined(); continue; }
       expect(k.leadRatio, t).toBeDefined();
     }
   });

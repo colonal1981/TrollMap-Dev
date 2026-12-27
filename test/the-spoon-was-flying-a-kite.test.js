@@ -70,8 +70,10 @@ test('HIS NUMBER SURVIVES: the rigged spoon on 70 ft at 2 mph still comes out ab
   const w = depthWindow({ ...SPOON, inlineWeightOz: 2 }, { speedMph: 2.0, leadFt: 70 });
   assert.equal(w.mode, 'lead');
   assert.deepEqual([w.min, w.max], [18, 22], '"About 20 ft sounds right" — Ryan, 2026-09-14');
-  assert.equal(leadForDepth({ ...SPOON, inlineWeightOz: 2 }, 20, 2.0), 70,
-    'and it inverts: 20 ft asks for the 70 ft the plan had');
+  // Since 12/27 the depth is the sinker curve's (Troll Master's bucktail on his line), which was not fitted to his word
+  // and lands on it anyway: 20 ft asks for 69 ft.
+  const lead = leadForDepth({ ...SPOON, inlineWeightOz: 2 }, 20, 2.0);
+  assert.ok(Math.abs(lead - 70) <= 2, `and it inverts: 20 ft asks for about the 70 ft the plan had, got ${lead}`);
 });
 
 test('the bare spoon is a surface lure and the app now says so instead of a depth', () => {

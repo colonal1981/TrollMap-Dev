@@ -98,9 +98,10 @@ check('every type declares a depthMode; only rated/surface carry a band', () =>
     if (['rated', 'surface'].includes(k.depthMode) && !k.ratedDepth) out.push(`${t}: ${k.depthMode} mode needs a ratedDepth`);
     return out;
   }));
-check('every non-surface type has a leadRatio', () =>
+check('every rated type has a leadRatio, and no sinking type does (the sinker curve sets it, 2026-12-27)', () =>
   Object.entries(LURE_KNOWLEDGE)
-    .filter(([, k]) => k.depthMode !== 'surface' && k.leadRatio === undefined).map(([t]) => t));
+    .filter(([, k]) => (k.depthMode === 'rated' && k.leadRatio === undefined)
+                    || (k.depthMode === 'lead' && k.leadRatio !== undefined)).map(([t]) => t));
 check('leadForDepth is monotonic and non-negative', () => {
   const bad = [];
   for (const l of trollable) {
