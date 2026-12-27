@@ -546,3 +546,101 @@ export function depthColor(ftDown) {
   for (const [upTo, c] of DEPTH_STEPS) if (ftDown < upTo) return c;
   return DEPTH_STEPS[DEPTH_STEPS.length - 1][1];
 }
+
+// ── THE WATER HIS OWN FISH WERE OVER (12/27) ────────────────────────────────────────────────────────────────────────
+//
+// Ryan, of a Moultrie day laid over 23-34 ft out and 34-45 back from the reports: "looks pretty shallow"; and before it,
+// "I want to be over water where stripers are. I don't know for sure what depth that is". His sonar on the PC counts his
+// fish by the arch (Scripts/arch_count.py, his "the arch shape is what i use to count them"), each with the water under
+// it, and keeps the water he trolled over (`water_fish` on the trip record). Shown the count on pictures he judged, and
+// asked whether it should pick the water: "Go ahead".
+//
+// So where his trips on this water in this part of the season trolled enough of it, the day is laid over the water where
+// they had the most fish his lures reach, a mile, and the band just shallower beside it: his bites came on the edge where
+// shallower water drops into that (the wall's ledge on Moultrie, the drop at 12/21's striper). Every number here is MINE.
+export const SEASON_DAYS = 60;       // his trips within this many days of the plan's day, in any year
+export const FISH_BAND_FT = 5;       // the bands of water depth the fish are counted in
+// Fish his lures reach: his lures at about 22-28 ft on 12/26 (the diver and the A-rig at 1.6-1.8 mph), and his fish
+// coming up 6-12 ft to a lure on 11/30.
+export const REACH_FT = [18, 38];
+export const MIN_BAND_MILES = 0.5;   // less of a band trolled than this says nothing about it
+export const MIN_REACH_FISH = 20;    // fewer fish in reach than this on all the trips together: the reports' water stands
+
+/** Days between two days of the year, either way round, any years: 'YYYY-MM-DD' each. */
+export function seasonGap(a, b) {
+  const doy = (d) => Math.round((Date.UTC(2001, +d.slice(5, 7) - 1, +d.slice(8, 10)) - Date.UTC(2001, 0, 1)) / 86400000);
+  const g = Math.abs(doy(a) - doy(b)) % 365;
+  return Math.min(g, 365 - g);
+}
+
+/**
+ * The water his own fish were over, for a plan on `lakeName` for `when`: {waterFt: [lo, hi], best: [lo, hi], bands:
+ * [{from, to, miles, fish, perMile}], trips: ['YYYY-MM-DD'], reachFt, inReach}. Null where his trips there this season
+ * have no fish count, too few fish his lures reach, or no band trolled enough.
+ *
+ * The band with the most fish in reach a mile, with the bands beside it holding half as many or more, and the band just
+ * shallower than all of them (the edge).
+ */
+export function hisFishWater(trips, { lakeName, when, lakeOf } = {}) {
+  const key = waterKey(lakeName);
+  const day = dayOf(when || new Date());
+  if (!key || !day) return null;
+  const miles = new Map(), fish = new Map(), used = [];
+  const band = (x) => Math.floor(x / FISH_BAND_FT) * FISH_BAND_FT;
+  for (const rec of trips || []) {
+    if (!rec || rec.kind !== TRIP_KIND) continue;
+    const wf = rec.water_fish;
+    if (!wf || !Array.isArray(wf.km) || !Array.isArray(wf.fish)) continue;
+    const td = tripDay(rec);
+    if (!td || seasonGap(td, day) > SEASON_DAYS) continue;
+    const water = tripWater(rec, lakeOf);
+    if (!water || waterKey(water) !== key) continue;
+    used.push(td);
+    const bin = fin(wf.bin_ft) && wf.bin_ft > 0 ? wf.bin_ft : 2;
+    // each step of water trolled goes to the band its middle is in
+    for (const row of wf.km) {
+      if (!Array.isArray(row) || !fin(row[0]) || !fin(row[1])) continue;
+      const b = band(row[0] + bin / 2);
+      miles.set(b, (miles.get(b) || 0) + row[1] / 1.609344);
+    }
+    for (const f of wf.fish) {
+      if (!Array.isArray(f) || !fin(f[0]) || !fin(f[1]) || f[1] < REACH_FT[0] || f[1] > REACH_FT[1]) continue;
+      const b = band(f[0]);
+      fish.set(b, (fish.get(b) || 0) + 1);
+    }
+  }
+  if (!used.length) return null;
+  const bands = [...miles.keys()].sort((a, b) => a - b)
+    .filter((b) => miles.get(b) >= MIN_BAND_MILES)
+    .map((b) => ({ from: b, to: b + FISH_BAND_FT, miles: r1(miles.get(b)), fish: fish.get(b) || 0,
+                   perMile: r1((fish.get(b) || 0) / miles.get(b)) }));
+  const inReach = bands.reduce((s, b) => s + b.fish, 0);
+  if (!bands.length || inReach < MIN_REACH_FISH) return null;
+  let k = 0;
+  bands.forEach((b, i) => { if (b.perMile > bands[k].perMile) k = i; });
+  const best = bands[k];
+  let lo = k, hi = k;
+  const beside = (i, j) => j >= 0 && j < bands.length && Math.abs(bands[j].from - bands[i].from) === FISH_BAND_FT
+    && bands[j].perMile >= best.perMile / 2;
+  while (beside(lo, lo - 1)) lo -= 1;
+  while (beside(hi, hi + 1)) hi += 1;
+  return {
+    waterFt: [Math.max(0, bands[lo].from - FISH_BAND_FT), bands[hi].to],
+    best: [best.from, best.to],
+    bands, trips: [...new Set(used)].sort(), reachFt: REACH_FT.slice(), inReach,
+  };
+}
+
+/** The water his fish were over, in a line for the plan's card. */
+export function hisFishWaterSaid(h, sp = 'fish') {
+  if (!h) return '';
+  const days = h.trips.map(shortDay).join(', ');
+  const best = h.bands.find((b) => b.from === h.best[0]);
+  const rest = h.bands.filter((b) => b.to <= h.waterFt[0] || b.from >= h.waterFt[1]);
+  const restMax = rest.length ? Math.max(...rest.map((b) => b.perMile)) : null;
+  return `The water is your own sonar's: on your ${h.trips.length === 1 ? 'trip' : `${h.trips.length} trips`} here this time of `
+    + `year (${days}) the most fish your lures reach (${h.reachFt[0]}-${h.reachFt[1]} ft down, counted by the arch) were over `
+    + `${h.best[0]}-${h.best[1]} ft of water, ${ft(best ? best.perMile : 0)} a mile`
+    + (restMax != null ? `, against ${ft(restMax)} at most over the rest` : '')
+    + `; with the edge just shallower, ${h.waterFt[0]}-${h.waterFt[1]} ft. Every kind of fish, not ${sp} alone.`;
+}

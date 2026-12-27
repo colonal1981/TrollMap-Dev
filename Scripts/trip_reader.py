@@ -40,6 +40,7 @@ import lz4.frame
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sonar_depths as S
+import arch_count as AC
 
 FIX_ID = 0xF0F1
 COL_IDS = (0x7EB, 0x7ED)
@@ -337,6 +338,32 @@ FISH_SAME_S = 120
 # HIS OWN DEPTHS (next step 5, 12/19): the bottom under the boat, every trip, kept as the middle reading of each 10 m
 # square it went over (mine: about the GPS's own wander), as the sounder read it that day, at that day's water level.
 CELL_M = 10
+# The water trolled over is kept in steps of this many feet (12/27, his fish by the arch): fine enough for the planner to
+# band it as it likes, small enough to send (mine).
+WATER_BIN_FT = 2
+
+
+def water_fish(arch_fish, water_m):
+    """What is kept of his fish by the arch: {'bin_ft', 'km': [[from ft, km trolled]], 'fish': [[water ft, depth ft]]}."""
+    km = [[k * WATER_BIN_FT, round(m / 1000.0, 3)] for k, m in sorted(water_m.items()) if m > 0]
+    return {'bin_ft': WATER_BIN_FT, 'km': km, 'fish': arch_fish}
+
+
+def water_fish_said(wf, say):
+    """His fish by the arch a mile, by depth of water, for the summary's text: 10 ft bands, any with fish or a quarter mile."""
+    if not wf['km']:
+        return
+    say('')
+    say(f"HIS FISH BY THE ARCH (arch_count.py: one for each crest, every fish, not stripers only): {len(wf['fish']):,} at trolling speed")
+    say('  water ft    miles   fish   a mile   how deep (middle half)')
+    for lo in range(0, 100, 10):
+        mi = sum(k for f, k in wf['km'] if lo <= f < lo + 10) / 1.609344
+        zs = [z for w, z in wf['fish'] if lo <= w < lo + 10]
+        if mi < 0.25 and not zs:
+            continue
+        q = np.percentile(zs, [25, 75]) if len(zs) >= 4 else None
+        say(f'  {lo:3d}-{lo + 10:<3d}   {mi:6.2f}  {len(zs):5d}  {len(zs) / mi if mi else 0:7.1f}   '
+            + (f'{q[0]:.0f}-{q[1]:.0f} ft' if q is not None else ''))
 
 
 def app_get(path):
@@ -718,6 +745,7 @@ def main():
     bait_z, false_bottoms = [], 0           # 12/22: the bait, kept apart from the fish; the bait read as the bottom
     all_fixes = []                          # the day's track, for which way the ramp runs (ramp_ways())
     secs = []                   # one sample a second: [t, lat, lon, bottom ft, mph], for the bites and his depths
+    arch_fish, water_m = [], defaultdict(float)   # 12/27: his fish by the arch, and the water trolled over (arch_count.py)
     files_out, slow_s, rec_s = [], 0.0, 0.0
     t_first, t_last = None, None
     source = bin_recordings(folder, bins, a, say) if bins else rsd_recordings(folder, rsds, a, say)
@@ -759,6 +787,17 @@ def main():
                 all_marks.append((z, pk, int(hours[p]), float(d['D'][p]) - z, S.solid(pk, npg, lit, float(sog[p]), z),
                                   float(t[p]), float(lat[p]), float(lon[p])))
         bait_z.extend(mk[1] for mk in bait if slow[mk[0]])
+        # HIS FISH COUNTED BY THE ARCH (12/27, arch_count.py: "the arch shape is what i use to count them"), each with the
+        # water under it, and the water trolled over in WATER_BIN_FT steps, so a plan can lay the day over the water his
+        # fish were over (trip-summary.js hisFishWater()). At trolling speed, as everything else here.
+        Dw = d['D']
+        for p, z in AC.in_recording(Z, E, Dw, t):
+            if slow[p] and np.isfinite(Dw[p]):
+                arch_fish.append([round(float(Dw[p]), 1), round(float(z), 1)])
+        ok = slow & np.isfinite(Dw)
+        wb = np.floor(np.where(ok, Dw, 0) / WATER_BIN_FT).astype(int)
+        for k in np.unique(wb[ok]):
+            water_m[int(k)] += float(step[ok & (wb == k)].sum())
         bottoms.extend(d['D'][np.isfinite(d['D']) & slow].tolist())
         t_first = float(t[0]) if t_first is None else min(t_first, float(t[0]))
         t_last = float(t[-1]) if t_last is None else max(t_last, float(t[-1]))
@@ -871,6 +910,9 @@ def main():
         summary['by_hour'] = hours_out
         summary['arch_spots'] = [[round(lo, 6), round(la, 6), round(z, 1), int(tt)] for z, pk, h, ob, sol, tt, la, lo in all_marks if sol]
     summary['track'] = track
+    if water_m:
+        summary['water_fish'] = water_fish(arch_fish, water_m)
+        water_fish_said(summary['water_fish'], say)
     ways = [] if a.t_from or a.t_to else ramp_ways(all_fixes)
     if ways:
         summary['ramp_ways'] = ways

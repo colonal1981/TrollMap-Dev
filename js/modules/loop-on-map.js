@@ -35,6 +35,7 @@ import { turnsReached } from './plan-troll-loop.js';
 import { findWater, trollForMe, buildFromPicked, loopForMap, riverHere, optionShapeSaid, bandFromSaid, layAreaOption } from './plan-water-ui.js';
 import { optionLines, RUN_MPH, hm, landingSaid, areaCountSaid, spotsOffSaid, overSpotSaid } from './plan-areas.js';
 import { optionColor, optionBadge } from './plan-tracks.js';
+import { hisFishWaterSaid } from '../utils/trip-summary.js';
 import { turnSpotRecord, turnSpotsFor, linesInRecordFor, launchRecordFor, loadTurnSpots, saveTurnSpot, deleteTurnSpot, TURN_KIND, LINES_IN_KIND, LAUNCH_KIND } from './turn-spots.js';
 
 const MAX_TURNS = 4;           // a day is at most four loops (trollLoop's maxPetals)
@@ -709,7 +710,13 @@ function areasBar(loop, snap) {
       + `within 3 weeks of this date, in any year from 2008${yours ? `, and in blue, where your own ${sp} came from in the same weeks` : ''}. `;
   // his turn spot no sweep turns at, said where he set it (12/24: it was let go in silence)
   const off = spotsOffSaid(day);
-  return lead + how + '</div>'
+  // THE WATER FROM HIS OWN FISH (12/27, plan-water-ui.js trollForMe()): said in its own colour, the reports' beside it.
+  const hisW = day.hisWater
+    ? `<div style="margin-top:6px;color:#69f0ae">${esc(hisFishWaterSaid(day.hisWater, snap.species || 'fish'))}`
+      + (day.hisWater.reportsWaterFt ? ` The reports put your ${sp} over ${day.hisWater.reportsWaterFt[0]}-${day.hisWater.reportsWaterFt[1]} ft.` : '')
+      + '</div>'
+    : '';
+  return lead + how + '</div>' + hisW
     + (off ? `<div style="margin-top:6px;color:#ff8a80">${esc(off)}</div>` : '')
     + areas
     + `<div style="margin-top:8px;color:#9fb3c3">Pick a way to spend the day:</div>${opts}`

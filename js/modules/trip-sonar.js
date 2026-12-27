@@ -11,7 +11,7 @@
 
 import { getAll as dbGetAll } from '../utils/db.js';
 import { loadAccessIndex, nearestLakeByAccessPoint } from '../data/access-index.js';
-import { tripRecords, tripWater, tripCard, withHisSonar } from '../utils/trip-summary.js';
+import { tripRecords, tripWater, tripCard, withHisSonar, hisFishWater } from '../utils/trip-summary.js';
 
 // The rule the catch journal uses for a fish (catch-journal.js): the nearest landing within 2 miles.
 const lakeOf = (lat, lon) => nearestLakeByAccessPoint(lat, lon, 2.0);
@@ -38,6 +38,24 @@ export async function hisSonarFor(depth, { lakeName, when, species } = {}) {
   } catch (e) {
     console.warn('[plan] his sonar not read:', e && e.message);
     return depth;
+  }
+}
+
+/**
+ * The water his own fish were over on his trips here this time of year (hisFishWater(), 12/27), or null. Never throws: a
+ * plan is never stopped by this, and with null the reports' water stands.
+ */
+export async function hisFishWaterFor({ lakeName, when } = {}) {
+  try {
+    const trips = await loadTrips();
+    if (!trips.length) return null;
+    await loadAccessIndex();
+    const out = hisFishWater(trips, { lakeName, when, lakeOf });
+    if (out) console.log(`[plan] water from his own fish: ${out.waterFt.join('-')} ft (best ${out.best.join('-')}), trips ${out.trips.join(', ')}`);
+    return out;
+  } catch (e) {
+    console.warn('[plan] his fish water not read:', e && e.message);
+    return null;
   }
 }
 

@@ -97,6 +97,9 @@ import { tiedOnNow } from '../utils/tied-on.js';
 import { boatForPlan } from './on-the-boat-ui.js';
 import { hisSonarFor, loadTrips } from './trip-sonar.js';
 import { sonarFloor } from '../utils/trip-summary.js';
+// THE WATER HIS OWN FISH WERE OVER (12/27): his trips' fish by the arch pick the water where they can.
+import { hisFishWaterFor } from './trip-sonar.js';
+import { hisFishWaterSaid } from '../utils/trip-summary.js';
 import { pastTheDocks, byTheLane } from '../utils/ramp-line.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1485,8 +1488,15 @@ export async function trollForMe(opts = {}) {
   // where its lines go in, one way then the other, and he decides at each far end and each pass (plan-areas.js).
   const RA = T.reportAreas && T.reportAreas.turns.length ? T.reportAreas : null;
   const rampWater = !RA && rep && Array.isArray(rep.waterFt) && Array.isArray(T.ramp) ? rep.waterFt : null;
-  if (!clicked && !opts.noAreas && (RA || rampWater)) {
-    const waterFt = (RA && RA.waterFt) || (rep && rep.waterFt) || null;
+  // THE WATER HIS OWN FISH WERE OVER (12/27, trip-summary.js hisFishWater()). Ryan, of a Moultrie day the reports laid over
+  // 23-34 ft out and 34-45 back: "looks pretty shallow"; of his sonar counting his fish by the arch and picking the water:
+  // "Go ahead". Where his trips here this time of year trolled enough of it, the day is laid over the water where they had
+  // the most fish his lures reach, and the edge just shallower; the areas are still the reports'. Else the reports' water.
+  const his = !clicked && !opts.noAreas && Array.isArray(T.ramp) ? await hisFishWaterFor({ lakeName: T.lake, when: T.dateStr }) : null;
+  T.hisWater = his;
+  if (!clicked && !opts.noAreas && (RA || rampWater || his)) {
+    const reportsWater = (RA && RA.waterFt) || (rep && rep.waterFt) || null;
+    const waterFt = his ? his.waterFt : reportsWater;
     say(`Measuring the areas the reports name from ${T.rampName || 'the ramp'}…`);
     await new Promise((res) => setTimeout(res, 0));
     let day = null;
@@ -1543,6 +1553,7 @@ export async function trollForMe(opts = {}) {
       T.areaDay = day;
       T.areaDay.reports = RA ? { anyFish: !!RA.anyFish, waterN: RA.waterN, fishN: RA.fishN }
         : { anyFish: false, waterN: (rep && rep.waterN) || 0, fishN: (rep && rep.fishN) || 0, fromRamp: true };
+      T.areaDay.hisWater = his ? { ...his, reportsWaterFt: reportsWater } : null;
       const key = `${T.r2Key}|${T.rampName}|${T.dateStr}`;
       const keep = T.areaPickKey === key && Number.isInteger(T.areaPick) && T.areaPick < day.options.length ? T.areaPick : startOption(day);
       T.areaPickKey = key;
@@ -1835,8 +1846,12 @@ export function areaDaySaid(day, i, { rampName = '', species = '', loop = null }
     + `${yours.length ? `, and ${yours.length === 1 ? 'one' : yours.length} where your own ${sp} came from in the same weeks` : ''}, `
     + `each the water within ${Math.abs(day.radiusM - 2414) < 20 ? '1.5 miles' : miles(day.radiusM)} of the place: ${areas}. `
     + `The day is ${op.label}: ${optionLines(day, op).join('; ')}. `
-    + `The loops ride ${lines}, inside the ${day.waterFt[0]}–${day.waterFt[1]} ft of water the reports put your ${sp} over`
-    + `${rep.waterN ? ` (${rep.waterN} depth${rep.waterN === 1 ? '' : 's'} stated)` : ''}, each out one side and back the other, `
+    + (day.hisWater
+      ? `${hisFishWaterSaid(day.hisWater, sp)} The loops ride ${lines}, inside it`
+        + (day.hisWater.reportsWaterFt ? ` (the reports put your ${sp} over ${day.hisWater.reportsWaterFt[0]}–${day.hisWater.reportsWaterFt[1]} ft)` : '')
+      : `The loops ride ${lines}, inside the ${day.waterFt[0]}–${day.waterFt[1]} ft of water the reports put your ${sp} over`
+        + `${rep.waterN ? ` (${rep.waterN} depth${rep.waterN === 1 ? '' : 's'} stated)` : ''}`)
+    + ', each out one side and back the other, '
     + 'each on new water before any is gone round again; stay on one where they bite. '
     + (day.fishFt ? `The reports put the fish ${day.fishFt[0] === day.fishFt[1] ? `about ${day.fishFt[0]}` : `${day.fishFt[0]}–${day.fishFt[1]}`} ft down. ` : '')
     + `A run is trolled at ${RUN_MPH} mph with two deep divers that clear its water, lines up out of the cove; so is a move `
