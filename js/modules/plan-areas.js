@@ -98,22 +98,28 @@ export const SWEEP_OUT_M = 2500;
 export const SWEEP_FARTHER_M = 1500;
 /**
  * NEW WATER BEFORE ANY IS GONE ROUND AGAIN (12/27, sweepsFrom()): after the first sweep each way, up to this many more each
- * way, each kept off the water the day already trolled (plan-held.js FISHED_M), and kept only where at least
- * NEW_WATER_SHARE of it is new. Each round may reach half a sweep's length farther than the last, so the near water is
- * swept first. All mine: two more each way is about as much as a day holds (and each costs seconds to lay); half new is the 11/6 loops' rule ("The
- * nearest loop with half its water new is fished next").
+ * way, each kept off the water the day already trolled (plan-held.js FISHED_M), and kept only where it trolls enough new
+ * water over the range (NEW_RANGE_MIN_M). Each round may reach half a sweep's length farther than the last, so the near water
+ * is swept first. Mine: two more each way is about as much as a day holds (and each costs seconds to lay). It first asked
+ * half of a sweep to be new as well (the 11/6 loops' rule); every sweep leaves from where the lines go in, so a sweep to
+ * the far side along the water of one before it failed that, and it is not asked now (newShare is kept, said, not judged).
  */
 export const NEW_SWEEPS_EACH_WAY = 2;
 /** Where the lines go in, the stretch every sweep leaves and comes back by: not counted as new water or old (mine). */
 export const HUB_M = 400;
-export const NEW_WATER_SHARE = 0.5;
 /**
- * ...and held over the range at least this share of what the day's first sweeps hold (the least of them), by length.
- * Mine: on Moultrie from Short Stay the first sweep south-west holds about half its length over 35-50 ft, so a fixed bar
- * would have barred every sweep there; a sweep pushed off onto other water (one held a fifth on its way back) is not new
- * water worth having.
+ * ...and it trolls at least this much new water over the range, in metres, counting only what no sweep before it trolled:
+ * as much as the shortest sweep the app lays at all (LAP_MIN_OUT_M out and back). Any more than that is new water, and new
+ * water comes before any sweep is gone round again (his 12/27, "it makes 0 sense to repeat water").
+ *
+ * First built as a share of the sweep's own length over the range, held to 0.8 of the day's first sweeps' (mine). That
+ * turned down the sweeps that cross the deep to the range on the other side, the crossing counted against them, and those
+ * are the ones he meant: of two across the deep middle on Moultrie, *"those would be the type of crossings i meant"*. In
+ * the app, laid on the reports' Pinopolis Dam area with his sonar's bottom, neither passed and the day went up the north
+ * sweep again at the end (12/27). Then as 0.8 of the first sweeps' range water in metres (mine): from Ebenezer on Wylie and
+ * Monticello's ramp that turned down sweeps of 1.4-1.6 km of new range water and the day went round the first sweep again.
  */
-export const NEW_IN_RANGE = 0.8;
+export const NEW_RANGE_MIN_M = 2 * LAP_MIN_OUT_M;
 /** The frame of a sweep to new water: water already trolled costs this many times its own (mine). */
 export const FISHED_COST = 4;
 /** Far ends tried for each new sweep, each this far from the last tried (both mine). */
@@ -1524,38 +1530,78 @@ export function layAreas(o) {
       return path ? { ...c, T, alongM: bl, path, cost, farther: null, spot: null } : null;
     };
     const bases = laps.filter((l) => l.held && l.cand);
-    // how much of a sweep is over the range, by length (plan-held.js inRange, each half weighed by its length)
-    const inRangeOf = (lap) => {
-      let m = 0, r = 0;
-      for (const l of lap.legs) if (l.held && Number.isFinite(l.held.inRange)) { m += l.lengthM || 0; r += (l.lengthM || 0) * l.held.inRange; }
-      return m ? r / m : 0;
+    // the metres of a line over the day's held range, past where the lines go in; `fresh`: only what no sweep before it
+    // trolled (FISHED_M). A sweep across the deep is judged by the range water it reaches, not the deep it crosses (NEW_RANGE_MIN_M)
+    const rangeM = (line, fresh) => {
+      let m = 0;
+      for (let k = 1; k < line.length; k++) {
+        const a = line[k - 1], b = line[k], seg = metresBetween(a, b), s = Math.max(1, Math.ceil(seg / 20));
+        for (let t = 0; t < s; t++) {
+          const p = [a[0] + ((b[0] - a[0]) * t) / s, a[1] + ((b[1] - a[1]) * t) / s];
+          if (metresBetween(p, line[0]) < HUB_M) continue;
+          const kc = G.cellOf(p), d = kc < 0 ? NaN : G.d[kc];
+          if (!(d >= heldRange[0] && d <= heldRange[1])) continue;
+          if (fresh && !fished.every((f) => offLine(f, p) > FISHED_M)) continue;
+          m += seg / s;
+        }
+      }
+      return m;
     };
-    const rangeBar = bases.length ? NEW_IN_RANGE * Math.min(...bases.map(inRangeOf)) : Infinity;
+    const rangeBar = NEW_RANGE_MIN_M;
+    // IT DOES NOT LEAVE WHERE THE LINES GO IN THE OTHER WAY'S WAY (12/27): in the app on Moultrie a sweep "the north way"
+    // whose far end lay west went round by the dam, the south way, and the day went out along the dam four times; one way
+    // then the other is the way the boat goes. A sweep's way is where its way out is LAP_MIN_OUT_M along (mine).
+    const leaveBrg = (lap) => {
+      const q = lap.legs[0].coords;
+      let m = 0;
+      for (let k = 1; k < q.length; k++) {
+        const s = metresBetween(q[k - 1], q[k]);
+        if (m + s >= LAP_MIN_OUT_M) {
+          const f = (LAP_MIN_OUT_M - m) / s, p = [q[k - 1][0] + (q[k][0] - q[k - 1][0]) * f, q[k - 1][1] + (q[k][1] - q[k - 1][1]) * f];
+          return brgOf(q[0], p);
+        }
+        m += s;
+      }
+      return brgOf(q[0], q[q.length - 1]);
+    };
+    // a sweep laid from ase that leaves the way another first sweep does, and nearer that way than its own: that way's
+    // water, not this one's (one that leaves a way no first sweep goes is a way of its own: from Greenwood's access area
+    // there is no second way, and a sweep 91 degrees off the first one is one)
+    const leavesTheOtherWay = (L, base) => {
+      const b = leaveBrg(L), own = angDiff(b, leaveBrg(base));
+      return bases.some((o) => o !== base && o.sweep && base.sweep && o.sweep.arm !== base.sweep.arm
+        && angDiff(b, leaveBrg(o)) <= SAME_WAY && angDiff(b, leaveBrg(o)) < own);
+    };
     for (let round = 1; round <= NEW_SWEEPS_EACH_WAY; round++) {
       let added = 0;
       for (const base of bases) {
         // nearest first: the near water is swept before a sweep reaches farther, half a sweep's length more each round
         const outM = SWEEP_OUT_M * Math.min(1.5, 1 + (round - 1) / 2);
         const skip = [];
-        let c = null, lap = null, line = null, share = 0;
+        let c = null, lap = null, line = null, share = 0, newM = 0;
         for (let tr = 0; tr < FAR_TRIES && !lap; tr++) {
           c = newWayLike(base.cand, outM, skip);
           if (!c) break;
           skip.push(G.lonLat(c.T));
-          // its frame first, which costs little: a frame mostly over water already trolled lays no new sweep
+          // its frame first, which costs little: one way along it, with less than a quarter of the new range water a sweep
+          // (out and back) needs, lays none (mine)
           const frame = c.path.map(G.lonLat);
-          if (newShare(frame) < NEW_WATER_SHARE) { tried.push(frame); continue; }
+          if (rangeM(frame, true) < rangeBar / 4) { tried.push(frame); continue; }
           const L = heldLap(c, c.T, c.path, { avoid: fished });
-          // new water that is not the day's water is no gain: it must hold the range nearly as well as the day's first
-          // sweeps, and half of it must be new
+          // new water that is not the day's water is no gain: it must troll at least NEW_RANGE_MIN_M of new range water. How
+          // much of it runs over water already trolled on the way there is not asked: every sweep leaves from where the lines
+          // go in, and the way to new water may run along a sweep before it (12/27: asking half of it new turned down sweeps
+          // of 1.4-1.6 km of new range water, and the day went round its first sweep again)
           if (!L || !L.held) continue;
-          const ln = lapLine(L), sh = newShare(ln);
-          if (!(inRangeOf(L) >= rangeBar) || sh < NEW_WATER_SHARE) { tried.push(ln); continue; }
-          lap = L; line = ln; share = sh;
+          if (leavesTheOtherWay(L, base)) { tried.push(lapLine(L)); continue; }
+          const ln = lapLine(L), sh = newShare(ln), nm = rangeM(ln, true);
+          if (!(nm >= rangeBar)) { tried.push(ln); continue; }
+          lap = L; line = ln; share = sh; newM = nm;
         }
         if (!lap) continue;
         lap.sweep = { ...base.sweep, farEnd: lap.legs[0].coords[lap.legs[0].coords.length - 1],
-                      turnSpot: null, farther: null, cross: null, fresh: round, newShare: Math.round(share * 100) / 100 };
+                      turnSpot: null, farther: null, cross: null, fresh: round, newShare: Math.round(share * 100) / 100,
+                      newRangeM: Math.round(newM) };
         Object.defineProperty(lap, 'cand', { value: c, enumerable: false });
         laps.push(lap); fished.push(line); added++;
       }
@@ -1582,7 +1628,10 @@ export function layAreas(o) {
     for (let k = 1; k < c.path.length; k++) cum.push(cum[k - 1] + metresBetween(G.lonLat(c.path[k - 1]), G.lonLat(c.path[k])));
     for (let f = 1; f >= 0.7 && !res; f -= 0.1) {
       const outM = ((availMin * mPerMin - 250) / 2) * f;
-      if (outM < LAP_MIN_OUT_M || outM >= cum[cum.length - 1] - 100) break;
+      if (outM < LAP_MIN_OUT_M) break;
+      // the time left nearly a whole sweep's: the held line runs longer than its frame, so sooner still (12/27: it gave up
+      // here, and the day went round a sweep again with a sweep to new water left unfished)
+      if (outM >= cum[cum.length - 1] - 100) continue;
       let k = 1;
       while (k < cum.length - 1 && cum[k] < outM) k++;
       const L = heldLap(c, c.path[k], c.path.slice(0, k + 1));
