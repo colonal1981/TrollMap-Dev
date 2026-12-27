@@ -1441,6 +1441,44 @@ function gaugeId(g) {
   return g.lid || (g.usgs_site ? `usgs:${g.usgs_site}` : null);
 }
 
+/**
+ * WHICH GAUGE GIVES A LAKE ITS LEVEL FOR THIS LAUNCH. Ryan, 12/27: Moultrie's registry pool, Lake Moultrie near
+ * Russelville (LMIS1, at the rediversion canal), read about a foot lower than Lake Moultrie at Pinopolis Dam (PINS1),
+ * 1 km from Short Stay where he launches -- 72.04 against 72.97 ft at 4 PM, both USGS NGVD29 -- and "your plan was to
+ * use the gauge closest to the ramp that i am launching from". On 10/3 the two read 72.76 and 72.74; a big lake is not
+ * one level when water is being pulled through it or the wind piles it up.
+ *
+ * So on a lake, the gauge nearest the point asked about, among the registry's pool and the gauges ON THE LAKE ITSELF:
+ * not below a dam (isBelowDam()), and naming the lake (a word of its name other than lake, reservoir and the like) --
+ * "Catawba River at Cedar Creek Reservoir" sits inside Wateree's outline at the head of the lake and is another
+ * reservoir's gauge (WATEREE_BOUND_TO_THE_WRONG_RESERVOIR_2026-08-15). Only where the registry names a pool; a river,
+ * or a point not given, keeps the registry's.
+ */
+const NOT_A_NAME_WORD = new Set(['lake', 'lk', 'reservoir', 'res', 'river', 'pond', 'dam', 'the', 'of', 'at', 'near',
+  'nr', 'and', 'co', 'county', 'sc', 'nc', 'ga', 'tn', 'va', 'al']);
+function nameWords(s) {
+  return String(s || '').toLowerCase().replace(/\([^)]*\)/g, ' ').split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 1 && !NOT_A_NAME_WORD.has(w));
+}
+export function lakePoolFor(b, lat, lon) {
+  const own = b && b.pool;
+  const keep = { pool: own, swapped: false, registryPool: own };
+  if (!b || b.feature_type !== 'lake' || !gaugeId(own) || !Number.isFinite(own.lat) || !Number.isFinite(own.lon)
+      || !Number.isFinite(lat) || !Number.isFinite(lon)) return keep;
+  const words = nameWords(b.display_name || b.slug);
+  if (!words.length) return keep;
+  let best = own, bestKm = kmBetween(lat, lon, own.lat, own.lon);
+  for (const g of b.gauges || []) {
+    if (!g || !gaugeId(g) || !Number.isFinite(g.lat) || !Number.isFinite(g.lon)) continue;
+    if (isBelowDam('gauge', g.name)) continue;
+    const gw = nameWords(g.name);
+    if (!words.some((w) => gw.includes(w))) continue;
+    const km = kmBetween(lat, lon, g.lat, g.lon);
+    if (km < bestKm) { best = g; bestKm = km; }
+  }
+  return best === own ? keep : { pool: best, swapped: true, registryPool: own };
+}
+
 /** Dispatch on the id the entry carries, not on the one we hope it has. */
 function readGauge(g, role, lat, lon) {
   return g.lid ? nwpsGauge(g.lid, role, g, lat, lon)
@@ -4133,7 +4171,10 @@ async function flowVsHistory(site, flow, nowMs) {
 // stubs R2 and the upstreams instead of asserting shapes.
 async function waterBlock(b, lat, lon, env) {
   const picks = [];
-  if (gaugeId(b.pool)) picks.push(['pool', b.pool]);
+  // THE LAKE'S LEVEL WHERE HE LAUNCHES (lakePoolFor()). The registry's pool unless another gauge on the lake itself is
+  // nearer the point asked about.
+  const lp = lakePoolFor(b, lat, lon);
+  if (gaugeId(lp.pool)) picks.push(['pool', lp.pool]);
   if (gaugeId(b.tailwater)) picks.push(['tailwater', b.tailwater]);
   const near = nearest(b.gauges, lat, lon);
   if (gaugeId(near) && !picks.some(([, g]) => gaugeId(g) === gaugeId(near))) {
@@ -4142,6 +4183,13 @@ async function waterBlock(b, lat, lon, env) {
 
   const settled = await Promise.allSettled(
     picks.map(([role, g]) => readGauge(g, role, lat, lon)));
+  // The nearer gauge did not answer: the registry's pool, as before, rather than no level at all.
+  const pi = picks.findIndex(([role]) => role === 'pool');
+  if (lp.swapped && pi !== -1 && settled[pi].status !== 'fulfilled' && gaugeId(lp.registryPool)) {
+    picks[pi] = ['pool', lp.registryPool];
+    settled[pi] = (await Promise.allSettled([readGauge(lp.registryPool, 'pool', lat, lon)]))[0];
+    lp.swapped = false;
+  }
 
   const out = {
     slug: b.slug, display_name: b.display_name, state: b.state, feature_type: b.feature_type,
@@ -4180,8 +4228,16 @@ async function waterBlock(b, lat, lon, env) {
     }
   }
 
+  // WHICH OF THE LAKE'S GAUGES GAVE ITS LEVEL, when it was not the registry's: said, not silent.
+  if (lp.swapped && out.pool) {
+    out.pool_from = { used: lp.pool.name || gaugeId(lp.pool), km: round1(kmBetween(lat, lon, lp.pool.lat, lp.pool.lon)),
+                      instead_of: lp.registryPool.name || gaugeId(lp.registryPool),
+                      instead_of_km: Number.isFinite(lp.registryPool.lat)
+                        ? round1(kmBetween(lat, lon, lp.registryPool.lat, lp.registryPool.lon)) : null,
+                      why: 'the gauge on the lake nearest this launch' };
+  }
   const used = new Set(picks.map(([, g]) => gaugeId(g)));
-  out.other_gauges = (b.gauges || [])
+  out.other_gauges = [...(b.gauges || []), ...(lp.swapped ? [lp.registryPool] : [])]
     .filter((g) => g && gaugeId(g) && !used.has(gaugeId(g)) && Number.isFinite(g.lat))
     .map((g) => ({ lid: g.lid || null, usgs_site: g.usgs_site || null, name: g.name,
                    lat: g.lat, lon: g.lon,
@@ -4435,7 +4491,7 @@ async function waterBlock(b, lat, lon, env) {
   // ONE gauge, not three. The series is a month long and this Worker has a 10 ms CPU ceiling on
   // the free plan; parsing three of them per request is how the research routes started dying.
   // The pool is the water you launch onto, so it is the one that gets the trend.
-  const trendLid = (b.pool && b.pool.lid)
+  const trendLid = (lp.pool && lp.pool.lid)
                 || (picks.find(([role]) => role === 'gauge') || [])[1]?.lid
                 || (b.tailwater && b.tailwater.lid) || null;
   out.trend = await gaugeTrend(trendLid).catch(() => null);
@@ -4444,7 +4500,7 @@ async function waterBlock(b, lat, lon, env) {
   // in its binding could never reach it, and used to get nothing rather than something. Same
   // shape either way; `source` says which answered.
   if (!out.trend && dash) {
-    const trendSite = [b.pool, ...(b.gauges || []), b.tailwater]
+    const trendSite = [lp.pool, b.pool, ...(b.gauges || []), b.tailwater]
       .map((g) => g && g.usgs_site).filter(Boolean)
       .find((site) => dashboardTrend(dash.get(site)));
     out.trend = trendSite ? dashboardTrend(dash.get(trendSite)) : null;
@@ -4573,7 +4629,8 @@ async function waterBlock(b, lat, lon, env) {
   // that is the right answer; a coastal zone with no station bound is a hole in the registry.
   out.tidal = !!(b.tides || []).length;
   out.source = 'NWPS — api.water.noaa.gov/nwps/v1/gauges/{lid}';
-  out.chart_datum = await chartDatum(b, out.operator, out.pool, env);
+  // The level and the gauge's own datum go together: the gauge read is the one whose datum is used.
+  out.chart_datum = await chartDatum(lp.swapped ? { ...b, pool: lp.pool } : b, out.operator, out.pool, env);
   return out;
 }
 
