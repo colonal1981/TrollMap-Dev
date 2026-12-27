@@ -57,7 +57,8 @@ test('the Sexy Spoon and the PROBEROS spoons go behind a weight like his Nichols
     assert.equal(requiresInlineWeight(byId(id).type), true, id);
     assert.equal(depthWindow(byId(id), { speedMph: 2, leadFt: 75 }).mode, 'needs_weight', id);
     const w = depthWindow({ ...byId(id), inlineWeightOz: 2 }, { speedMph: 2, leadFt: 75 });
-    assert.ok(w.min >= 18 && w.max <= 28, `${id} ${w.min}-${w.max}`);
+    // behind his 2 oz on 75 ft: the 1/2 oz spoon about 25-29 on his DASEE (0.26 mm, an estimate), a foot less on 0.28
+    assert.ok(w.min >= 18 && w.max <= 29, `${id} ${w.min}-${w.max}`);
   }
 });
 

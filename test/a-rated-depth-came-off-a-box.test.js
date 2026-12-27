@@ -219,7 +219,7 @@ describe('a bait that only fishes behind a weight says so instead of guessing', 
     const w = depthWindow({ ...SPOON, inlineWeightOz: 2 }, { speedMph: 2.0, leadFt: 70 });
     expect(w.mode).toBe('lead');
     expect(w.claimed).toBe(false);
-    expect(w.max).toBe(22);
+    expect(w.max).toBe(23);   // on his DASEE (0.26 mm estimated); 22 on 0.28
   });
 
   it('and the prompt tells the model, instead of letting it read the 3/4oz on the label', () => {

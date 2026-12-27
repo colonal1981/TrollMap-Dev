@@ -17,12 +17,13 @@ const by = (n) => TACKLE_INVENTORY.find((l) => l.name === n);
 const L3 = by('3" Lipless Crankbait');
 
 // SINCE 2026-12-27 the line takes it down by the sinker curve (Troll Master's bucktail on his line): a 1/2 oz runs about
-// 6.5 ft on 60 ft at 2 mph, 8.4 on 120, 9.9 on 200, which is the forum's 7-11 ft from the other side. The ceiling stays,
+// 6.9 ft on 60 ft at 2 mph, 8.9 on 120, 10.4 on 200 on his DASEE (6.6, 8.5, 9.9 on 0.28 mm), which is the forum's 7-11
+// ft from the other side. The ceiling stays,
 // and binds only on more line than he runs.
-test('the 3" (1/2 oz) runs 6-10 ft on his 120 ft, and no line takes it past 11 ft', () => {
+test('the 3" (1/2 oz) runs 7-11 ft on his 120 ft, and no line takes it past 11 ft', () => {
   assert.equal(levelsOffFt(L3), 11);
   const usual = depthWindow(L3, { speedMph: 2.0, leadFt: 120 });
-  assert.deepEqual([usual.min, usual.max], [6, 10]);
+  assert.deepEqual([usual.min, usual.max], [7, 11]);
   for (const lead of [60, 80, 120, 200, 400, 1000]) {
     const w = depthWindow(L3, { speedMph: 2.0, leadFt: lead });
     assert.ok(w.max <= 11, `${lead} ft: ${JSON.stringify(w)}`);
@@ -57,7 +58,7 @@ test('and slower goes deeper: its ceiling moves with the speed by the same curve
   assert.equal(levelsOffFt(L3, 2.0), 11);
   assert.equal(levelsOffFt(L3, 1.6), 13.8);
   assert.equal(levelsOffFt(L3, 2.4), 9.2);
-  // and on his 120 ft the line itself takes it deeper slower (the sinker curve, 12/27): about 11 ft at 1.6, 8 at 2.0, 7 at 2.4
+  // and on his 120 ft the line itself takes it deeper slower (the sinker curve, 12/27): about 11 ft at 1.6, 9 at 2.0, 7 at 2.4
   const slow = depthWindow(L3, { speedMph: 1.6, leadFt: 120 });
   const usual = depthWindow(L3, { speedMph: 2.0, leadFt: 120 });
   const fast = depthWindow(L3, { speedMph: 2.4, leadFt: 120 });

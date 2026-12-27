@@ -21,7 +21,7 @@
 // adds no cycle, and its own header already says it exists for "jigheads, sinkers and rig
 // weights" — the inline trolling weight is the third of those three finally having a reader.
 import { ozLabel } from '../utils/oz.js';
-import { FISHING_STYLE } from './fishing-style-profile.js';
+import { FISHING_STYLE, DASEE_X8_30 } from './fishing-style-profile.js';
 import { lightKindsIn } from '../utils/light-state.js';
 
 // HOW FAST A CRANKBAIT MAY GO BEFORE IT BLOWS OUT, IN HIS WORDS, NOT THE BOX'S. Ryan, 2026-11-06: "anything 3.5
@@ -170,7 +170,7 @@ export const LURE_KNOWLEDGE = {
     // on 120 ft, and it touched a 21.5 ft hump (his "A rig just tapped bottom in 21 ft water";
     // not taken as a reading, the line out being "A cast behind me and 15 2 ft pulls").
     // Troll Master's free version has no umbrella rig to check it against.
-    sinksAs: { rigOz: 1.6 + 5 * 0.375, leadFt: 100, mph: 1.4, depthFt: 28, onMm: 0.28,   // his PowerPro 30 lb then
+    sinksAs: { rigOz: 1.6 + 5 * 0.375, leadFt: 100, mph: 1.4, depthFt: 28, onMm: DASEE_X8_30.mm,   // the DASEE on his reels then
                said: 'his A-rig hit bottom in 28 ft on about 100 ft at 1.4 mph, 11/2' },
     defaultOz: 1.6 + 5 * 0.375,
     speedAffectsLead: true,
@@ -705,10 +705,10 @@ export const SINKER_CURVE = Object.freeze({ a: 4.5047, p: 0.7305, q: 0.9259, b: 
   refMm: 0.28, m: 0.72, n: -0.3165,
   source: "Troll Master's bucktail on PowerPro 30 lb and 20 lb, his eighteen runs (2026-12-27)" });
 
-/** The braid the depths are worked for: FISHING_STYLE.rigging.mainLine, his PowerPro 30 lb (0.28 mm) unless changed. */
+/** The braid the depths are worked for: FISHING_STYLE.rigging.mainLine, the DASEE X8 30 lb on his reels unless changed. */
 export function hisLine() {
   const l = FISHING_STYLE.rigging && FISHING_STYLE.rigging.mainLine;
-  return l && Number(l.mm) > 0 ? l : { name: 'PowerPro 30 lb', mm: 0.28 };
+  return l && Number(l.mm) > 0 ? l : DASEE_X8_30;
 }
 function sinkerMph(speedMph) {
   const s = Number(speedMph) > 0 ? Number(speedMph) : 2.4;   // autoCalculateLead's default, as speedFactor()

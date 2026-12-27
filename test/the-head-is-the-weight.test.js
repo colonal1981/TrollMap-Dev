@@ -152,9 +152,10 @@ const planned = (plan, rodId) =>
 test('the plan fits a head instead of pricing the bait as a 1oz', () => {
   // fishing_plan 12, R5 verbatim: lead 60, speed 2, depth "13-17", jigWeight "".
   // 13-17 is what 60 ft returned for a 1oz head then, and 1oz is above what this bait carries at all.
-  // (8-12 on the sinker curve since 12/27; still a 1oz head nobody chose. The depth asked is 9-11, which a 3/4oz makes.)
+  // (9-13 on the sinker curve since 12/27 on his DASEE, 8-12 on 0.28 mm; still a 1oz head nobody chose. The depth
+  // asked is 9-11, which a 3/4oz makes.)
   const before = depthWindow({ ...sb46 }, { speedMph: 2, leadFt: 60 });
-  assert.deepEqual([before.min, before.max], [8, 12], 'the bug it shipped with');
+  assert.deepEqual([before.min, before.max], [9, 13], 'the bug it shipped with');
 
   const plan = planWith({ id: 'R5', lure: 'Swimbait 4.6" – Jighead', leadFt: 60,
                           runsDepthFt: [9, 11], role: 'troll', rig: 'snap' });

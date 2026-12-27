@@ -47,10 +47,11 @@ test('every one of his twelve runs comes back within half a foot', () => {
   }
 });
 
-test('the bucktail in his plan: 1 oz on 120 ft at 2 mph runs about 13 ft, not 28-32', () => {
+test('the bucktail in his plan: 1 oz on 120 ft at 2 mph runs about 14 ft, not 28-32', () => {
   const buck = { type: 'bucktail', weightOz: 1 };
   const w = depthWindow(buck, { speedMph: 2.0, leadFt: 120 });
-  assert.ok(w.max >= 13 && w.max <= 15 && w.min >= 11, JSON.stringify(w));
+  // 13.9 ft on his DASEE (0.26 mm, an estimate); 13.2 on PowerPro 30
+  assert.ok(w.max >= 14 && w.max <= 16 && w.min >= 12, JSON.stringify(w));
   assert.ok(leadForDepth(buck, 28, 2.0) > 1000, 'no line he runs puts it at 28 ft');
   // behind his 2 oz weight it gets there, a little slower
   const weighted = { type: 'bucktail', weightOz: 1, inlineWeightOz: 2 };
@@ -65,7 +66,7 @@ test('the plan is told how deep his line takes the bucktail, not that it goes as
   const p = buildPlanRequest({ water: 'Lake Moultrie, SC', ramp: 'Short Stay', date: '2026-12-30', launchTime: '07:00',
     returnTime: '15:00', species: ['Striped Bass'], conditions: {}, tackle: names, trollable: names, lureByName: byName,
     candidates: [] }).user;
-  assert.match(p, /SPRO Prime Bucktail Jig 1oz \(SBTJ-1\) — [^\n]*on his 120 ft it runs about 18 ft at 1\.5 mph, 13 at 2 and 10 at 2\.5 \(Troll Master's numbers for his line; an estimate\)/);
+  assert.match(p, /SPRO Prime Bucktail Jig 1oz \(SBTJ-1\) — [^\n]*on his 120 ft it runs about 19 ft at 1\.5 mph, 14 at 2 and 11 at 2\.5 \(Troll Master's numbers for his line; an estimate\)/);
   assert.match(p, /A-Rig – five 1\/2oz heads[^\n]*set to his own reading of it: his A-rig hit bottom in 28 ft/);
   assert.doesNotMatch(p, /it will go as deep as you feed it/);
 });
@@ -107,9 +108,9 @@ test('the Jet Diver on his braid: 20 ft on 88 ft, 25 on 173, the same at every s
   const frit = TACKLE_INVENTORY.find((l) => /Frittside 5/.test(l.name));
   for (const mph of [1.5, 2.0, 2.5]) {
     const w = depthWindow(withDiver(frit), { speedMph: mph, leadFt: 100 });
-    assert.equal(w.min, 21, `${mph} mph`);
+    assert.equal(w.min, 22, `${mph} mph`);   // 21.8 on his DASEE (0.26, an estimate); 21.0 on PowerPro 30
     assert.equal(w.atCeiling, false, 'more line is a little deeper, not a ceiling');
   }
   assert.match(diverBlock(), /Troll Master/);
-  assert.match(diverBlock(), /about 21 ft on 100 ft of line and 22 on 120/);
+  assert.match(diverBlock(), /about 22 ft on 100 ft of line and 23 on 120/);
 });

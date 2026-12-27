@@ -69,11 +69,14 @@ test('system weight is the bait plus what is ahead of it on the line', () => {
 test('HIS NUMBER SURVIVES: the rigged spoon on 70 ft at 2 mph still comes out about 20 ft', () => {
   const w = depthWindow({ ...SPOON, inlineWeightOz: 2 }, { speedMph: 2.0, leadFt: 70 });
   assert.equal(w.mode, 'lead');
-  assert.deepEqual([w.min, w.max], [18, 22], '"About 20 ft sounds right" — Ryan, 2026-09-14');
+  assert.deepEqual([w.min, w.max], [19, 23], '"About 20 ft sounds right" — Ryan, 2026-09-14');
   // Since 12/27 the depth is the sinker curve's (Troll Master's bucktail on his line), which was not fitted to his word
-  // and lands on it anyway: 20 ft asks for 69 ft.
+  // and lands on it anyway: 20.9 ft on his DASEE (0.26 mm, an estimate), 20.1 on PowerPro 30.
+  // and it inverts: 20 ft asks for 64 ft on his DASEE (69 on PowerPro 30), and that lead runs it 18-22
   const lead = leadForDepth({ ...SPOON, inlineWeightOz: 2 }, 20, 2.0);
-  assert.ok(Math.abs(lead - 70) <= 2, `and it inverts: 20 ft asks for about the 70 ft the plan had, got ${lead}`);
+  assert.ok(lead < 70 && lead > 55, `got ${lead}`);
+  const back = depthWindow({ ...SPOON, inlineWeightOz: 2 }, { speedMph: 2.0, leadFt: lead });
+  assert.deepEqual([back.min, back.max], [18, 22]);
 });
 
 test('the bare spoon is a surface lure and the app now says so instead of a depth', () => {
@@ -166,7 +169,7 @@ test('the note names the rig and no longer calls arithmetic a measurement', () =
   assert.match(said[0], /behind the 2oz inline weight/, 'the rig reaches the page');
   assert.doesNotMatch(said[0], /measured/,
     'lure-knowledge says "STILL UNCALIBRATED" three times in its own header');
-  assert.match(said[0], /The 70 ft of lead the plan named runs that rig to 22 ft/);
+  assert.match(said[0], /The 70 ft of lead the plan named runs that rig to 23 ft/);
   const leg = p.legs.find((l) => l.runId === LEG.runId);
   assert.ok(leg.rodPlan.R6.leadFt < 70, 'the leg fishes the fitted lead, not the named one');
 });

@@ -71,8 +71,9 @@ const cardRod = (plan, runId, rodId) => {
 // ── BUG D ───────────────────────────────────────────────────────────────────────────────────────
 
 test('a spoon behind the weight is leaded to the 12-16 ft asked for, not the 90 ft named', () => {
-  // The number the app used to keep: 90 ft on this rig is 20-24 ft (24-28 before the sinker curve, 12/27).
-  assert.equal(depthWindow(RIGGED_SPOON, { speedMph: 2.0, leadFt: 90 }).max, 24);
+  // The number the app used to keep: 90 ft on this rig is 21-25 ft on his DASEE (20-24 on 0.28 mm; 24-28 before the
+  // sinker curve, 12/27).
+  assert.equal(depthWindow(RIGGED_SPOON, { speedMph: 2.0, leadFt: 90 }).max, 25);
   const deep = leg('wateree_lake#597', { min: 30, median: 33 });
   const plan = build([deep], [R5()], { oxygenFloorFt: ANOXIC, waterState: WATEREE_TODAY });
   const got = (trollLeg(plan, deep.runId).rodPlan || {}).R5 || {};
@@ -81,7 +82,7 @@ test('a spoon behind the weight is leaded to the 12-16 ft asked for, not the 90 
   assert.deepEqual(got.runsDepthFt, [w.min, w.max]);
   assert.ok(w.min >= 12 && w.max <= 16, `runs ${w.min}-${w.max}`);
   assert.ok(w.max <= ANOXIC);
-  // The card prints the fitted lead and the depth it runs, not 90 and 20-24.
+  // The card prints the fitted lead and the depth it runs, not 90 and 21-25.
   const { rod } = cardRod(plan, deep.runId, 'R5');
   assert.equal(rod.lead, got.leadFt);
   assert.equal(rod.depth, `${w.min}–${w.max}`);

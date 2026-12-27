@@ -27,7 +27,7 @@ import { planToTimeline } from '../js/modules/plan-to-timeline.js';
 //
 // These tests use REAL inventory and REAL lure physics rather than a stub, because the whole
 // point is that the app can compute this and does not have to ask. A 3 oz bucktail on 120 ft of
-// lead at 2.0 mph runs to 29 ft — that is `depthWindow` on the sinker curve, not a number written here.
+// lead at 2.0 mph runs to 30 ft on his DASEE (29 on 0.28 mm) — that is `depthWindow` on the sinker curve, not a number written here.
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
 // A 1/2 OZ LEAD BAIT WITH NO CEILING. This was the 3" lipless until 2026-11-09, when the lipless was given the
@@ -35,7 +35,7 @@ import { planToTimeline } from '../js/modules/plan-to-timeline.js';
 // to 25. The 3" blade vibe has the same 1/2 oz and the same 4.0 ratio, so every number below is unchanged; the name
 // is kept so the tests still read as they were written.
 // SINCE 2026-12-27 a 1/2 oz bait runs about 8 ft on 120 ft at 2 mph (the sinker curve: Troll Master's bucktail on his
-// line), so the deep bait these tests need is his 3 oz bucktail, 25-29 ft on 120 ft. The name is kept again.
+// line), so the deep bait these tests need is his 3 oz bucktail, 26-30 ft on 120 ft (25-29 on 0.28 mm). The name is kept again.
 const LIPLESS = TACKLE_INVENTORY.find((l) => l.name === 'SPRO Prime Bucktail Jig 3oz (SBTJ-3)');
 const lureByName = (n) => TACKLE_INVENTORY.find((l) => l.name === n) || null;
 
@@ -70,11 +70,11 @@ const build = (leg, rod, extra = {}) => assemblePlan({
 
 describe('a bait too deep for the whole stretch is brought up', () => {
   it('shortens the lead rather than refusing the plan', () => {
-    // 120 ft of lead puts this bait at 29 ft, and this leg is 20 ft of water coming up to 18 —
-    // shallow the whole way along, so 29 ft is wrong for the pass and not merely for one rise.
-    expect(depthWindow(LIPLESS, { speedMph: 2.0, leadFt: 120 }).max).toBe(29);
+    // 120 ft of lead puts this bait at 30 ft, and this leg is 20 ft of water coming up to 18 —
+    // shallow the whole way along, so 30 ft is wrong for the pass and not merely for one rise.
+    expect(depthWindow(LIPLESS, { speedMph: 2.0, leadFt: 120 }).max).toBe(30);
     const rod = { id: 'R1', lure: LIPLESS.name, rig: 'snap', role: 'troll', leadFt: 120,
-                  runsDepthFt: [25, 29] };
+                  runsDepthFt: [26, 30] };
     const plan = build(LEG(18, 20), rod);
     const got = planned(plan, 0, 'R1');
     expect(got.leadFt < 120).toBe(true);
@@ -88,12 +88,12 @@ describe('a bait too deep for the whole stretch is brought up', () => {
     const said = plan.decisions.filter((w) => /the lead is shortened to/.test(w));
     expect(said.length).toBe(1);
     // The number Ryan would look for has to be IN the sentence, both of them.
-    expect(/18 ft/.test(said[0]) && /29 ft/.test(said[0])).toBe(true);
+    expect(/18 ft/.test(said[0]) && /30 ft/.test(said[0])).toBe(true);
   });
 
   it('leaves a bait that already clears completely alone', () => {
     const rod = { id: 'R1', lure: LIPLESS.name, rig: 'snap', role: 'troll', leadFt: 120,
-                  runsDepthFt: [25, 29] };
+                  runsDepthFt: [26, 30] };
     const plan = build(LEG(34), rod);
     expect(rod.leadFt).toBe(120);
     expect(planned(plan, 0, 'R1').leadFt).toBe(undefined);
@@ -119,7 +119,7 @@ describe('a bait too deep for the whole stretch is brought up', () => {
   });
 
   it('corrects a runsDepthFt the model got wrong', () => {
-    // The model claims 12-14 ft while asking for 120 ft of lead, which is 29. Nothing has ever
+    // The model claims 12-14 ft while asking for 120 ft of lead, which is 30. Nothing has ever
     // checked one against the other, and the claim is what a reader believes.
     const rod = { id: 'R1', lure: LIPLESS.name, rig: 'snap', role: 'troll', leadFt: 120,
                   runsDepthFt: [12, 14] };
@@ -128,7 +128,7 @@ describe('a bait too deep for the whole stretch is brought up', () => {
     // is the app reporting what it settled, not something he has to settle. Still said, still
     // pinned, in the list that is not competing for his attention at the ramp.
     expect(plan.decisions.some((w) => /says it runs to 14 ft/.test(w))).toBe(true);
-    expect(planned(plan, 0, 'R1').runsDepthFt[1]).toBe(29);
+    expect(planned(plan, 0, 'R1').runsDepthFt[1]).toBe(30);
     expect(rod.runsDepthFt).toEqual([12, 14]);   // the model's claim is left as the model's claim
   });
 
@@ -475,9 +475,9 @@ describe('one bait for the whole pass: a rise on deeper water is cleared like sh
     depthMinFt: minFt, depthMaxFt: maxFt, maxRunDepthFt: minFt,
     start: [-80.70, 34.35], end: [-80.68, 34.36],
     coordinates: [[-80.70, 34.35], [-80.68, 34.36]], passes: [], speedMph: 2.0 });
-  // the lipless until 11/9, the 3" blade vibe on 80 ft until 12/27; now his 3 oz bucktail, 13-17 ft on 38 ft (see LIPLESS)
+  // the lipless until 11/9, the 3" blade vibe on 80 ft until 12/27; now his 3 oz bucktail, 14-18 ft on 38 ft (13-17 on 0.28 mm; see LIPLESS)
   const ROD = { id: 'R6', lure: 'SPRO Prime Bucktail Jig 3oz (SBTJ-3)', rig: 'snap', role: 'troll',
-                leadFt: 38, runsDepthFt: [13, 17] };
+                leadFt: 38, runsDepthFt: [14, 18] };
   const run = (c) => assemblePlan({
     candidates: [c], launch: [-80.71, 34.348], loadout: { rods: [ROD] },
     deploy: { 'wateree_lake#216': { starboard: 'R6' } }, stops: [], changes: [],
@@ -488,19 +488,19 @@ describe('one bait for the whole pass: a rise on deeper water is cleared like sh
     .rodPlan?.R6?.leadFt;
 
   // 18, NOT 20: 20 ft of lead runs this bucktail 7-11 ft, its deep end ON the 11 ft rise, which the
-  // card calls gap 0, taps. 18 runs it 5-9, off the bottom. (45 and 48 for the 1/2 oz blade vibe until 12/27.)
+  // card calls gap 0, taps. 18 runs it 6-10 on his DASEE (5-9 on 0.28 mm), off the bottom. (45 and 48 for the 1/2 oz blade vibe until 12/27.)
   // See bottomGapFt() in plan-assemble.js.
   it('shortens the lead on 11-25 ft water with a median of 20, so it clears the 11 ft', () => {
     expect(depthWindow(TACKLE_INVENTORY.find((l) => l.name === ROD.lure),
                        { speedMph: 2.0, leadFt: 20 }).max).toBe(11);
     const p = run(leg(11, 20, 25));
     expect(leadOn(p)).toBe(18);
-    expect(said(p)).toMatch(/one bait for the whole pass, so the lead is shortened to 18 ft, which runs it 5-9 ft: 2 ft off the bottom at the shallowest/);
+    expect(said(p)).toMatch(/one bait for the whole pass, so the lead is shortened to 18 ft, which runs it 6-10 ft: 1 ft off the bottom at the shallowest/);
   });
 
   it('states the numbers it decided on: the bait, the floor and the median', () => {
     const w = said(run(leg(11, 20, 25)));
-    expect(w).toMatch(/runs to 17 ft/);                      // the bait as the model set it
+    expect(w).toMatch(/runs to 18 ft/);                      // the bait as the model set it
     expect(w).toMatch(/comes up to 11 ft/);                  // the floor
     expect(w).toMatch(/median of 20 ft/);                    // what the pass mostly is
   });
@@ -508,7 +508,7 @@ describe('one bait for the whole pass: a rise on deeper water is cleared like sh
   it('water that really is shallow all along is corrected the same way', () => {
     const p = run(leg(11, 12, 14));
     expect(leadOn(p)).toBe(18);
-    expect(said(p)).toMatch(/the lead is shortened to 18 ft, which runs it 5-9 ft: 2 ft off the bottom/);
+    expect(said(p)).toMatch(/the lead is shortened to 18 ft, which runs it 6-10 ft: 1 ft off the bottom/);
   });
 
   it('is said with what the app settled, and no longer leaves a rise to decide about', () => {
