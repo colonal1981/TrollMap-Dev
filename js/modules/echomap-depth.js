@@ -30,7 +30,9 @@
  *
  * HIS MARKS (app 1.11, 12/26). He presses Mark on the ECHOMAP and the app hears it: {kind: 'mark', t, uuid, no, lat, lon,
  * depthM, tempC}. It is kept and numbered (echomap-marks.js), written into the day's log as a MARK line, and handed to the
- * steering panel ('trollmap-echomap-mark'), which lists it and takes the boat to it.
+ * steering panel ('trollmap-echomap-mark'), which lists it and takes the boat to it. His first one, 0077 in the garage at
+ * 8:43 PM, came with no place: the ECHOMAP had stopped giving its own at 8:37 while the box had GPS. So a mark the ECHOMAP
+ * has no place for takes the box's (markPlaceFrom()), if it is heard within BOX_PLACE_MS of the press.
  */
 import { keepLine } from '../utils/autopilot-log.js';
 import { addMark, loadMarks, saveMarks, markLogLine } from '../utils/echomap-marks.js';
@@ -94,6 +96,11 @@ function wifiFrom(o) {
     canAsk: o.canAsk !== false };
 }
 export const PICTURE_STALE_MS = 150000;
+/** A mark heard later than this after the press (the page was away) is not where the box is now. Mine: 9 m at 2 mph. */
+export const BOX_PLACE_MS = 10000;
+let boxPlace = () => null;
+/** The steering panel's {lat, lon} of the box now, or null: for a mark the ECHOMAP has no place for. */
+export function markPlaceFrom(fn) { boxPlace = typeof fn === 'function' ? fn : () => null; }
 let started = false;
 
 const native = (w) => (w && w.TrollMapNative && typeof w.TrollMapNative.echomapStatus === 'function' ? w.TrollMapNative : null);
@@ -147,7 +154,12 @@ export function onEchomapEvent(ev, keep = keepLine) {
   } else if (ev.kind === 'wifi') {
     E.wifi = wifiFrom(ev);
   } else if (ev.kind === 'mark') {
-    const r = addMark(loadMarks(), ev);
+    let e = ev;
+    if (!Number.isFinite(ev.lat) || !Number.isFinite(ev.lon)) {
+      const b = Math.abs(Date.now() - (Number.isFinite(ev.t) ? ev.t : Date.now())) < BOX_PLACE_MS ? boxPlace() : null;
+      if (b && Number.isFinite(b.lat) && Number.isFinite(b.lon)) e = { ...ev, lat: b.lat, lon: b.lon, by: 'box' };
+    }
+    const r = addMark(loadMarks(), e);
     if (r.mark) saveMarks(r.list);
     if (r.added) keep(markLogLine(r.mark), 'in', r.mark.t);
     if (r.added) try { document.dispatchEvent(new CustomEvent('trollmap-echomap-mark', { detail: r.mark })); } catch (e) { /* no DOM */ }

@@ -23,7 +23,7 @@ import {
   addMark, numberLast, marksOn, markName, markRest, markLogLine, findMark, loadMarks, saveMarks, goToRoute, goText, wayTo,
   waterAlong, compassWord, MARKS_KEY, START_NO, GO_RADIUS_M, GO_RUN_IN_M, GO_PAST_M,
 } from '../js/utils/echomap-marks.js';
-import { onEchomapEvent, _resetEchomapForTest } from '../js/modules/echomap-depth.js';
+import { onEchomapEvent, _resetEchomapForTest, markPlaceFrom, BOX_PLACE_MS } from '../js/modules/echomap-depth.js';
 import { keepDay, keptDay } from '../js/utils/kept-day.js';
 
 const panel = readFileSync(new URL('../js/modules/autopilot-panel.js', import.meta.url), 'utf8');
@@ -84,6 +84,27 @@ describe('the list of his marks', () => {
     assert.deepEqual(loadMarks({ getItem: () => '{broken' }), [], 'a broken store is an empty list');
     assert.equal(saveMarks([], { setItem() { throw new Error('full'); } }), false);
     assert.match(markLogLine({ uuid: 'u', no: 5, t: T }), /^MARK 0005 u$/);
+  });
+
+  it("2b. a mark the ECHOMAP has no place for takes the box's, when it is heard at the press", () => {
+    const was = globalThis.localStorage, wasDoc = globalThis.document, store = new Map(), kept = [];
+    globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) };
+    globalThis.document = { dispatchEvent() {} };
+    const keep = (line) => kept.push(line), none = { lat: undefined, lon: undefined, depthM: undefined, tempC: undefined };
+    try {
+      markPlaceFrom(() => ({ lat: 33.3, lon: -80.1 }));
+      onEchomapEvent({ ...ev('a', 0, none), t: Date.now() - BOX_PLACE_MS - 1 }, keep);
+      assert.equal(kept[0], 'MARK 0077 a', 'heard late: the boat has moved on');
+      onEchomapEvent({ ...ev('b', 0, none), t: Date.now() - 2000 }, keep);
+      assert.equal(kept[1], 'MARK 0078 33.30000,-80.10000 by-box b');
+      assert.match(markRest(loadMarks()[0]), /the box's GPS$/);
+      onEchomapEvent({ ...ev('c', 0), t: Date.now() - 1000 }, keep);
+      assert.match(kept[2], /^MARK 0079 33\.25000,-80\.00000 22\.4ft/, "the ECHOMAP's own place first");
+      markPlaceFrom(null);
+      onEchomapEvent({ ...ev('d', 0, none), t: Date.now() }, keep);
+      assert.equal(kept[3], 'MARK 0080 d');
+    } finally { markPlaceFrom(null); globalThis.localStorage = was; globalThis.document = wasDoc; }
+    assert.match(panel, /markPlaceFrom\(\(\) => \(S\.linkState === 'on' && S\.status\.fix \? \{ lat: S\.status\.lat, lon: S\.status\.lon \} : null\)\);/);
   });
 
   it('3. finds a number among the marks, the newest first, then in the GPX on the map', () => {

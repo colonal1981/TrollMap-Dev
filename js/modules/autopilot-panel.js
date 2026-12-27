@@ -91,7 +91,7 @@ import { planPopups, popupsDue, nextAfter, setPopupsLive } from './plan-popups.j
 import { keepDay, keptDay } from '../utils/kept-day.js';
 import { downloadGpx, gpxFileName, tappedRouteGpx } from '../utils/gpx-download.js';
 import { pairBattery, disconnectBattery, batteryState, batteryLine, BATTERY_STALE_MS } from './ble-motor.js';
-import { echomapState, echomapLine, echomapWarn, setEchomapEnabled, echomapWantsWifi, askEchomapWifi, echomapMph, echomapMphForBox } from './echomap-depth.js';
+import { echomapState, echomapLine, echomapWarn, setEchomapEnabled, echomapWantsWifi, askEchomapWifi, echomapMph, echomapMphForBox, markPlaceFrom } from './echomap-depth.js';
 import { legSpeedNear } from '../utils/plan-speed.js';
 import { startGPS } from './gps.js';
 // THE RAMP'S LINE (12/22): which way the ramp he is at runs, from his own trips, for the box to back him out along.
@@ -1459,6 +1459,7 @@ function build() {
   // The ECHOMAP's depth line (12/18, app 1.4): redrawn on each reading and change, and by the 2 s tick when they stop.
   document.addEventListener('trollmap-echomap-state', render);
   document.addEventListener('trollmap-echomap-state', tellSpeed);   // 12/26: and its speed, for the box to hold
+  markPlaceFrom(() => (S.linkState === 'on' && S.status.fix ? { lat: S.status.lat, lon: S.status.lon } : null));
   document.addEventListener('trollmap-echomap-mark', (e) => onMark(e.detail));   // he pressed Mark on it (12/26, app 1.11)
   drawMarks();
   // THE RAMP CHECK (12/19): the ECHOMAP's positions are what the box's GPS speed is checked against, and the check is

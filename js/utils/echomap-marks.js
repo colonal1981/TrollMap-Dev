@@ -51,7 +51,7 @@ export function addMark(list, ev) {
   const last = newestNumbered(old);
   const mark = { uuid, t: fin(ev.t) ? ev.t : Date.now(), no: said != null ? said : (last ? last.no : START_NO) + 1,
                  how: said != null ? 'said' : 'counted' };
-  if (fin(ev.lat) && fin(ev.lon)) { mark.lat = ev.lat; mark.lon = ev.lon; }
+  if (fin(ev.lat) && fin(ev.lon)) { mark.lat = ev.lat; mark.lon = ev.lon; if (ev.by) mark.by = String(ev.by); }
   if (fin(ev.depthM)) mark.depthM = ev.depthM;
   if (fin(ev.tempC)) mark.tempC = ev.tempC;
   return { list: [mark, ...old].sort((a, b) => b.t - a.t).slice(0, KEEP), mark, added: true };
@@ -94,6 +94,7 @@ export function markRest(m) {
   if (fin(m.depthM)) p.push(`${(m.depthM * 3.28084).toFixed(1)} ft`);
   if (fin(m.t)) p.push(clockText(m.t));
   if (!fin(m.lat)) p.push('no GPS when it was marked');
+  else if (m.by === 'box') p.push("the box's GPS");
   return p.join(' · ');
 }
 
@@ -103,6 +104,7 @@ export function markLogLine(m) {
   if (fin(m.lat) && fin(m.lon)) p.push(`${m.lat.toFixed(5)},${m.lon.toFixed(5)}`);
   if (fin(m.depthM)) p.push(`${(m.depthM * 3.28084).toFixed(1)}ft`);
   if (fin(m.tempC)) p.push(`${(m.tempC * 9 / 5 + 32).toFixed(1)}F`);
+  if (m.by) p.push(`by-${m.by}`);
   p.push(m.uuid);
   return p.join(' ');
 }
