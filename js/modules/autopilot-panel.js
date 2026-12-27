@@ -63,6 +63,12 @@
  *     it pointed. Lever out of reverse: the hold or Follow carries on. The hold ending with his lever still in reverse:
  *     the motor stays stopped until it leaves reverse.
  *
+ *   - HIS MARKS ON THE ECHOMAP, AND GOING TO ONE (12/26, app 1.11): "why can't i press mark and it get sent to the box...
+ *     then i can say goto this waypoint". Mark on the ECHOMAP comes up here with its number (echomap-marks.js), listed at
+ *     the top of More, or any waypoint by its number typed. Picking one asks, saying how far, which way and what the chart
+ *     says of the water on the way; Follow on that card takes the boat over it on a line. Past it the box holds that heading
+ *     and the card offers the route it was on.
+ *
  * The box's commands are its own one-letter set (the terminal app still works beside this): H hold, < > ten
  * degrees, + - a step of the rod by hand, S stop, C center, G follow, R rod in, Q clear the route, W<lat>,<lon>; a point, J make it a loop,
  * V say what route it holds; and the speed, U<what><value>; (Uh; hold this speed, Us2.3; hold 2.3 mph, U+; U-; a tenth,
@@ -91,6 +97,8 @@ import { startGPS } from './gps.js';
 // THE RAMP'S LINE (12/22): which way the ramp he is at runs, from his own trips, for the box to back him out along.
 import { rampLines, rampLineNear, rampCommand } from '../utils/ramp-line.js';
 import { loadTrips } from './trip-sonar.js';
+// HIS MARKS ON THE ECHOMAP (12/26, app 1.11): the list, and the line to one.
+import { loadMarks, saveMarks, marksOn, markName, markRest, numberLast, findMark, goToRoute, goText, wayTo, waterAlong } from '../utils/echomap-marks.js';
 
 const S = {
   open: false, folded: false, built: false, moreOpen: false, moreEl: null, wasFollowing: false,
@@ -130,6 +138,12 @@ const S = {
   // THE RAMP'S LINE (12/22, ramp-line.js): his ramps' lines, and what the box was last told since it connected.
   rampLines: [],
   rampSent: null,
+  // GOING TO A MARK (12/26): {name, lat, lon, near}, near the closest it has come, in metres; and what the box was on
+  // before it, {name, route, rest, sweep} or after a reload {name, piece}, for the way back.
+  goTo: null,
+  goToNext: null,
+  before: null,
+  marksAll: false,
 };
 
 const $q = (sel) => (S.el && S.el.querySelector(sel)) || (S.moreEl && S.moreEl.querySelector(sel)) || null;
@@ -205,6 +219,9 @@ function onLine(raw) {
   if (S.lc && !late) {
     feedBox(S.lc, S.status, bowTrue(S.status.headingBox), t);
     if (/^(HDG |POT FAULT|SENSORS )/.test(String(line || ''))) checkLaunch(t);
+  }
+  if (S.goTo && S.status.fix && !late && Number.isFinite(S.goTo.lat)) {
+    S.goTo.near = Math.min(Number.isFinite(S.goTo.near) ? S.goTo.near : Infinity, wayTo(S.status, S.goTo).m);
   }
   if (/^HDG /.test(String(line || '')) && S.status.fix && !late) { checkPops(); checkSweep(); boatToApp(t); planSpeedNow(false); tellRamp(); }
   render();
@@ -351,7 +368,7 @@ function noteHisSpeed() {
 }
 
 function planSpeedNow(start) {
-  if (!S.planSpeed || !S.day || S.linkState !== 'on') return;
+  if (!S.planSpeed || !S.day || S.goTo || S.linkState !== 'on') return;   // off to a mark: the speed stays as it is
   const s = S.status;
   if (!start && s.mode !== 'following') return;
   const cur = S.day.pieces[S.day.i];
@@ -379,6 +396,8 @@ function onEvent(ev) {
                note: `Until you say, it keeps going round ${cur.name.toLowerCase()}.`,
                yesLabel: 'Yes, go', yes: () => startPiece(day.i + 1, staying ? { coords: leaveRing(cur, next) } : {}) });
     } else say('Lap done. Going round again.');
+  } else if (ev.type === 'end' && S.goTo) {
+    pastMark();
   } else if (ev.type === 'end') {
     // THE FIRST PART'S END: the way back goes in (a sweep's far end, or a turn come round onto the way back). After a
     // reload nothing is kept, so a sweep that ends near its far end is taken as its way out ending (sweepHalves()).
@@ -475,6 +494,9 @@ async function sendRoute(coords, { loop, label, follow = true, of = '' }) {
   if (pts.length < 2) throw new Error('a route needs two points or more');
   S.sending = true;
   S.rest = null;
+  S.goTo = S.goToNext;      // set by goToMark(); any other route sent ends going to a mark
+  S.goToNext = null;
+  if (!S.goTo) S.before = null;
   render();
   try {
     say(`Sending ${label}: ${pts.length} points…`);
@@ -565,6 +587,13 @@ async function resumeDay() {
   const pieces = dayPieces(plan);
   if (!pieces[k.i]) return;
   S.day = { pieces, i: k.i, stay: k.stay === k.i ? k.i : null, plan };
+  if (k.away) {              // the box was on its way to a mark: its end is not the piece's end
+    S.goTo = { name: k.away };
+    S.before = { name: pieces[k.i].name, piece: k.i };
+    say(`The box is going to ${k.away}. The day is on ${pieces[k.i].name}.`);
+    render();
+    return;
+  }
   say(`Back on ${pieces[k.i].name} of the plan${S.day.stay != null ? ', going round it' : ''}. It carries on from there.`);
   render();
 }
@@ -620,6 +649,7 @@ function offerTurnHere(i, p) {
 async function turnHere() {
   const d = S.day, p = d && d.pieces[d.i], sw = p && p.sweep, s = S.status;
   if (!sw) { say('Turn here: the box is not on a sweep.', true); return; }
+  if (S.goTo) { say(`Turn here: the box is going to ${S.goTo.name}, not on the sweep.`, true); return; }
   if (!Number.isFinite(s.lat) || !Number.isFinite(s.lon)) { say('Turn here: no GPS fix from the box yet.', true); return; }
   const st = S.sweep && S.sweep.i === d.i ? S.sweep : (S.sweep = { i: d.i, far: false, ramp: false, choice: null });
   if (st.far) { say(`${p.name}: already past its far end, on the way back.`); return; }
@@ -666,6 +696,100 @@ async function stayOnPiece() {
     say(`Going round ${p.name.toLowerCase()} until you say. At each lap it asks.`);
   } catch (e) { say(`${p.name} not sent again: ${e.message}`, true); }
   render();
+}
+
+// ── GOING TO A MARK (12/26) ──────────────────────────────────────────────────────────────────────
+
+/** The chart under a route, when the map has the lake's (as turnHere()); null without it. */
+async function chartUnder(coords) {
+  try {
+    const gj = (await import('./supplemental-layers.js')).getDepthAreaGeoJSON();
+    if (!gj || !Array.isArray(gj.features) || !gj.features.length) return null;
+    const { corridorOf } = await import('./plan-held.js');
+    const far = metres(coords[0], coords[coords.length - 1]) > 1500;
+    const C = corridorOf(gj.features, [coords], { padM: 100, ...(far ? { cellM: 15 } : {}) });
+    return waterAlong(coords, (pt) => C.shallowAt(pt));
+  } catch (e) { console.warn('[autopilot] the chart on the way to a mark:', e.message); return null; }
+}
+
+/** The way there from where the boat is now, the way it is going now. */
+function wayToMark(m) {
+  const s = S.status;
+  const course = s.mph != null && s.mph >= 0.5 && Number.isFinite(s.courseDeg) ? s.courseDeg : bowTrue(s.headingBox);
+  return goToRoute({ lat: s.lat, lon: s.lon }, course, m);
+}
+
+/**
+ * GO TO A MARK HE PICKED: a card first (how far, which way, the water on the way), and Follow on it steers: "i want a
+ * follow press no matter what after the send". The line is laid again at the press, from where the boat is by then.
+ */
+async function askGoTo(m) {
+  const s = S.status, name = markName(m);
+  if (S.linkState !== 'on') { say('Not connected to the box.', true); return; }
+  if (!Number.isFinite(m.lat) || !Number.isFinite(m.lon)) { say(`${name} has no place: the ECHOMAP had no GPS when it was marked.`, true); return; }
+  if (!s.fix || !Number.isFinite(s.lat)) { say(`Go to ${name}: no GPS fix from the box yet.`, true); return; }
+  const r = wayToMark(m);
+  if (!r) { say(`You are on ${name} already.`); return; }
+  say(`Looking at the water on the way to ${name}…`);
+  const water = await chartUnder(r);
+  S.moreOpen = false;
+  say('');
+  ask({ text: `Go to ${name}?`, sub: goText(wayTo(s, m), m, water), yesLabel: 'Follow', yes: () => goToMark(m) });
+}
+
+async function goToMark(m) {
+  const name = markName(m), r = wayToMark(m);
+  if (!r) { say(`You are on ${name} already.`); return; }
+  // what it was on, for the way back: kept from the first mark when he goes from one to another
+  if (!S.goTo && !S.before) {
+    const b = S.boxRoute, name0 = S.day ? S.day.pieces[S.day.i].name : b && b.label;
+    if (b && !b.mark && (S.status.mode === 'following' || S.day)) S.before = { name: name0, route: b, rest: S.rest, sweep: S.sweep };
+    else if (S.day) S.before = { name: name0, piece: S.day.i };
+  }
+  S.goToNext = { name, lat: m.lat, lon: m.lon };
+  dropPopAsks();
+  keepDay(window._planV2, S.day ? { ...S.day, away: name } : null);
+  try {
+    await sendRoute(r, { loop: false, label: `the line to ${name}` });
+    if (S.boxRoute) S.boxRoute.mark = true;
+  } catch (e) { S.goTo = null; say(`Not going to ${name}: ${e.message}`, true); }
+}
+
+/** The end of the line to a mark, a little past it: the box holds its heading; what it was on before is offered. */
+function pastMark() {
+  const g = S.goTo, b = S.before;
+  S.goTo = null;
+  const near = Number.isFinite(g.near) ? `Closest ${Math.round(g.near * 3.28084)} ft. ` : '';
+  say(`Past ${g.name}. ${near}Holding this heading.`);
+  popNow({ kind: b ? 'ask' : 'note', title: `Past ${g.name}`, sub: `${near}Holding this heading`,
+           ...(b ? { yesLabel: `Back on ${b.name}`, yes: () => backToRoute() } : {}) });
+}
+
+/** Back onto what the box was on before the mark: the box joins it on the line nearest the boat. */
+async function backToRoute() {
+  const b = S.before;
+  if (!b) return;
+  if (!b.route) { await startPiece(b.piece); return; }
+  try {
+    await sendRoute(b.route.coords, { loop: b.route.loop, label: b.route.label });
+    S.rest = b.rest;
+    S.sweep = b.sweep;
+    keepDay(window._planV2, S.day);
+  } catch (e) { S.before = b; say(`${b.name} not sent: ${e.message}`, true); }
+  render();
+}
+
+/** A mark just made on the ECHOMAP: said, felt, and on the map. */
+function onMark(m) {
+  drawMarks();
+  if (m && Date.now() - m.t < 60000) { say(`${markName(m)} from the ECHOMAP is in TrollMap.`); buzz(); }
+  render();
+}
+
+/** The number typed in More: the waypoint by that number, from the marks or the GPX on the map. */
+function typedMark() {
+  const box = $q('[data-ap="mark-no"]');
+  return { box, text: box ? String(box.value).trim() : '' };
 }
 
 async function sendTapped() {
@@ -743,6 +867,22 @@ function drawRoute() {
     L.polyline(c, { color: '#ff4081', weight: 3.5, opacity: 1, interactive: false }).addTo(routeLayer);
   }
   routeLayer.addTo(m);
+}
+
+let markLayer = null;
+/** Today's marks from the ECHOMAP, with their numbers. */
+function drawMarks() {
+  const m = map();
+  if (!m || typeof L === 'undefined') return;
+  if (markLayer) markLayer.remove();
+  markLayer = L.layerGroup();
+  for (const k of marksOn(loadMarks())) {
+    if (!Number.isFinite(k.lat)) continue;
+    L.circleMarker([k.lat, k.lon], { radius: 6, color: '#000', weight: 2, fillColor: '#ff9100', fillOpacity: 1, interactive: false }).addTo(markLayer);
+    L.marker([k.lat, k.lon], { interactive: false, icon: L.divIcon({ className: '', iconSize: [44, 18], iconAnchor: [-8, 9],
+      html: `<div style="background:#ff9100;color:#000;font:700 12px/18px system-ui;text-align:center;border-radius:4px">${esc(markName(k))}</div>` }) }).addTo(markLayer);
+  }
+  markLayer.addTo(m);
 }
 
 function drawTap() {
@@ -1058,6 +1198,7 @@ function checkSweep() {
   const p = d && d.pieces[d.i];
   const sw = p && p.sweep;
   const s = S.status;
+  if (S.goTo) return;        // off to a mark: the sweep's ends are asked when it is back on it
   if (!sw || !Array.isArray(sw.farEnd) || !Number.isFinite(s.lat) || !Number.isFinite(s.lon)) return;
   if (!S.sweep || S.sweep.i !== d.i) S.sweep = { i: d.i, far: false, ramp: false, choice: null };
   const st = S.sweep;
@@ -1283,7 +1424,7 @@ function build() {
   more.className = 'ap-more';
   more.style.display = 'none';
   more.innerHTML = '<div class="ap-more-h"><b>More</b><button class="ap-small" data-ap="more">Close ▾</button></div>'
-    + PARTS.filter((p) => !DOCK_PARTS.includes(p)).map((p) => `<div data-part="${p}"></div>`).join('');
+    + [...MORE_FIRST, ...PARTS.filter((p) => !DOCK_PARTS.includes(p) && !MORE_FIRST.includes(p))].map((p) => `<div data-part="${p}"></div>`).join('');
   S.parts = {};
   for (const p of PARTS) S.parts[p] = el.querySelector(`[data-part="${p}"]`) || more.querySelector(`[data-part="${p}"]`);
   for (const box of [el, more]) {
@@ -1318,6 +1459,8 @@ function build() {
   // The ECHOMAP's depth line (12/18, app 1.4): redrawn on each reading and change, and by the 2 s tick when they stop.
   document.addEventListener('trollmap-echomap-state', render);
   document.addEventListener('trollmap-echomap-state', tellSpeed);   // 12/26: and its speed, for the box to hold
+  document.addEventListener('trollmap-echomap-mark', (e) => onMark(e.detail));   // he pressed Mark on it (12/26, app 1.11)
+  drawMarks();
   // THE RAMP CHECK (12/19): the ECHOMAP's positions are what the box's GPS speed is checked against, and the check is
   // worked out every 2 s whether or not lines are coming in (a box that went quiet still has its cards up).
   document.addEventListener('trollmap-echomap-state', () => {
@@ -1338,7 +1481,7 @@ function toggle() {
 }
 
 async function onPanelClick(e) {
-  const a = e.target.closest('[data-ap],[data-ap-cmd],[data-ap-piece],[data-ap-option],[data-ap-set]');
+  const a = e.target.closest('[data-ap],[data-ap-cmd],[data-ap-piece],[data-ap-option],[data-ap-set],[data-ap-mark]');
   if (!a) return;
   // the click that follows a TOUCH line (12/22, see the pointerdown listener)
   const tapped = a.getAttribute('data-ap') || (a.getAttribute('data-ap-cmd') === 'S' ? 'stop' : null);
@@ -1363,8 +1506,26 @@ async function onPanelClick(e) {
   }
   if (a.hasAttribute('data-ap-piece')) { startPiece(Number(a.getAttribute('data-ap-piece')), { follow: false }); return; }
   if (a.hasAttribute('data-ap-option')) { sendOption(Number(a.getAttribute('data-ap-option'))); return; }
+  if (a.hasAttribute('data-ap-mark')) {
+    const m = loadMarks().find((x) => x.uuid === a.getAttribute('data-ap-mark'));
+    if (m) askGoTo(m);
+    return;
+  }
   const what = a.getAttribute('data-ap');
-  if (what === 'fold') { S.folded = !S.folded; render(); }
+  if (what === 'mark-go') {
+    const { box, text } = typedMark();
+    const m = findMark(loadMarks(), text, state.DATA && state.DATA.waypoints);
+    if (!text) say('Type the waypoint\'s number first.', true);
+    else if (!m) say(`No ${text.padStart(4, '0')} here: not one TrollMap heard, and not in the GPX on the map.`, true);
+    else { box.value = ''; box.blur(); askGoTo(m); }
+  } else if (what === 'mark-number') {
+    const { box, text } = typedMark(), list = loadMarks();
+    if (!list.length) say('No mark from the ECHOMAP yet.', true);
+    else if (!/^\d{1,4}$/.test(text) || Number(text) < 1) say('Type the number the ECHOMAP shows for the last mark.', true);
+    else { saveMarks(numberLast(list, text)); box.value = ''; box.blur(); drawMarks(); say(`The last mark is ${text.padStart(4, '0')}.`); render(); }
+  } else if (what === 'marks-all') { S.marksAll = !S.marksAll; render(); }
+  else if (what === 'back-on') backToRoute();
+  else if (what === 'fold') { S.folded = !S.folded; render(); }
   else if (what === 'more') { S.moreOpen = !S.moreOpen; render(); }
   else if (what === 'adjust') { S.adjustOpen = !S.adjustOpen; render(); }
   else if (what === 'save-center') {
@@ -1446,6 +1607,7 @@ function chip() {
   if (S.linkState === 'lost') return ['Link lost: box still steering', 'bad'];
   if (s.reverse && s.reverse.on && s.reverse.rampOut != null) return ['Backing out', 'on'];
   if (s.reverse && s.reverse.on) return ['Backing straight', 'on'];
+  if (s.mode === 'following' && S.goTo) return [`To ${S.goTo.name}${Number.isFinite(S.goTo.lat) && s.fix ? ` · ${distText(wayTo(s, S.goTo).m)}` : ''}`, 'on'];
   if (s.mode === 'following') return [`Following ${s.wp ? `${s.wp}/${s.wpOf}` : ''}`, 'on'];
   if (s.mode === 'holding') return [`Holding ${bowTrue(s.targetBox) ?? '--'}°`, 'on'];
   if (s.mode === 'paused') return ['Paused', 'warn'];
@@ -1459,9 +1621,11 @@ function render() {
 }
 
 const PARTS = ['ask', 'conn', 'check', 'fish', 'nums', 'batt', 'echo', 'speed', 'mph', 'btns', 'adjust', 'route', 'compass', 'bow', 'log', 'msg',
-  'status', 'steer', 'bar'];
+  'status', 'steer', 'bar', 'marks', 'markno'];
 // The dock along the bottom (12/21), top to bottom; every other part is in More.
 const DOCK_PARTS = ['ask', 'msg', 'status', 'check', 'nums', 'speed', 'mph', 'steer', 'fish', 'bar'];
+// His marks come first in More (12/26): the rest of it is set up on land.
+const MORE_FIRST = ['marks', 'markno'];
 // The speed's settings under Adjust (12/13): the most throttle the box uses; and his rule against full steering with full
 // throttle, the throttle above which the steering is held in, and to how much of its travel.
 const MAXES = [30, 40, 50, 60, 80, 100];
@@ -1498,7 +1662,7 @@ function draw() {
   const dayHtml = day ? `<div class="ap-day">${day.pieces.map((p, i) => `<button data-ap-piece="${i}" class="${i === day.i ? 'ap-cur' : ''}" ${on && !S.sending ? '' : 'disabled'}>`
       + `${i === day.i ? '▶ ' : ''}${esc(p.name)} <span class="ap-muted">${distText(p.lengthM)}</span></button>`).join('')}</div>`
       // TURN HERE, on a sweep's way out (12/1): over his width and back beside it, from where the boat is.
-      + (day.pieces[day.i] && day.pieces[day.i].sweep && !(S.sweep && S.sweep.i === day.i && S.sweep.far)
+      + (day.pieces[day.i] && day.pieces[day.i].sweep && !S.goTo && !(S.sweep && S.sweep.i === day.i && S.sweep.far)
         ? `<div class="ap-row"><button data-ap="turn-here" ${on && !S.sending ? '' : 'disabled'}>Turn here, back beside it</button></div>` : '')
       // STAY ON THIS LAP, while the box is on a lap fished one way: it goes round this one instead of on into the next.
       + (day.pieces[day.i] && day.pieces[day.i].again
@@ -1537,6 +1701,18 @@ function draw() {
       + (hovering ? '' : `<div class="ap-row"><button class="ap-wide" data-ap="hover" ${bigBtn}>Hover here</button></div>`)
       + `<div class="ap-row"><button class="ap-wide ap-go" data-ap="fish-back" ${bigBtn}>Back to trolling</button></div></div>`
     : `<div class="ap-row"><button class="ap-wide" data-ap="fish" ${bigBtn}>Fish on</button></div>`);
+  // HIS MARKS ON THE ECHOMAP (12/26), first in More: today's, newest first, a tap asks to go there. Nothing in a row changes
+  // by itself, so a button is never redrawn under his finger; how far it is, is on the card.
+  const allMarks = loadMarks(), today = marksOn(allMarks), rows = S.marksAll ? allMarks : today;
+  put('marks', `<b>Marks from the ECHOMAP</b>${S.before && !S.goTo ? `<div class="ap-row"><button class="ap-go" data-ap="back-on" ${on && !S.sending ? '' : 'disabled'}>Back on ${esc(S.before.name)}</button></div>` : ''}`
+    + (rows.length ? `<div class="ap-day">${rows.map((k) => `<button data-ap-mark="${esc(k.uuid)}" style="min-height:44px" ${on && !S.sending && Number.isFinite(k.lat) ? '' : 'disabled'}>`
+      + `Go to ${esc(markName(k))} <span class="ap-muted">${esc(markRest(k))}</span></button>`).join('')}</div>`
+      : '<div class="ap-muted" style="margin-top:4px">None today. Press Mark on the ECHOMAP and it comes up here.</div>')
+    + (allMarks.length > today.length ? `<div class="ap-row"><button class="ap-small" data-ap="marks-all">${S.marksAll ? 'Only today' : `Earlier days too (${allMarks.length - today.length})`}</button></div>` : ''));
+  // Drawn once, so a number being typed is never redrawn away.
+  put('markno', '<div class="ap-row"><input data-ap="mark-no" type="number" inputmode="numeric" min="1" max="9999" placeholder="number" '
+    + 'aria-label="Waypoint number" style="width:96px;flex:0 0 96px"><button class="ap-go" data-ap="mark-go">Go to this number</button>'
+    + '<button data-ap="mark-number">The last mark is this number</button></div>');
   // More, Connection: the box's Disconnect (the battery's is on its own line under it).
   put('conn', `<div class="ap-sec"><b>Connection</b>`
     + (on || S.linkState === 'lost'

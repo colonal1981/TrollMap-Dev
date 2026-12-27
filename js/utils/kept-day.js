@@ -94,13 +94,17 @@ export async function keptPlan(tracks, db = DB) {
   return plan;
 }
 
-/** Keep which piece of the day the box is on (`day` null: the box is off the plan). */
+/**
+ * Keep which piece of the day the box is on (`day` null: the box is off the plan). `day.away` (12/26): the mark he sent the
+ * box to from that piece, so after a reload the end of the line to it is not taken for the end of the piece.
+ */
 export async function keepDay(plan, day, db = DB, now = Date.now()) {
   if (!db.ready()) return false;
   const on = !!(day && Number.isInteger(day.i) && planSig(plan));
   try {
     await db.put('settings', { key: DAY_KEY, sig: on ? planSig(plan) : null, i: on ? day.i : null,
-                               stay: on && Number.isInteger(day.stay) ? day.stay : null, at: now });
+                               stay: on && Number.isInteger(day.stay) ? day.stay : null, at: now,
+                               ...(on && day.away ? { away: String(day.away) } : {}) });
     return true;
   } catch (e) {
     console.warn('[kept-day] the lap was not kept:', e && e.message);
@@ -115,5 +119,5 @@ export async function keptDay(plan, db = DB, now = Date.now()) {
   try { rec = await db.get('settings', DAY_KEY); } catch { rec = null; }
   if (!rec || !rec.sig || rec.sig !== planSig(plan) || !Number.isInteger(rec.i)) return null;
   if (!(now - Number(rec.at) < DAY_KEEP_MS)) return null;
-  return { i: rec.i, stay: Number.isInteger(rec.stay) ? rec.stay : null };
+  return { i: rec.i, stay: Number.isInteger(rec.stay) ? rec.stay : null, ...(rec.away ? { away: rec.away } : {}) };
 }

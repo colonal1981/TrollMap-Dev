@@ -27,8 +27,13 @@
  * the same way, with the name and password typed once in a dialog of the app's own (the password never reaches this
  * page). Its state comes as {type: 'echomap', kind: 'wifi', ssid, wifiSet, joined, wifiBad, wifiNote}, and the panel's
  * line shows a Wi-Fi button only while it is needed: nothing typed yet, never joined, or the password refused.
+ *
+ * HIS MARKS (app 1.11, 12/26). He presses Mark on the ECHOMAP and the app hears it: {kind: 'mark', t, uuid, no, lat, lon,
+ * depthM, tempC}. It is kept and numbered (echomap-marks.js), written into the day's log as a MARK line, and handed to the
+ * steering panel ('trollmap-echomap-mark'), which lists it and takes the boat to it.
  */
 import { keepLine } from '../utils/autopilot-log.js';
+import { addMark, loadMarks, saveMarks, markLogLine } from '../utils/echomap-marks.js';
 
 export const ECHO_STALE_MS = 10000;
 const E = { here: false, enabled: false, state: 'off', why: '', depthM: NaN, tempC: NaN, lat: NaN, lon: NaN, t: 0, depthT: 0, pic: null, wifi: null,
@@ -117,7 +122,7 @@ export function echoPictureLine(p) {
   return `ECHO picture ${n} channel${n === 1 ? '' : 's'} ${Number(p.perSecond || 0).toFixed(1)}/s each, ${Number(p.missed) || 0} missed${mb}${file}${note}`;
 }
 
-/** One event from the app ({type: 'echomap', kind: 'state' | 'reading' | 'picture', ...}, native-shim.js). */
+/** One event from the app ({type: 'echomap', kind: 'state' | 'reading' | 'picture' | 'mark', ...}, native-shim.js). */
 export function onEchomapEvent(ev, keep = keepLine) {
   if (!ev || ev.type !== 'echomap') return;
   if (ev.kind === 'state') {
@@ -141,6 +146,11 @@ export function onEchomapEvent(ev, keep = keepLine) {
     if (line) keep(line, 'in', t);
   } else if (ev.kind === 'wifi') {
     E.wifi = wifiFrom(ev);
+  } else if (ev.kind === 'mark') {
+    const r = addMark(loadMarks(), ev);
+    if (r.mark) saveMarks(r.list);
+    if (r.added) keep(markLogLine(r.mark), 'in', r.mark.t);
+    if (r.added) try { document.dispatchEvent(new CustomEvent('trollmap-echomap-mark', { detail: r.mark })); } catch (e) { /* no DOM */ }
   } else if (ev.kind === 'picture') {
     const t = Number.isFinite(ev.t) ? ev.t : Date.now();
     E.pic = { channels: Number(ev.channels) || 0, perSecond: Number(ev.perSecond) || 0, missed: Number(ev.missed) || 0,
