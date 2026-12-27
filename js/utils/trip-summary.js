@@ -586,6 +586,7 @@ export function hisFishWater(trips, { lakeName, when, lakeOf } = {}) {
   const day = dayOf(when || new Date());
   if (!key || !day) return null;
   const miles = new Map(), fish = new Map(), used = [];
+  const every = [];   // [water ft, fish ft] of every fish counted, in reach or not: how deep they were over the water
   const band = (x) => Math.floor(x / FISH_BAND_FT) * FISH_BAND_FT;
   for (const rec of trips || []) {
     if (!rec || rec.kind !== TRIP_KIND) continue;
@@ -604,6 +605,7 @@ export function hisFishWater(trips, { lakeName, when, lakeOf } = {}) {
       miles.set(b, (miles.get(b) || 0) + row[1] / 1.609344);
     }
     for (const f of wf.fish) {
+      if (Array.isArray(f) && fin(f[0]) && fin(f[1])) every.push([f[0], f[1]]);
       if (!Array.isArray(f) || !fin(f[0]) || !fin(f[1]) || f[1] < REACH_FT[0] || f[1] > REACH_FT[1]) continue;
       const b = band(f[0]);
       fish.set(b, (fish.get(b) || 0) + 1);
@@ -624,10 +626,82 @@ export function hisFishWater(trips, { lakeName, when, lakeOf } = {}) {
     && bands[j].perMile >= best.perMile / 2;
   while (beside(lo, lo - 1)) lo -= 1;
   while (beside(hi, hi + 1)) hi += 1;
+  const waterFt = [Math.max(0, bands[lo].from - FISH_BAND_FT), bands[hi].to];
   return {
-    waterFt: [Math.max(0, bands[lo].from - FISH_BAND_FT), bands[hi].to],
+    waterFt,
     best: [best.from, best.to],
     bands, trips: [...new Set(used)].sort(), reachFt: REACH_FT.slice(), inReach,
+    ...fishDepthOver(every, waterFt),
+  };
+}
+
+// HOW DEEP THE FISH WERE OVER THE WATER THE DAY IS LAID ON (12/27). Ryan, shown that the day had moved over 35-50 ft of
+// water while the baits were still aimed at his 12/21 bite marks (17-32 ft), and that over 40-50 ft his trips' fish sat
+// 31-40 ft down: "that would make more sense right? if we are fishing deeper water but still putting the baits no where
+// near the fish how many fish will i catch". Every fish counted over that water, in reach or not: the middle half of
+// their depths, the median, how far off the bottom, and the same for each 5 ft of water in it.
+const quantile = (xs, p) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const i = (s.length - 1) * p, a = Math.floor(i), b = Math.ceil(i);
+  return s[a] + (s[b] - s[a]) * (i - a);
+};
+function fishDepthOver(every, waterFt) {
+  const over = every.filter(([w]) => w >= waterFt[0] && w < waterFt[1]);
+  if (!over.length) return {};
+  const depths = over.map(([, f]) => f);
+  const byWater = [];
+  for (let w = waterFt[0]; w < waterFt[1]; w += FISH_BAND_FT) {
+    const here = over.filter(([x]) => x >= w && x < w + FISH_BAND_FT).map(([, f]) => f);
+    if (here.length) byWater.push({ from: w, to: w + FISH_BAND_FT, n: here.length,
+                                    fishFt: [Math.round(quantile(here, 0.25)), Math.round(quantile(here, 0.75))] });
+  }
+  return {
+    fishFt: [Math.round(quantile(depths, 0.25)), Math.round(quantile(depths, 0.75))],
+    fishMidFt: Math.round(quantile(depths, 0.5)),
+    fishN: over.length,
+    offBottomFt: Math.round(quantile(over.map(([w, f]) => w - f), 0.5)),
+    fishByWater: byWater,
+  };
+}
+
+/**
+ * The plan's fish depth when the day is laid over the water his own fish were over (hisFishWater()): how deep those fish
+ * were over that water, in place of a band from another water. `depth` is what hisSonarFor() gave; it is kept as `before`
+ * and its bite marks are said, so his striper bites on the shallower edge are not lost. With no fish depth in `h`, the
+ * depth as it came. Calling it again on its own answer starts from `before`.
+ */
+export function fishOverHisWater(depth, h, { species } = {}) {
+  const base = depth && depth.overHisWater ? depth.before : depth;
+  if (!h || !Array.isArray(h.fishFt)) return base;
+  const sp = species || 'the fish';
+  const days = h.trips.map(shortDay).join(', ');
+  const trips = h.trips.length === 1 ? 'trip' : `${h.trips.length} trips`;
+  const by = (h.fishByWater || []).map((b) => `over ${b.from}-${b.to} ft of water ${b.fishFt[0]}-${b.fishFt[1]} ft (${b.n})`)
+    .join('; ');
+  const bites = base && base.fishDepthFrom === 'his-sonar' && base.fromBites && Array.isArray(base.band)
+    ? ` His ${sp} bites came higher, on the shallower edge: ${base.sourceQuote || `${base.band[0]}-${base.band[1]} ft`}.`
+    : '';
+  const note = `HIS OWN SONAR on this water, his ${trips} here this time of year (${days}): the day is laid over `
+    + `${h.waterFt[0]}-${h.waterFt[1]} ft of water, where they showed the most fish his lures reach, and over that water the `
+    + `middle half of the ${h.fishN} fish they showed were ${h.fishFt[0]}-${h.fishFt[1]} ft deep (median ${h.fishMidFt}), `
+    + `about ${h.offBottomFt} ft off the bottom, so deeper over deeper water${by ? ` (${by})` : ''}. Every fish counted by the `
+    + `arch, catfish included.${bites} Put the baits where these fish are over the water each leg is on.`;
+  return {
+    ...(base || {}),
+    band: [h.fishFt[0], h.fishFt[1]],
+    basis: `your own sonar on your ${trips} here this time of year (${days}) -- the fish over the ${h.waterFt[0]}-`
+      + `${h.waterFt[1]} ft of water this day is laid on`,
+    generic: false,
+    source: 'his-sonar',
+    fishDepthFrom: 'his-sonar',
+    fromBites: null,
+    holding: (base && base.holding) || 'suspended',
+    waterDepthFt: [h.waterFt[0], h.waterFt[1]],
+    sourceQuote: `${days}: ${h.fishN} fish over ${h.waterFt[0]}-${h.waterFt[1]} ft of water, middle half `
+      + `${h.fishFt[0]}-${h.fishFt[1]} ft deep`,
+    sonarNote: note,
+    overHisWater: true,
+    before: base || null,
   };
 }
 

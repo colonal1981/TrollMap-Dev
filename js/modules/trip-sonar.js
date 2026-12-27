@@ -11,7 +11,8 @@
 
 import { getAll as dbGetAll } from '../utils/db.js';
 import { loadAccessIndex, nearestLakeByAccessPoint } from '../data/access-index.js';
-import { tripRecords, tripWater, tripCard, withHisSonar, hisFishWater } from '../utils/trip-summary.js';
+import { tripRecords, tripWater, tripCard, withHisSonar, hisFishWater, fishOverHisWater } from '../utils/trip-summary.js';
+export { fishOverHisWater };
 
 // The rule the catch journal uses for a fish (catch-journal.js): the nearest landing within 2 miles.
 const lakeOf = (lat, lon) => nearestLakeByAccessPoint(lat, lon, 2.0);

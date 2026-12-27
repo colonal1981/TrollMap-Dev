@@ -98,7 +98,7 @@ import { boatForPlan } from './on-the-boat-ui.js';
 import { hisSonarFor, loadTrips } from './trip-sonar.js';
 import { sonarFloor } from '../utils/trip-summary.js';
 // THE WATER HIS OWN FISH WERE OVER (12/27): his trips' fish by the arch pick the water where they can.
-import { hisFishWaterFor } from './trip-sonar.js';
+import { hisFishWaterFor, fishOverHisWater } from './trip-sonar.js';
 import { hisFishWaterSaid } from '../utils/trip-summary.js';
 import { pastTheDocks, byTheLane } from '../utils/ramp-line.js';
 
@@ -1554,6 +1554,10 @@ export async function trollForMe(opts = {}) {
       T.areaDay.reports = RA ? { anyFish: !!RA.anyFish, waterN: RA.waterN, fishN: RA.fishN }
         : { anyFish: false, waterN: (rep && rep.waterN) || 0, fishN: (rep && rep.fishN) || 0, fromRamp: true };
       T.areaDay.hisWater = his ? { ...his, reportsWaterFt: reportsWater } : null;
+      // AND THE BAITS AIMED AT THE FISH OVER THAT WATER (12/27, fishOverHisWater()): "if we are fishing deeper water but
+      // still putting the baits no where near the fish how many fish will i catch". Without his water, the band as it came.
+      T.depth = fishOverHisWater(T.depth, his, { species: T.species });
+      if (his && T.depth && T.depth.overHisWater) console.log(`[plan] fish depth over his water: ${T.depth.band.join('-')} ft`);
       const key = `${T.r2Key}|${T.rampName}|${T.dateStr}`;
       const keep = T.areaPickKey === key && Number.isInteger(T.areaPick) && T.areaPick < day.options.length ? T.areaPick : startOption(day);
       T.areaPickKey = key;
