@@ -1050,11 +1050,18 @@ const DIVER_CARRIES_TYPES = ['flutter_spoon', 'spoon_casting', 'bucktail', 'cran
  * or porpoise straight up to the surface". The 10 ft is mine: the Frittsides he asked about in, the 11-13 ft cranks out.
  */
 export const DIVER_CRANK_MAX_FT = 10;
+/**
+ * ...and a lipless crank (12/27): no bill, so nothing pulls it down against the diver; it hangs its own weight on the
+ * leader, as a spoon does, and at 2 mph it cannot get to 20 ft on its own line. His: "yeah lets do that", of the 2", 3"
+ * and 4" (the 1-1/4 oz Super Pogy is over DIVER_MAX_BAIT_OZ). Blade baits stay off until one runs upright at his speed.
+ */
+const DIVER_CARRIES_LIPLESS = 'lipless';
 export function diverCarries(lure) {
   if (!DIVER || !lure || !lure.trollable) return false;
   const shallowCrank = /^crankbait/.test(String(lure.type || '')) && lure.ratedDepthFt
     && Number(lure.ratedDepthFt.max) <= DIVER_CRANK_MAX_FT;
-  if (!(DIVER_CARRIES_TYPES.includes(lure.type) || isTrailerId(lure.id) || shallowCrank)) return false;
+  if (!(DIVER_CARRIES_TYPES.includes(lure.type) || isTrailerId(lure.id) || shallowCrank
+        || lure.type === DIVER_CARRIES_LIPLESS)) return false;
   // A paddle tail weighs what its head does, and the head starts where its length says (jigheadRangeOz()).
   const head = isTrailerId(lure.id) ? jigheadRangeOz(lure.lengthIn) : null;
   const oz = head ? head.startOz : Number(lure.weightOz);

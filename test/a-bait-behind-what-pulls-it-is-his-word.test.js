@@ -38,6 +38,9 @@ test('what pulls a bait is known by its kind, and carries only what the planner 
   // (the answer he sent: "stick to shallow-diving or light-pulling models and avoid deep divers")
   for (const n of ['Berkley Frittside 5', 'Berkley Frittside 9']) assert.ok(rigCarries('diver', lureByName(n)), n);
   for (const n of ['Berkley Flicker Shad 7', 'Berkley Deep Hit Stick 12']) assert.ok(!rigCarries('diver', lureByName(n)), n);
+  // a lipless up to 1 oz (his "yeah lets do that"), not the 1-1/4 oz Super Pogy; blade baits not yet
+  for (const n of ['2" Lipless Crankbait', '3" Lipless Crankbait', '4" Lipless Crankbait']) assert.ok(rigCarries('diver', lureByName(n)), n);
+  for (const n of ['Bomber Super Pogy 1-1/4oz (hi p mullet)', '3" Blade Vibe Bait']) assert.ok(!rigCarries('diver', lureByName(n)), n);
 });
 
 test('the card\'s rods go to the planner as the bait on its rig; one with nothing behind it yet says so', () => {
