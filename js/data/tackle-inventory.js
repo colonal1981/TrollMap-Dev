@@ -253,12 +253,13 @@ const AS_BOUGHT = [
   // ON HIS LINE (`curve`, 2026-12-27): his runs in the Troll Master Depth Calculator, the #20 Jet Diver with a Flicker
   // Minnow 5 behind it on PowerPro 30 lb and a 5 ft 20 lb fluorocarbon leader: 20 ft on 87.9 ft of line at 1.5, 2.0 and 2.5
   // mph alike, 25 ft on 173.3 ft. Troll Master was first checked against the maker: 20 ft on about 98 ft of 17 lb mono,
-  // between its 79.5 ft of 15 lb and 126.7 of 20 lb. depth = s ln(line / L0) through his two points (mine).
+  // between its 79.5 ft of 15 lb and 126.7 of 20 lb. depth = s ln(line / L0) through his two points (mine). And on PowerPro
+  // 20 lb (0.23 mm), for the thinner braid he is looking at: 20 ft on 67.4 ft, 25 ft on 121.4. lure-knowledge.js
+  // (diverCurve()) works the curve for the braid on his reels (FISHING_STYLE.rigging.mainLine) between the two.
   { id:'diver_jet_20', name:'Luhr-Jensen Jet Diver 20', boatTray:'plastics',
     type:'diver', trollable:false, castable:false, weightOz:null,
     divesToFt:20, atLeadFt:100, lineLb:17, mph:[1.5, 2.5],
-    curve: { s: 5 / Math.log(173.3 / 87.9), L0: 87.9 / Math.exp(20 / (5 / Math.log(173.3 / 87.9))),
-             line: 'PowerPro 30 lb', said: '20 ft on 88 ft of line, 25 ft on 173, the same at 1.5-2.5 mph' } },
+    curve: { runs: { 0.28: [87.9, 173.3], 0.23: [67.4, 121.4] }, depthsFt: [20, 25] } },
 
   // ── Vertical / Knife Jigs ────────────────────────────────────
   // None. The two P-Line Haruki jigs that stood here were never his (2026-11-22, above). The type stays in

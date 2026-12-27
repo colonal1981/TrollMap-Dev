@@ -21,11 +21,27 @@ const HIS_RUNS = [
   [2, 0, 2.0, 20, 114.2], [1, 2, 2.0, 20, 61.9], [1, 2, 2.0, 25, 100.7], [1, 2, 1.5, 25, 48.4],
 ];
 
+// and on PowerPro 20 lb (0.23 mm), the same bucktail, for a thinner braid
+const ON_20LB = [
+  [1, 0, 2.0, 10, 45.3], [1, 0, 2.0, 12, 67.3], [1, 0, 2.0, 15, 118.2], [1, 0, 1.5, 15, 51.0],
+  [2, 0, 2.0, 20, 85.8], [1, 2, 2.0, 25, 79.1],
+];
+
+test('his runs on the thinner line come back within half a foot too, and thinner line runs deeper', () => {
+  for (const [oz, ahead, mph, depth, line] of ON_20LB) {
+    const d = sinkerDepthFt(oz + ahead, mph, line, 0.23);
+    assert.ok(Math.abs(d - depth) < 0.5, `0.23 mm, ${oz} oz + ${ahead} at ${mph} mph on ${line} ft: ${d.toFixed(2)} vs ${depth}`);
+  }
+  const on = (mm) => sinkerDepthFt(1, 2.0, 120, mm);
+  assert.ok(on(0.23) > on(0.26) && on(0.26) > on(0.28), [on(0.23), on(0.26), on(0.28)].join(' '));
+  assert.ok(on(0.23) - on(0.28) < 2.5, 'a few hundredths of a millimetre is a foot or two, not a different bait');
+});
+
 test('every one of his twelve runs comes back within half a foot', () => {
   for (const [oz, ahead, mph, depth, line] of HIS_RUNS) {
-    const d = sinkerDepthFt(oz + ahead, mph, line);
+    const d = sinkerDepthFt(oz + ahead, mph, line, 0.28);
     assert.ok(Math.abs(d - depth) < 0.5, `${oz} oz + ${ahead} at ${mph} mph on ${line} ft: ${d.toFixed(2)} vs ${depth}`);
-    const L = sinkerLineFt(oz + ahead, mph, depth);
+    const L = sinkerLineFt(oz + ahead, mph, depth, 0.28);
     // the line within a tenth: where the curve is flat (2.5 mph, 10 ft) a quarter foot is 8 ft of line
     assert.ok(Math.abs(L - line) / line < 0.1, `line for ${depth} ft: ${L.toFixed(1)} vs ${line}`);
   }
@@ -81,8 +97,13 @@ test('his A-rig still hits bottom at 28 ft on 100 ft at 1.4 mph (11/2), and ride
 
 test('the Jet Diver on his braid: 20 ft on 88 ft, 25 on 173, the same at every speed he ran', () => {
   assert.ok(DIVER && DIVER.curve);
-  assert.ok(Math.abs(diverDepthFt(DIVER, 87.9) - 20) < 0.05);
-  assert.ok(Math.abs(diverDepthFt(DIVER, 173.3) - 25) < 0.05);
+  assert.ok(Math.abs(diverDepthFt(DIVER, 87.9, 0.28) - 20) < 0.05);
+  assert.ok(Math.abs(diverDepthFt(DIVER, 173.3, 0.28) - 25) < 0.05);
+  // and on PowerPro 20 lb: 20 ft on 67.4, 25 on 121.4; a line between the two runs between them
+  assert.ok(Math.abs(diverDepthFt(DIVER, 67.4, 0.23) - 20) < 0.05);
+  assert.ok(Math.abs(diverDepthFt(DIVER, 121.4, 0.23) - 25) < 0.05);
+  const mid = diverDepthFt(DIVER, 100, 0.26);
+  assert.ok(mid > diverDepthFt(DIVER, 100, 0.28) && mid < diverDepthFt(DIVER, 100, 0.23), String(mid));
   const frit = TACKLE_INVENTORY.find((l) => /Frittside 5/.test(l.name));
   for (const mph of [1.5, 2.0, 2.5]) {
     const w = depthWindow(withDiver(frit), { speedMph: mph, leadFt: 100 });

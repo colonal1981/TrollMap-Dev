@@ -61,7 +61,7 @@ test('behind the diver the bait runs where the diver is: 21-25 ft on 100 ft of h
 test('the model is told of it, and how to ask for it, and is not told to use it', () => {
   const b = diverBlock();
   assert.match(b, /\*\*HIS DIVER\.\*\* He has one \(Luhr-Jensen Jet Diver 20\), bought 12\/10 and not yet fished/);
-  assert.match(b, /On his PowerPro 30 lb it runs about 21 ft on 100 ft of line and 22 on 120, the same at 1\.5-2\.5 mph/);
+  assert.match(b, /On his [^\n]+ it runs about 21 ft on 100 ft of line and 22 on 120, the same at 1\.5-2\.5 mph/);
   assert.match(b, /Troll Master's numbers for it, which agree with the maker's 20 ft on 100 ft of 17 lb mono/);
   assert.match(b, /It floats/);
   assert.match(b, /not an A-rig/);
@@ -115,7 +115,7 @@ test('on deep water the app puts it on the line the depth asks for (88 ft of his
   assert.deepEqual(l.rodPlan.R5.runsDepthFt, [20, 24]);
   assert.equal(l.rodPlan.R5.inlineWeightOz, undefined);
   const said = [...(plan.decisions || []), ...(plan.warnings || [])].join('\n');
-  assert.match(said, /R5 on wateree_lake#81[^\n]*: a Squarebill Crankbait behind the Jet Diver 20 goes on 88 ft of line for the 20-24 ft the plan asked for, and runs 20-24 ft on it — Troll Master's numbers for the diver on your PowerPro 30 lb/);
+  assert.match(said, /R5 on wateree_lake#81[^\n]*: a Squarebill Crankbait behind the Jet Diver 20 goes on 88 ft of line for the 20-24 ft the plan asked for, and runs 20-24 ft on it — Troll Master's numbers for the diver on your [^(]+\(20 ft on 88 ft of line, 25 ft on 173/);
   assert.match(stopRodLine(onDiver, l, plan.legs), /^R5: Squarebill Crankbait · chartreuse w\/ black dot · behind the Jet Diver 20$/);
   const tl = planToTimeline(plan);
   assert.match(JSON.stringify(tl), /"diver":"Jet Diver 20"/);

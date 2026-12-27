@@ -77,7 +77,7 @@ test('a lead bait whose deep end is the floor is lifted a foot, and a bill bait 
     launchTime: '06:00', returnTime: '15:00', usableAh: 80, lureByName });
   const rodPlan = (plan, id) => (plan.legs.find((l) => l.type === 'troll').rodPlan || {})[id] || {};
   const lifted = rodPlan(build({ id: 'R3', lure: LIPLESS.name, rig: 'fluoro', role: 'troll', leadFt: 75, runsDepthFt: [20, 24] }), 'R3');
-  assert.equal(lifted.leadFt, 72);
+  assert.equal(lifted.leadFt, 66);
   assert.equal(bottomGapFt(24, depthWindow(LIPLESS, { speedMph: 2.0, leadFt: lifted.leadFt }).max), 1);
   // a DD2 rates 16-20: on a 20 ft floor its deep end is the floor, cannotUse offers it, and it stays
   if (DD2) {

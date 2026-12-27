@@ -21,6 +21,7 @@
 // adds no cycle, and its own header already says it exists for "jigheads, sinkers and rig
 // weights" — the inline trolling weight is the third of those three finally having a reader.
 import { ozLabel } from '../utils/oz.js';
+import { FISHING_STYLE } from './fishing-style-profile.js';
 import { lightKindsIn } from '../utils/light-state.js';
 
 // HOW FAST A CRANKBAIT MAY GO BEFORE IT BLOWS OUT, IN HIS WORDS, NOT THE BOX'S. Ryan, 2026-11-06: "anything 3.5
@@ -169,7 +170,7 @@ export const LURE_KNOWLEDGE = {
     // on 120 ft, and it touched a 21.5 ft hump (his "A rig just tapped bottom in 21 ft water";
     // not taken as a reading, the line out being "A cast behind me and 15 2 ft pulls").
     // Troll Master's free version has no umbrella rig to check it against.
-    sinksAs: { rigOz: 1.6 + 5 * 0.375, leadFt: 100, mph: 1.4, depthFt: 28,
+    sinksAs: { rigOz: 1.6 + 5 * 0.375, leadFt: 100, mph: 1.4, depthFt: 28, onMm: 0.28,   // his PowerPro 30 lb then
                said: 'his A-rig hit bottom in 28 ft on about 100 ft at 1.4 mph, 11/2' },
     defaultOz: 1.6 + 5 * 0.375,
     speedAffectsLead: true,
@@ -678,9 +679,16 @@ const WEIGHT_EXPONENT = 0.4;
 //   1 oz      -             1.5   20     158          1 oz      2 oz          2.0   25     100.7
 //   1 oz      -             2.5   10     104.3        1 oz      2 oz          1.5   25     48.4
 //
-// THE CURVE (mine, least squares over those twelve; every one within 0.3 ft):
-//   depth = s * ln(line / L0),  s = 4.62 w^0.712 (2/mph)^0.954,  L0 = 6.89 w^0.200 (mph/2)^0.516
-// w the ounces of lead on the line, the bait and any weight ahead of it together (systemWeightOz()). So line out buys
+// AND ON A THINNER LINE (12/27, later): he is looking at a 0.26 mm braid, so the same bucktail on PowerPro 20 lb (0.23 mm,
+// its leader the same): 1 oz at 2.0 mph 10 ft 45.3, 12 ft 67.3, 15 ft 118.2; 1 oz at 1.5 mph 15 ft 51.0; 2 oz at 2.0 mph
+// 20 ft 85.8; 1 oz behind 2 oz at 2.0 mph 25 ft 79.1.
+//
+// THE CURVE (mine, least squares over all eighteen; every one within 0.3 ft):
+//   depth = s * ln(line / L0),  s = 4.50 w^0.731 (2/mph)^0.926 (mm/0.28)^-0.72,
+//                               L0 = 6.34 w^0.273 (mph/2)^0.604 (mm/0.28)^-0.317
+// w the ounces of lead on the line, the bait and any weight ahead of it together (systemWeightOz()); mm the braid's
+// thickness (FISHING_STYLE.rigging.mainLine: his PowerPro 30 lb, 0.28). Thinner line runs deeper: on 120 ft at 2 mph a
+// 1 oz bucktail runs about 13.2 ft on 0.28 mm, 13.9 on 0.26, 14.9 on 0.23. So line out buys
 // less and less (1 oz at 2 mph: 10 ft on 60, 12 on 93, 15 on 178), weight a little less than in proportion, and speed
 // about in step with itself. Outside what he ran (lighter than 1/2 oz or heavier than 3, slower than 1.5 or faster than
 // 2.5 mph, less than 50 or more than 215 ft of line) it is the same curve carried on, and nobody has checked it there.
@@ -693,26 +701,35 @@ const WEIGHT_EXPONENT = 0.4;
 //
 // The line is his ("line out is a complete guess", 11/8). Past about 100 ft, 20 ft more or less of it moves a 1 oz
 // bucktail at 2 mph about a foot; half a mile an hour moves it about 5.
-export const SINKER_CURVE = Object.freeze({ a: 4.6204, p: 0.7124, q: 0.954, b: 6.8883, r: 0.1998, t: 0.5163,
-  source: "Troll Master's bucktail on PowerPro 30 lb, his twelve runs (2026-12-27)" });
+export const SINKER_CURVE = Object.freeze({ a: 4.5047, p: 0.7305, q: 0.9259, b: 6.3437, r: 0.273, t: 0.6044,
+  refMm: 0.28, m: 0.72, n: -0.3165,
+  source: "Troll Master's bucktail on PowerPro 30 lb and 20 lb, his eighteen runs (2026-12-27)" });
 
+/** The braid the depths are worked for: FISHING_STYLE.rigging.mainLine, his PowerPro 30 lb (0.28 mm) unless changed. */
+export function hisLine() {
+  const l = FISHING_STYLE.rigging && FISHING_STYLE.rigging.mainLine;
+  return l && Number(l.mm) > 0 ? l : { name: 'PowerPro 30 lb', mm: 0.28 };
+}
 function sinkerMph(speedMph) {
   const s = Number(speedMph) > 0 ? Number(speedMph) : 2.4;   // autoCalculateLead's default, as speedFactor()
   return Math.min(4, Math.max(0.6, s));
 }
-function sinkerShape(oz, speedMph) {
+function sinkerShape(oz, speedMph, mm) {
   const C = SINKER_CURVE, v = sinkerMph(speedMph), w = Math.max(0.05, Number(oz) || 1);
-  return { s: C.a * Math.pow(w, C.p) * Math.pow(2 / v, C.q), L0: C.b * Math.pow(w, C.r) * Math.pow(v / 2, C.t) };
+  const d = (Number(mm) > 0 ? Number(mm) : hisLine().mm) / C.refMm;
+  return { s: C.a * Math.pow(w, C.p) * Math.pow(2 / v, C.q) * Math.pow(d, -C.m),
+           L0: C.b * Math.pow(w, C.r) * Math.pow(v / 2, C.t) * Math.pow(d, C.n) };
 }
-/** How deep `oz` of lead runs on this much line at this speed (feet; 0 on a line too short to sink it). */
-export function sinkerDepthFt(oz, speedMph, lineFt) {
-  const { s, L0 } = sinkerShape(oz, speedMph);
+/** How deep `oz` of lead runs on this much line at this speed (feet; 0 on a line too short to sink it). `mm` is the
+ *  braid's thickness, his line's when not given. */
+export function sinkerDepthFt(oz, speedMph, lineFt, mm) {
+  const { s, L0 } = sinkerShape(oz, speedMph, mm);
   const L = Number(lineFt);
   return Number.isFinite(L) && L > L0 ? s * Math.log(L / L0) : 0;
 }
 /** The line `oz` of lead needs to run at this depth at this speed (feet). */
-export function sinkerLineFt(oz, speedMph, depthFt) {
-  const { s, L0 } = sinkerShape(oz, speedMph);
+export function sinkerLineFt(oz, speedMph, depthFt, mm) {
+  const { s, L0 } = sinkerShape(oz, speedMph, mm);
   return L0 * Math.exp(Math.max(0, Number(depthFt) || 0) / s);
 }
 
@@ -726,7 +743,8 @@ function sinkerFactor(type) {
   let lo = 0.02, hi = 5;
   for (let i = 0; i < 60; i++) {
     const mid = (lo + hi) / 2;
-    if (sinkerDepthFt(sa.rigOz * mid, sa.mph, sa.leadFt) < sa.depthFt) lo = mid; else hi = mid;
+    // on the line the reading was made on, so a new line on his reels moves the rig with the curve, not the reading
+    if (sinkerDepthFt(sa.rigOz * mid, sa.mph, sa.leadFt, sa.onMm) < sa.depthFt) lo = mid; else hi = mid;
   }
   const f = (lo + hi) / 2;
   sinksAsFactor.set(type, f);
@@ -767,14 +785,38 @@ function diverOf(lure) {
   const d = lure && lure.diver;
   return d && Number(d.divesToFt) > 0 && Number(d.atLeadFt) > 0 ? d : null;
 }
-function diverCurve(diver) {
+// THE DIVER'S CURVE FOR THE BRAID ON HIS REELS. Each line's two runs give depth = s ln(line / L0) through them; between
+// two lines, s and L0 each go as a power of the thickness (mine): on PowerPro 30 lb (0.28 mm) s 7.37, L0 5.82; on 20 lb
+// (0.23) s 8.50, L0 6.40; so on 0.26 mm about 21.8 ft on 100 ft of line where 0.28 runs 21.0.
+function twoRunCurve(lines, depths) {
+  const s = (depths[1] - depths[0]) / Math.log(lines[1] / lines[0]);
+  return { s, L0: lines[0] / Math.exp(depths[0] / s) };
+}
+function diverCurve(diver, mmIn) {
   const c = diver && diver.curve;
-  return c && Number(c.s) > 0 && Number(c.L0) > 0 ? c : null;
+  if (!c) return null;
+  if (Number(c.s) > 0 && Number(c.L0) > 0) return c;
+  if (!c.runs || !Array.isArray(c.depthsFt)) return null;
+  const pts = Object.keys(c.runs).map(Number).filter((m) => m > 0).sort((a, b) => b - a)
+    .map((m) => ({ m, ...twoRunCurve(c.runs[m], c.depthsFt) }));
+  if (!pts.length) return null;
+  if (pts.length === 1) return pts[0];
+  const [A, B] = pts, mm = Number(mmIn) > 0 ? Number(mmIn) : hisLine().mm;
+  const k = (x) => Math.log(B[x] / A[x]) / Math.log(B.m / A.m);
+  return { s: A.s * Math.pow(mm / A.m, k('s')), L0: A.L0 * Math.pow(mm / A.m, k('L0')), m: mm };
+}
+/** How the diver's numbers read for his line: "20 ft on 88 ft of line, 25 ft on 173, the same at 1.5-2.5 mph". */
+export function diverSaid(diver, { withMph = true } = {}) {
+  const c = diverCurve(diver);
+  if (!c) return null;
+  const at = (d) => Math.round(Number(c.L0) * Math.exp(d / Number(c.s)));
+  const mph = withMph && Array.isArray(diver.mph) ? `, the same at ${diver.mph[0]}-${diver.mph[1]} mph` : '';
+  return `20 ft on ${at(20)} ft of line, 25 ft on ${at(25)}${mph}`;
 }
 /** How deep the diver itself is on this much line: Troll Master's curve for his line when it has one, else the maker's
  *  point (mine below the maker's lead, the maker's at and past it). */
-export function diverDepthFt(diver, leadFt) {
-  const c = diverCurve(diver);
+export function diverDepthFt(diver, leadFt, mm) {
+  const c = diverCurve(diver, mm);
   if (c) {
     const L = Number(leadFt) || 0;
     return L > Number(c.L0) ? Number(c.s) * Math.log(L / Number(c.L0)) : 0;
@@ -940,8 +982,8 @@ export function depthWindow(lure, { speedMph, leadFt } = {}) {
   if (diver) {
     const c = diverCurve(diver);
     const by = c
-      ? `the ${diver.name || 'diver'} on the line out (Troll Master's numbers for it on ${c.line || 'his line'}: `
-        + `${c.said || 'an estimate'})`
+      ? `the ${diver.name || 'diver'} on the line out (Troll Master's numbers for it on his ${hisLine().name}: `
+        + `${diverSaid(diver)})`
       : `the ${diver.name || 'diver'} on the line out (the maker's ${diver.divesToFt} ft on ${diver.atLeadFt} ft`
         + `${Array.isArray(diver.mph) ? ` at ${diver.mph[0]}-${diver.mph[1]} mph` : ''})`;
     if (leadFt == null) return { min: null, max: null, mode: 'lead', claimed: false, controlledBy: by };
@@ -1030,8 +1072,8 @@ export function depthWindow(lure, { speedMph, leadFt } = {}) {
              : 'lead length + speed + weight',
            // where the number comes from, for anything that says it: an estimate, not a measurement on his boat
            depthFrom: LURE_KNOWLEDGE[lure?.type]?.sinksAs
-             ? `Troll Master's bucktail on his line, set to his own reading of this bait (${LURE_KNOWLEDGE[lure.type].sinksAs.said})`
-             : "Troll Master's bucktail on his line, for this much weight",
+             ? `Troll Master's bucktail on his ${hisLine().name}, set to his own reading of this bait (${LURE_KNOWLEDGE[lure.type].sinksAs.said})`
+             : `Troll Master's bucktail on his ${hisLine().name}, for this much weight`,
            speedFactor: sf };
 }
 

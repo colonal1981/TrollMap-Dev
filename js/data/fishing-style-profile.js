@@ -61,6 +61,13 @@ export const FISHING_STYLE = {
   rigging: {
     maxLeadFt: 120,
     line: '30lb 8-strand braid + 20lb fluoro leader',
+    // THE BRAID THE DEPTHS ARE WORKED FOR (lure-knowledge.js, the sinker curve): its name and thickness. On his reels:
+    // DASEE Jaw-Lock Warrior X8 30 lb, Dark Green (his order of 2/15/2026, his screenshot 12/27: "this is what is on
+    // there now"). His Troll Master runs were on PowerPro 30 lb (0.28 mm) and 20 lb (0.23), the braid that app has: "im
+    // not actually on powerpro line... it was just what the app had to use for braid". The DASEE's thickness is not yet
+    // known; 0.28 until it is. He is looking at RUNCL Seanifeer X8 30 lb (PE #2, 0.26 mm on its chart): change this when
+    // a new line is on his reels, not before.
+    mainLine: { name: '30 lb DASEE X8 braid', mm: 0.28 },
     // Where the lures are: "they are however much line i have out minus about 5 feet... the 5 ft is how far
     // forward on the kayak the rods sit" (12/26). So a lure is (lead - 5) ft behind the boat.
     rodsForwardFt: 5,

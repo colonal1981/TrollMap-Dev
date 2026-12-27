@@ -27,7 +27,8 @@ import { ampHours, ampHoursAlong, minutesFor, metresBetween, cumulative, pointAt
          travelOrder, trimReach, riverPassFlipped, historyForModel } from './plan-candidates.js';
 import { depthWindow, lightWindowFor, leadForDepth, jigheadForSwimbait, diverSpeedOutside,
          requiresInlineWeight, changeCostFor, presentationDelta,
-         LURE_KNOWLEDGE, ratedDepthOf, gpsWindowFor, sharedSpeedWindow, CRANK_MAX_MPH } from '../data/lure-knowledge.js';
+         LURE_KNOWLEDGE, ratedDepthOf, gpsWindowFor, sharedSpeedWindow, CRANK_MAX_MPH,
+         hisLine, diverSaid } from '../data/lure-knowledge.js';
 import { castHeadOz } from '../utils/cast-head.js';
 import { JIGHEADS_OWNED_OZ, TROLLING_WEIGHTS_OWNED_OZ,
          RIGGED_TROLLING_WEIGHT_OZ, DIVER, withDiver } from '../data/tackle-inventory.js';
@@ -395,7 +396,7 @@ function capBaitDepth(rods, deploy, ceilingFt, speedMph, lureByName, runId, warn
                       + `a ${rod.lure}${rigWords} goes on ${want} ft of line`
                       + `${asked ? ` for the ${asked[0]}-${asked[1]} ft the plan asked for` : ''}, and runs `
                       + `${at.min}-${at.max} ft on it — ${DIVER.curve
-                        ? `Troll Master's numbers for the diver on your ${DIVER.curve.line} (${DIVER.curve.said})`
+                        ? `Troll Master's numbers for the diver on your ${hisLine().name} (${diverSaid(DIVER)})`
                         : `the maker's ${DIVER.divesToFt} ft on ${DIVER.atLeadFt} ft`}, `
                       + `the bait up to a leader under it (an estimate, not measured on your boat).`);
         }

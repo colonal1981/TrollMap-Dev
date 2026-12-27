@@ -62,7 +62,7 @@ import { compassOf } from '../utils/compass.js';
 import { NO_GO_SUSTAINED_MPH, NO_GO_GUST_MPH } from '../utils/wind-waves.js';
 import { isNum, num } from '../utils/num.js';
 import { depthWindow, jigheadRangeOz, trollableBaits, describeBait, LURE_KNOWLEDGE,
-         gpsWindowFor, leadForDepth, requiresInlineWeight, levelsOffFt, diverDepthFt } from '../data/lure-knowledge.js';
+         gpsWindowFor, leadForDepth, requiresInlineWeight, levelsOffFt, diverDepthFt, diverSaid, hisLine } from '../data/lure-knowledge.js';
 import { RIGGED_TROLLING_WEIGHT_OZ, JIGHEADS_OWNED_OZ, TROLLING_WEIGHTS_OWNED_OZ, TACKLE_INVENTORY, colorsOf, colorInBox,
          arigHeadsOz, trailerFits, trailersFor, colorFitsHead, ownHeadOz, TRAILER_COUNT,
          SPREADERS_OWNED, SPREADER_NAME, spreaderCarries,
@@ -3503,9 +3503,9 @@ export function diverBlock() {
   return `
 **HIS DIVER.** He has ${DIVERS_OWNED === 1 ? 'one' : DIVERS_OWNED} (${promptSafeTackleName(DIVER.name)}), bought 12/10 and not yet fished.
 His swivel snap clips to its front fin and the bait trails 4-5 ft of leader off its bottom snap. ${DIVER.curve
-  ? `On his ${DIVER.curve.line} it runs about ${Math.round(diverDepthFt(DIVER, 100))} ft on 100 ft of line and ${Math.round(diverDepthFt(DIVER, 120))} on 120, the same at ${mph}
+  ? `On his ${hisLine().name} it runs about ${Math.round(diverDepthFt(DIVER, 100))} ft on 100 ft of line and ${Math.round(diverDepthFt(DIVER, 120))} on 120, the same at ${mph}
 (Troll Master's numbers for it, which agree with the maker's ${DIVER.divesToFt} ft on ${DIVER.atLeadFt} ft of ${DIVER.lineLb} lb mono; an estimate),
-and the bait up to a leader under it. More line buys little: ${Math.round(diverDepthFt(DIVER, 173.3))} ft takes about 173 ft. On less line it runs
+and the bait up to a leader under it. More line buys little: ${diverSaid(DIVER, { withMph: false })}. On less line it runs
 shallower, and the app shortens the line to keep it off the bottom.`
   : `On ${DIVER.atLeadFt} ft of line at
 ${mph} the maker puts the diver at ${DIVER.divesToFt} ft, so the bait runs about ${DIVER.divesToFt}-${DIVER.divesToFt + 4} ft (the app's
