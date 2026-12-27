@@ -46,7 +46,7 @@ import { LURE_KNOWLEDGE, ratedDepthOf } from '../data/lure-knowledge.js';
 import { wideTurnsOnLegs, wideRing, sharedPoint, ringStartingAt, shallowestAlong } from './plan-turns.js';
 import { SAME_WAY_DEG } from './turn-spots.js';
 import { corridorOf, distanceFrom, heldLine, heldLineEased, heldEaseSteps, farTurns, turnSooner, rangeAlong, lineOf, HELD_STEP_M, HELD_MAX_TURN_DEG, BESIDE_MAX_M } from './plan-held.js';
-import { distanceFromLines, FISHED_M } from './plan-held.js';
+import { distanceFromLines, heldGraph, FISHED_M } from './plan-held.js';
 
 /**
  * An area is the water within this of the place a report names: 1.5 miles. It was 3/4 mile, and in front of Pinopolis
@@ -1305,6 +1305,13 @@ export function layAreas(o) {
     // that sweep's way out (pre.endBrg), as his nudges allow; where it cannot, it comes in as it can
     const backFrom = (line, turns, quick = false) => {
       const q = line.coords, F = q[q.length - 1], bo = backOpts(line), rev = revFrom(F);
+      // each turn's way back laid as legs once (heldGraph()); each nudge limit and heading in is then the search alone
+      const graphs = new Map();
+      const graphOf = (t, minLegM) => {
+        const k = `${turns.indexOf(t)}|${minLegM}`;
+        if (!graphs.has(k)) graphs.set(k, heldGraph([t.at, ...rev.slice(1)], { ...bo, minLegM }));
+        return graphs.get(k);
+      };
       for (const endBrg of pre.endBrg != null && !quick ? [pre.endBrg, null] : [null]) {
         for (const [deg, minLegM] of quick ? heldEaseSteps(ho).slice(0, 1) : heldEaseSteps(ho)) {
           // a quick try (a sooner turn) lays the way back from his usual and his widest turn only: each is a search
@@ -1315,7 +1322,8 @@ export function layAreas(o) {
               // the way back goes on from the half circle's end on its heading, a nudge at most
               const a0 = t.arc.length > 1 ? t.arc[t.arc.length - 2] : F, a1 = t.arc[t.arc.length - 1];
               const startBrg = Math.atan2((a1[0] - a0[0]) * mPerDegLon(a0[1]), (a1[1] - a0[1]) * M_PER_DEG_LAT);
-              const r = heldLine([t.at, ...rev.slice(1)], { ...bo, startBrg, endBrg, maxTurnDeg: deg, minLegM });
+              const g = graphOf(t, minLegM);
+              const r = g ? g.solve({ ...bo, startBrg, endBrg, maxTurnDeg: deg, minLegM }) : null;
               if (r && (!best || r.inRange > best.r.inRange)) best = { r, t };
             }
             if (best) return { back: { ...best.r, maxTurnDeg: deg }, ft: best.t };

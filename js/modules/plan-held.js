@@ -146,8 +146,14 @@ export function corridorOf(daFeatures, lines, o = {}) {
     }
   }
   const at = (arr, p) => { const c = G.cellOf(p); return c < 0 ? NaN : arr[c]; };
-  return { G, depthAt: (p) => at(d, p), shallowAt: (p) => at(low, p) };
+  return { G, depthAt: onGrid((p) => at(d, p), G, d), shallowAt: onGrid((p) => at(low, p), G, low) };
 }
+
+/**
+ * A lookup that reads one cell of `G`: it carries the grid and its cells, so heldGraph() reads a point's cell once for all
+ * of them instead of once each (12/27: laying a day spent most of its time in these lookups). The same numbers either way.
+ */
+function onGrid(fn, G, cells) { fn.G = G; fn.cells = cells; return fn; }
 
 /** distanceFrom() for several lines at once: the nearest of them. {distAt} (12/27, for `avoid`). */
 export function distanceFromLines(C, lines, maxM = FISHED_M + 25) {
@@ -175,7 +181,7 @@ export function distanceFromLines(C, lines, maxM = FISHED_M + 25) {
       }
     }
   }
-  return { distAt: (p) => { const c = G.cellOf(p); return c < 0 ? Infinity : dist[c]; } };
+  return { distAt: onGrid((p) => { const c = G.cellOf(p); return c < 0 ? Infinity : dist[c]; }, G, dist) };
 }
 
 /**
@@ -205,7 +211,7 @@ export function distanceFrom(C, line, maxM = BESIDE_MAX_M + 50) {
       }
     }
   }
-  return { distAt: (p) => { const c = G.cellOf(p); return c < 0 ? Infinity : dist[c]; } };
+  return { distAt: onGrid((p) => { const c = G.cellOf(p); return c < 0 ? Infinity : dist[c]; }, G, dist) };
 }
 
 /**
@@ -255,12 +261,22 @@ function crossTest(line) {
  * line of legs that long and nudges that small stays off water shallower than the floor.
  */
 export function heldLine(spine, o) {
+  const g = heldGraph(spine, o);
+  return g ? g.solve(o) : null;
+}
+
+/**
+ * THE HELD LINE'S LEGS, LAID ONCE: every leg the line could be made of between `spine`'s stations, with what each costs
+ * (as heldLine()), and `solve(so)`: the line through them at so's nudge limit (maxTurnDeg) with so's startBrg, endBrg,
+ * endBrgSoft and nudgeCostPerDegM, which the legs do not depend on. So a line tried again at an eased nudge limit, or
+ * coming in another way, is the search alone (12/27: each eased try had laid and costed every leg again, and laying a
+ * day spent most of its time there). null where the spine is too short to lay.
+ */
+export function heldGraph(spine, o) {
   if (!Array.isArray(spine) || spine.length < 2) return null;
   const [lo, hi] = o.rangeFt;
   const floor = o.floorFt;
   const minLeg = o.minLegM || HELD_MIN_LEG_M;
-  const maxTurn = ((o.maxTurnDeg || HELD_MAX_TURN_DEG) * Math.PI) / 180;
-  const perDeg = o.nudgeCostPerDegM != null ? o.nudgeCostPerDegM : HELD_NUDGE_COST_PER_DEG_M;
   const stationM = HELD_STATION_M, maxLegM = o.maxLegM || HELD_MAX_LEG_M, offsets = ACROSS_OFFSETS;
   // read once: the leg search below asks these millions of times, of option objects of many shapes
   const depthAt = o.depthAt, shallowAt = o.shallowAt, beside = o.beside || null, meetAt = o.meetAt || null;
@@ -339,6 +355,42 @@ export function heldLine(spine, o) {
     }
     return out;
   };
+  // The same, where every lookup reads one cell of the same grid (onGrid()): the point's cell found once for them all,
+  // the same numbers in the same order
+  const G0 = depthAt && depthAt.G;
+  const sameGrid = (f) => !!(f && f.G === G0 && f.cells);
+  const fast = !!G0 && sameGrid(depthAt) && sameGrid(shallowAt) && (!beside || sameGrid(beside.distAt))
+    && (!avoid || sameGrid(avoid.distAt));
+  const legCostFast = (u, v) => {
+    const A = nodes[u], B = nodes[v];
+    const m = metres(A.p, B.p), n = Math.max(1, Math.ceil(m / HELD_SAMPLE_M)), step = m / n;
+    const ax = A.p[0], ay = A.p[1], dx = B.p[0] - ax, dy = B.p[1] - ay;
+    const gW = G0.bbox[0], gS = G0.bbox[1], gdLon = G0.dLon, gdLat = G0.dLat, gw = G0.w, gh = G0.h;
+    const dArr = depthAt.cells, lowArr = shallowAt.cells;
+    const bArr = beside ? beside.distAt.cells : null, aArr = avoid ? avoid.distAt.cells : null;
+    let out = 0;
+    for (let t = 0; t <= n; t++) {
+      const x = ax + (dx * t) / n, y = ay + (dy * t) / n;
+      const i = Math.floor((x - gW) / gdLon), j = Math.floor((y - gS) / gdLat);
+      const c = i < 0 || j < 0 || i >= gw || j >= gh ? -1 : j * gw + i;
+      const endPt = t === 0 || t === n;
+      const isEnd = (t === 0 && A.fixed) || (t === n && B.fixed);
+      if (!isEnd && !((c < 0 ? NaN : lowArr[c]) >= floor)) return null;
+      const w = endPt ? step / 2 : step;
+      const d = c < 0 ? NaN : dArr[c];
+      if (!(d >= lo && d <= hi)) out += w * (1 + (Number.isFinite(d) ? (d < lo ? lo - d : d - hi) : HELD_OFF_FT) / HELD_OFF_FT);
+      if (beside) {
+        const dd = c < 0 ? Infinity : bArr[c];
+        if (dd > BESIDE_MAX_M) out += w;
+        else if (meetAt && dd < HELD_APART_M && metres([x, y], meetAt) > HELD_APART_M) out += w * (1 + (HELD_APART_M - dd) / HELD_APART_STEP_M);
+      }
+      if (avoid) {
+        const df = c < 0 ? Infinity : aArr[c];
+        if (df < FISHED_M) out += w * (1 + (FISHED_M - df) / FISHED_M);
+      }
+    }
+    return out;
+  };
   // A leg that touches `noCross` anywhere but at this line's own last point (where a way back meets the way out's start)
   const crossesIt = o.noCross && o.noCross.length > 1 ? crossTest(o.noCross) : null;
   const edges = [], into = nodes.map(() => []);
@@ -346,6 +398,9 @@ export function heldLine(spine, o) {
   const maxSt = Math.max(minSt, Math.floor(maxLegM / stM + 1e-9));
   for (let u = 0; u < nodes.length; u++) {
     const iu = nodes[u].i;
+    // a point no leg comes to from the start (every leg into it starts at an earlier station, all laid by now) is on no
+    // line: the legs out of it are not laid or costed (12/27, the same line sooner where the water is cut off)
+    if (iu > 0 && !into[u].length) continue;
     for (let j = iu + 1; j <= nS; j++) {
       const dSt = j - iu;
       if (dSt > maxSt) break;
@@ -353,57 +408,73 @@ export function heldLine(spine, o) {
       if (dSt < minSt && j !== nS && j !== iVia) continue;
       for (const v of byStation[j]) {
         if (crossesIt && crossesIt(nodes[u].p, nodes[v].p, j === nS, iu === 0)) continue;
-        const c = legCost(u, v);
+        const c = fast ? legCostFast(u, v) : legCost(u, v);
         if (c == null) continue;
         into[v].push(edges.length);
         edges.push({ u, v, c, brg: bearingOf(nodes[u].p, nodes[v].p) });
       }
     }
   }
-  // The least out of the range with no nudge over the limit, each nudge costing HELD_NUDGE_COST_PER_DEG_M a degree of it.
-  const best = new Float64Array(edges.length).fill(Infinity), from = new Int32Array(edges.length).fill(-1);
   const order = edges.map((_, e) => e).sort((x, y) => nodes[edges[x].u].i - nodes[edges[y].u].i);
-  for (const e of order) {
-    const E = edges[e];
-    if (nodes[E.u].i === 0) {
-      if (o.startBrg != null && angDiff(E.brg, o.startBrg) > maxTurn) continue;   // goes on from the turn, a nudge at most
-      best[e] = E.c;
-      continue;
+  const maxIn = into.reduce((a, l) => Math.max(a, l.length), 0);
+  const inBest = new Float64Array(maxIn), inBrg = new Float64Array(maxIn), inIdx = new Int32Array(maxIn);
+  // The least out of the range with no nudge over the limit, each nudge costing HELD_NUDGE_COST_PER_DEG_M a degree of it.
+  const solve = (so) => {
+    const maxTurn = ((so.maxTurnDeg || HELD_MAX_TURN_DEG) * Math.PI) / 180;
+    const perDeg = so.nudgeCostPerDegM != null ? so.nudgeCostPerDegM : HELD_NUDGE_COST_PER_DEG_M;
+    const best = new Float64Array(edges.length).fill(Infinity), from = new Int32Array(edges.length).fill(-1);
+    // the legs into a point that can be reached, read once for all the legs out of it (every leg in starts at an earlier
+    // station, so all are settled by then), in the same order: the same line, without asking each leg in again each time
+    let cu = -1, nIn = 0;
+    for (const e of order) {
+      const E = edges[e];
+      if (nodes[E.u].i === 0) {
+        if (so.startBrg != null && angDiff(E.brg, so.startBrg) > maxTurn) continue;   // goes on from the turn, a nudge at most
+        best[e] = E.c;
+        continue;
+      }
+      if (E.u !== cu) {
+        cu = E.u; nIn = 0;
+        for (const f of into[cu]) {
+          if (!(best[f] < Infinity)) continue;
+          inBest[nIn] = best[f]; inBrg[nIn] = edges[f].brg; inIdx[nIn] = f; nIn++;
+        }
+      }
+      for (let q = 0; q < nIn; q++) {
+        const dA = angDiff(inBrg[q], E.brg);
+        if (dA > maxTurn) continue;
+        const v = inBest[q] + E.c + (perDeg * dA * 180) / Math.PI;
+        if (v < best[e]) { best[e] = v; from[e] = inIdx[q]; }
+      }
     }
-    for (const f of into[E.u]) {
-      if (!(best[f] < Infinity)) continue;
-      const dA = angDiff(edges[f].brg, E.brg);
-      if (dA > maxTurn) continue;
-      const v = best[f] + E.c + (perDeg * dA * 180) / Math.PI;
-      if (v < best[e]) { best[e] = v; from[e] = f; }
+    const endOf = (brg) => {
+      let end = -1;
+      for (const e of into[byStation[nS][0]]) {
+        if (brg != null && angDiff(edges[e].brg, brg) > maxTurn) continue;
+        if (best[e] < Infinity && (end < 0 || best[e] < best[end])) end = e;
+      }
+      return end;
+    };
+    // where none comes in within the nudge limit of endBrg and the caller said so (endBrgSoft), the best that comes in at all:
+    // the same search, not a second one
+    let end = endOf(so.endBrg);
+    if (end < 0 && so.endBrg != null && so.endBrgSoft) end = endOf(null);
+    if (end < 0) return null;
+    const chain = [];
+    for (let e = end; e >= 0; e = from[e]) chain.push(e);
+    chain.reverse();
+    // the line's points, one leg where it goes straight on (a fine grid lays a long leg in pieces)
+    const pts = [nodes[edges[chain[0]].u], ...chain.map((e) => nodes[edges[e].v])];
+    const kept = [pts[0]];
+    for (let k = 1; k < pts.length - 1; k++) {
+      const prev = kept[kept.length - 1], cur = pts[k], next = pts[k + 1];
+      if (!cur.fixed && angDiff(bearingOf(prev.p, cur.p), bearingOf(cur.p, next.p)) < (0.5 * Math.PI) / 180) continue;
+      kept.push(cur);
     }
-  }
-  const endOf = (brg) => {
-    let end = -1;
-    for (const e of into[byStation[nS][0]]) {
-      if (brg != null && angDiff(edges[e].brg, brg) > maxTurn) continue;
-      if (best[e] < Infinity && (end < 0 || best[e] < best[end])) end = e;
-    }
-    return end;
+    kept.push(pts[pts.length - 1]);
+    return lineOf(kept.map((q) => q.p), o);
   };
-  // where none comes in within the nudge limit of endBrg and the caller said so (endBrgSoft), the best that comes in at all:
-  // the same search, not a second one
-  let end = endOf(o.endBrg);
-  if (end < 0 && o.endBrg != null && o.endBrgSoft) end = endOf(null);
-  if (end < 0) return null;
-  const chain = [];
-  for (let e = end; e >= 0; e = from[e]) chain.push(e);
-  chain.reverse();
-  // the line's points, one leg where it goes straight on (a fine grid lays a long leg in pieces)
-  const pts = [nodes[edges[chain[0]].u], ...chain.map((e) => nodes[edges[e].v])];
-  const kept = [pts[0]];
-  for (let k = 1; k < pts.length - 1; k++) {
-    const prev = kept[kept.length - 1], cur = pts[k], next = pts[k + 1];
-    if (!cur.fixed && angDiff(bearingOf(prev.p, cur.p), bearingOf(cur.p, next.p)) < (0.5 * Math.PI) / 180) continue;
-    kept.push(cur);
-  }
-  kept.push(pts[pts.length - 1]);
-  return lineOf(kept.map((q) => q.p), o);
+  return { solve };
 }
 
 /** A line of points as a held line: {coords, lengthM, headings (true degrees), legsM, inRange, shallowestFt}. */
@@ -477,8 +548,12 @@ export function heldEaseSteps(o = {}) {
  * A HELD LINE WITH THE NUDGE LIMIT EASED where none fits at his own: 30, then 45, then 60 degrees. A line that needs more than that is not a held line, and the caller lays the day the old way there.
  */
 export function heldLineEased(spine, o) {
+  // the legs laid once for each shortest leg the steps use (heldGraph()), the search alone at each nudge limit
+  const graphs = new Map();
   for (const [deg, minLegM] of heldEaseSteps(o)) {
-    const r = heldLine(spine, { ...o, maxTurnDeg: deg, minLegM });
+    if (!graphs.has(minLegM)) graphs.set(minLegM, heldGraph(spine, { ...o, minLegM }));
+    const g = graphs.get(minLegM);
+    const r = g ? g.solve({ ...o, maxTurnDeg: deg, minLegM }) : null;
     if (r) return { ...r, maxTurnDeg: deg };
   }
   return null;
