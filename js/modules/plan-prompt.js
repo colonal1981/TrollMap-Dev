@@ -3463,7 +3463,8 @@ trails 5-6 ft of 25 lb fluoro off the long arm. A spoon, a bucktail or a paddle-
 crankbait or an A-rig ("haven't tried cranks yet"). It takes that bait deeper on the same line and speed, so it is one
 more way to reach fish at 25 ft and deeper besides slowing down. To run one, add \`"spreader": true\` to that troll
 rod, say in \`runsDepthFt\` where you want the bait, and leave the weight and the lead to the app. At most
-${SPREADERS_OWNED} rods.
+${SPREADERS_OWNED} rods. A spreader rides a swivel-snap rod (${SNAP_RODS.join(' or ')}), and so do an A-rig, the diver and a
+spoon's trolling weight: he has ${SNAP_RODS.length} snap rods, so at most ${SNAP_RODS.length} of those are rigged at once.
 `;
 }
 
@@ -3537,9 +3538,13 @@ export function seatRods(rods, connOf, firstOf = null, weightOf = null, stayOf =
     // A BAIT BEHIND THE DIVER (12/10) is seated by the diver, not by itself: his swivel snap clips to the diver's front fin
     // and the bait, a crankbait included, is tied to the leader behind it -- "I already have 2 swivel snap rods so it
     // could just attach to one of them", "just like I do the trolling weights". So it ranks with a weight rig.
-    const c = r.diver ? 'snap' : (connOf ? connOf(r.lure) : null);
-    return { rod: r, tie: c === 'tie', first: c !== 'tie' && !r.diver && !!(firstOf && firstOf(r.lure)),
-             weight: c !== 'tie' && (!!r.diver || !!(weightOf && weightOf(r.lure))),
+    // A BAIT ON A SPREADER the same: his main line's swivel snap takes the spreader's top swivel and the bait is tied to
+    // its long arm. Ryan, 11/29: "r5 and r6 are just snaps so they can be whatever... the a-rig and spreader rig work just
+    // fine there"; 12/27, of a plan that put the bucktail's spreader on R3: "the spreader doesn't go on the rod it picked
+    // it goes on a snap rod".
+    const c = (r.diver || r.spreader) ? 'snap' : (connOf ? connOf(r.lure) : null);
+    return { rod: r, tie: c === 'tie', first: c !== 'tie' && !r.diver && !r.spreader && !!(firstOf && firstOf(r.lure)),
+             weight: c !== 'tie' && (!!r.diver || !!r.spreader || !!(weightOf && weightOf(r.lure))),
              stay: stayOf ? stayOf(r) : null };
   });
 
@@ -3575,6 +3580,9 @@ export function seatRods(rods, connOf, firstOf = null, weightOf = null, stayOf =
     if (!n.stay) continue;
     const pool = ROD_RIG[n.stay] === 'snap' ? freeSnap : freeFluoro;
     if (n.tie && ROD_RIG[n.stay] === 'snap') continue;
+    // Nor does a bait the plan puts behind the diver, a spreader or a weight stay on the leader rod it is tied to: it comes
+    // off that leader either way, and what is ahead of it rides a snap.
+    if (n.weight && ROD_RIG[n.stay] !== 'snap') continue;
     const i = pool.indexOf(n.stay);
     if (i === -1) continue;
     pool.splice(i, 1);
@@ -3589,6 +3597,7 @@ export function seatRods(rods, connOf, firstOf = null, weightOf = null, stayOf =
                   + 'runs an A-rig on a swivel snap');
     } else if (n.weight && n.seat && ROD_RIG[n.seat] !== 'snap') {
       problems.push(`${n.rod.lure} is on a leader rod (${n.seat}): ${n.rod.diver ? 'the diver ahead of it clips to'
+                                                                              : n.rod.spreader ? 'the spreader ahead of it clips to'
                                                                               : 'its inline weight rides'} a swivel `
                   + 'snap, and both snap rods are taken');
     }
