@@ -61,6 +61,24 @@ describe('the fish depth over the water the day is laid on', () => {
     assert.deepEqual(fishOverHisWater(d, null), BITES);
   });
 
+  // "I want to aim at stripers" (12/27), by his own rule: "suspended fish more than 10-15ft off the bottom"
+  it('with fish 10 ft or more off the bottom over that water, the baits go to those, and the rest are said', () => {
+    const UP = [...FISH, [41, 29, 12], [46, 31, 20], [47, 34, 6]];
+    const hu = hisFishWater([trip('2026-12-26', MILES, UP)], { lakeName: 'Lake Moultrie', when: '2026-12-30', lakeOf });
+    assert.equal(hu.upFt, 10);
+    assert.equal(hu.up.fishN, 38);
+    assert.deepEqual(hu.up.fishFt, [29, 31]);   // 12 at 29, 20 at 31, 6 at 34
+    const d = fishOverHisWater(BITES, hu, { species: 'Striped Bass' });
+    assert.deepEqual(d.band, hu.up.fishFt);
+    assert.match(d.sonarNote, /any suspended fish more than 10-15ft off the bottom/);
+    assert.match(d.sonarNote, /The 38 fish 10 ft or more off the bottom over that water were 29-31 ft deep/);
+    assert.match(d.sonarNote, /the rest sat within 10 ft of the bottom/);
+    assert.match(d.sourceQuote, /38 fish 10 ft or more off the bottom over 35-50 ft of water/);
+    // none that far up: every fish, as before
+    assert.equal(h.up, null);
+    assert.deepEqual(fishOverHisWater(BITES, h, { species: 'Striped Bass' }).band, h.fishFt);
+  });
+
   it('the Water tab aims the day with it where it lays the day over his water', () => {
     const ui = readFileSync(new URL('../js/modules/plan-water-ui.js', import.meta.url), 'utf8');
     assert.match(ui, /T\.areaDay\.hisWater = his \? \{ \.\.\.his, reportsWaterFt: reportsWater \} : null;\s*\n(?:\s*\/\/[^\n]*\n)*\s*T\.depth = fishOverHisWater\(T\.depth, his, \{ species: T\.species \}\);/);

@@ -645,9 +645,16 @@ const quantile = (xs, p) => {
   const i = (s.length - 1) * p, a = Math.floor(i), b = Math.ceil(i);
   return s[a] + (s[b] - s[a]) * (i - a);
 };
-function fishDepthOver(every, waterFt) {
-  const over = every.filter(([w]) => w >= waterFt[0] && w < waterFt[1]);
-  if (!over.length) return {};
+//
+// AND THE ONES HIS OWN RULE CALLS STRIPERS. Ryan, 12/26: "any suspended fish more than 10-15ft off the bottom and fairly
+// large arches are probably stripers... But that is just Ryan's guess"; 12/27, shown that more than half the fish over
+// that water sat within 10 ft of the bottom: "i happen to think i will catch catfish with this plan", then "I want to
+// aim at stripers". Nothing published tells the two apart on his kind of sonar (checked 12/27); his one striper with the
+// sonar on it came off an edge under a few fish 17-32 ft down, his blue cat over a flat 45 ft bottom under a crowd mostly
+// within 10 ft of it. So the baits go to the fish 10 ft or more off the bottom, the low end of his 10-15.
+export const STRIPER_UP_FT = 10;
+function depthStats(over, waterFt) {
+  if (!over.length) return null;
   const depths = over.map(([, f]) => f);
   const byWater = [];
   for (let w = waterFt[0]; w < waterFt[1]; w += FISH_BAND_FT) {
@@ -662,6 +669,13 @@ function fishDepthOver(every, waterFt) {
     offBottomFt: Math.round(quantile(over.map(([w, f]) => w - f), 0.5)),
     fishByWater: byWater,
   };
+}
+function fishDepthOver(every, waterFt) {
+  const over = every.filter(([w]) => w >= waterFt[0] && w < waterFt[1]);
+  const all = depthStats(over, waterFt);
+  if (!all) return {};
+  const up = depthStats(over.filter(([w, f]) => w - f >= STRIPER_UP_FT), waterFt);
+  return { ...all, upFt: STRIPER_UP_FT, up };
 }
 
 /**
@@ -681,14 +695,25 @@ export function fishOverHisWater(depth, h, { species } = {}) {
   const bites = base && base.fishDepthFrom === 'his-sonar' && base.fromBites && Array.isArray(base.band)
     ? ` His ${sp} bites came higher, on the shallower edge: ${base.sourceQuote || `${base.band[0]}-${base.band[1]} ft`}.`
     : '';
+  // The fish his rule calls stripers, 10 ft or more off the bottom, when there are any; else every fish.
+  const s = h.up && Array.isArray(h.up.fishFt) ? h.up : null;
+  const aim = s || h;
+  const byUp = s ? (s.fishByWater || []).map((b) => `over ${b.from}-${b.to} ft of water ${b.fishFt[0]}-${b.fishFt[1]} ft (${b.n})`)
+    .join('; ') : '';
   const note = `HIS OWN SONAR on this water, his ${trips} here this time of year (${days}): the day is laid over `
     + `${h.waterFt[0]}-${h.waterFt[1]} ft of water, where they showed the most fish his lures reach, and over that water the `
     + `middle half of the ${h.fishN} fish they showed were ${h.fishFt[0]}-${h.fishFt[1]} ft deep (median ${h.fishMidFt}), `
     + `about ${h.offBottomFt} ft off the bottom, so deeper over deeper water${by ? ` (${by})` : ''}. Every fish counted by the `
-    + `arch, catfish included.${bites} Put the baits where these fish are over the water each leg is on.`;
+    + `arch, catfish included.`
+    + (s ? ` His own rule for stripers on his sonar: "any suspended fish more than 10-15ft off the bottom and fairly large `
+      + `arches are probably stripers". The ${s.fishN} fish ${h.upFt} ft or more off the bottom over that water were `
+      + `${s.fishFt[0]}-${s.fishFt[1]} ft deep (median ${s.fishMidFt})${byUp ? ` (${byUp})` : ''}; the rest sat within 10 ft of the `
+      + `bottom, where most of the crowd over his 12/21 blue catfish was. Aim the baits at the ${s.fishFt[0]}-${s.fishFt[1]} ft `
+      + `fish.` : '')
+    + `${bites} Put the baits where these fish are over the water each leg is on.`;
   return {
     ...(base || {}),
-    band: [h.fishFt[0], h.fishFt[1]],
+    band: [aim.fishFt[0], aim.fishFt[1]],
     basis: `your own sonar on your ${trips} here this time of year (${days}) -- the fish over the ${h.waterFt[0]}-`
       + `${h.waterFt[1]} ft of water this day is laid on`,
     generic: false,
@@ -697,8 +722,8 @@ export function fishOverHisWater(depth, h, { species } = {}) {
     fromBites: null,
     holding: (base && base.holding) || 'suspended',
     waterDepthFt: [h.waterFt[0], h.waterFt[1]],
-    sourceQuote: `${days}: ${h.fishN} fish over ${h.waterFt[0]}-${h.waterFt[1]} ft of water, middle half `
-      + `${h.fishFt[0]}-${h.fishFt[1]} ft deep`,
+    sourceQuote: `${days}: ${aim.fishN} fish ${s ? `${h.upFt} ft or more off the bottom ` : ''}over ${h.waterFt[0]}-`
+      + `${h.waterFt[1]} ft of water, middle half ${aim.fishFt[0]}-${aim.fishFt[1]} ft deep`,
     sonarNote: note,
     overHisWater: true,
     before: base || null,
