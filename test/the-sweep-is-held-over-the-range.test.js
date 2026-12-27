@@ -148,7 +148,10 @@ test('an area\'s sweeps go out over the shallower part of the reports\' water an
     const [out, back] = l.legs;
     assert.deepEqual([out.half, back.half], ['out', 'back']);
     assert.ok(out.held.shallowestFt >= 30 && back.held.shallowestFt >= 30, `${out.held.shallowestFt} / ${back.held.shallowestFt}`);
-    assert.ok(out.held.inRange >= 0.6 && back.held.inRange >= 0.6, `${out.held.inRange} / ${back.held.inRange}`);
+    // the first sweep each way holds each half over its part of the range; a sweep to new water (12/27, `fresh`) is kept
+    // off the water those trolled, so it is held to the day's own first sweeps instead (NEW_IN_RANGE, plan-areas.js)
+    if (!l.sweep.fresh) assert.ok(out.held.inRange >= 0.6 && back.held.inRange >= 0.6, `${out.held.inRange} / ${back.held.inRange}`);
+    else assert.ok((out.held.inRange * out.lengthM + back.held.inRange * back.lengthM) / (out.lengthM + back.lengthM) >= 0.8 * 0.6, `new water ${out.held.inRange} / ${back.held.inRange}`);
     // side by side: the way back's held line (after its half circle) never on the way out, but where it comes in
     const bc = back.coords.slice(0, -1).filter((p) => metres(p, out.coords[0]) > 200);
     assert.ok(bc.every((p) => outside(p, out.coords) > 1), 'the way back touches the way out');

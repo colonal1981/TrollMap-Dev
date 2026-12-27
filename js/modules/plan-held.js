@@ -101,6 +101,14 @@ export const HELD_OFF_FT = 5;
  */
 export const HELD_APART_M = 10;
 export const HELD_APART_STEP_M = 10;
+/**
+ * WATER A SWEEP BEFORE IT TROLLED TODAY (12/27). Ryan, of a Moultrie day that went round the same two sweeps three times:
+ * "there is so much more water that is in the correct depth bands that it makes 0 sense to repeat water", and on 11/6,
+ * "i think for trolling by the dam we could find some more loops instead of just repeating the same exact ones". A held
+ * line given `avoid` counts water nearer than this to a line already trolled as off the range, the more the nearer.
+ * Mine: half his 153 m between passes (plan-turns.js ACROSS_M).
+ */
+export const FISHED_M = 75;
 
 const M_PER_DEG_LAT = 110540.0;
 const mPerDegLon = (lat) => 111320.0 * Math.cos((lat * Math.PI) / 180);
@@ -139,6 +147,35 @@ export function corridorOf(daFeatures, lines, o = {}) {
   }
   const at = (arr, p) => { const c = G.cellOf(p); return c < 0 ? NaN : arr[c]; };
   return { G, depthAt: (p) => at(d, p), shallowAt: (p) => at(low, p) };
+}
+
+/** distanceFrom() for several lines at once: the nearest of them. {distAt} (12/27, for `avoid`). */
+export function distanceFromLines(C, lines, maxM = FISHED_M + 25) {
+  // one field for them all, so a lookup is one read however many lines the day has
+  const { G } = C, { w, h, cellM } = G;
+  const dist = new Float32Array(w * h).fill(Infinity);
+  const r = Math.ceil(maxM / cellM);
+  for (const line of (lines || []).filter((l) => Array.isArray(l) && l.length > 1)) {
+    for (let k = 1; k < line.length; k++) {
+      const a = line[k - 1], b = line[k], n = Math.max(1, Math.ceil(metres(a, b) / cellM));
+      for (let t = 0; t <= n; t++) {
+        const c = G.cellOf([a[0] + ((b[0] - a[0]) * t) / n, a[1] + ((b[1] - a[1]) * t) / n]);
+        if (c < 0) continue;
+        const ci = c % w, cj = (c - ci) / w;
+        for (let dj = -r; dj <= r; dj++) {
+          const j = cj + dj;
+          if (j < 0 || j >= h) continue;
+          for (let di = -r; di <= r; di++) {
+            const i = ci + di;
+            if (i < 0 || i >= w) continue;
+            const dm = Math.hypot(di, dj) * cellM;
+            if (dm <= maxM && dm < dist[j * w + i]) dist[j * w + i] = dm;
+          }
+        }
+      }
+    }
+  }
+  return { distAt: (p) => { const c = G.cellOf(p); return c < 0 ? Infinity : dist[c]; } };
 }
 
 /**
@@ -227,6 +264,7 @@ export function heldLine(spine, o) {
   const stationM = HELD_STATION_M, maxLegM = o.maxLegM || HELD_MAX_LEG_M, offsets = ACROSS_OFFSETS;
   // read once: the leg search below asks these millions of times, of option objects of many shapes
   const depthAt = o.depthAt, shallowAt = o.shallowAt, beside = o.beside || null, meetAt = o.meetAt || null;
+  const avoid = o.avoid || null;
   const cum = [0];
   for (let k = 1; k < spine.length; k++) cum.push(cum[k - 1] + metres(spine[k - 1], spine[k]));
   const total = cum[cum.length - 1];
@@ -292,6 +330,11 @@ export function heldLine(spine, o) {
         const dd = beside.distAt(p);
         if (dd > BESIDE_MAX_M) out += w;
         else if (meetAt && dd < HELD_APART_M && metres(p, meetAt) > HELD_APART_M) out += w * (1 + (HELD_APART_M - dd) / HELD_APART_STEP_M);
+      }
+      // water an earlier sweep trolled today: off the range, the more the nearer (FISHED_M, 12/27)
+      if (avoid) {
+        const df = avoid.distAt(p);
+        if (df < FISHED_M) out += w * (1 + (FISHED_M - df) / FISHED_M);
       }
     }
     return out;

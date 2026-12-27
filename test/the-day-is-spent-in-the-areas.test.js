@@ -89,7 +89,8 @@ test('each place is an area, measured by water from the ramp; the near one has n
   assert.ok(far.acres > 0 && near.acres > 0);
   for (const a of DAY.areas) {
     assert.ok(a.laps.length >= 1);
-    for (const l of a.laps) assert.ok(l.minutes > 10 && l.minutes <= 130, `${a.name} loop ${l.lineFt}: ${l.minutes} min`);
+    // a sweep to new water may reach half a sweep farther (12/27, NEW_SWEEPS_EACH_WAY): its bound is half again
+    for (const l of a.laps) assert.ok(l.minutes > 10 && l.minutes <= (l.sweep && l.sweep.fresh ? 195 : 130), `${a.name} loop ${l.lineFt}: ${l.minutes} min`);
   }
 });
 
@@ -106,14 +107,20 @@ test('an area is 1.5 miles round the place, and its day is sweeps from where the
     assert.ok(metres(l.start, far.entry) < 900 && metres(l.end, far.entry) < 900, `${l.sweep.arm} ${l.lineFt}`);
     assert.ok(Array.isArray(l.sweep.farEnd) && l.sweep.outM > 600);
   }
-  // no two sweeps the same water, and one way, then the other
-  const keyOf = (l) => l.sweep.arm;
+  // no two sweeps the same water (since 12/27 an arm may have more than one, each to new water: `fresh`), one way then the
+  // other to start, and no sweep gone round again while one to new water is left unfished (his 12/27: "it makes 0 sense to
+  // repeat water")
+  const keyOf = (l) => `${l.sweep.arm}${l.sweep.fresh || 0}`;
   assert.equal(new Set(far.laps.map(keyOf)).size, far.laps.length);
   const op = DAY.options.find((o) => o.label === 'Far Flats all day');
   const step = op.steps.find((x) => x.kind === 'area');
   const arms = step.lapList.map((l) => l.sweep.arm);
-  if (new Set(far.laps.map((l) => l.sweep.arm)).size === 2) {
-    for (let k = 1; k < arms.length; k++) assert.notEqual(arms[k], arms[k - 1], arms.join());
+  if (new Set(far.laps.map((l) => l.sweep.arm)).size === 2 && arms.length > 1) assert.notEqual(arms[1], arms[0], arms.join());
+  const seen = new Set();
+  for (const l of step.lapList) {
+    const k = keyOf(l);
+    if (seen.has(k) && !l.sweep.short) assert.ok(far.laps.every((x) => seen.has(keyOf(x))), `${k} gone round again before new water: ${step.lapList.map(keyOf).join()}`);
+    seen.add(k);
   }
   // the laps are the sweeps one way and the other, the last turned sooner where the day had time left (shortSweep())
   assert.ok(step.lapList.every((l) => far.laps.includes(l) || (l.sweep && l.sweep.short)), 'sweeps, or the last turned sooner');

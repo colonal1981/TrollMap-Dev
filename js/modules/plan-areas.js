@@ -46,6 +46,7 @@ import { LURE_KNOWLEDGE, ratedDepthOf } from '../data/lure-knowledge.js';
 import { wideTurnsOnLegs, wideRing, sharedPoint, ringStartingAt, shallowestAlong } from './plan-turns.js';
 import { SAME_WAY_DEG } from './turn-spots.js';
 import { corridorOf, distanceFrom, heldLine, heldLineEased, heldEaseSteps, farTurns, turnSooner, rangeAlong, lineOf, HELD_STEP_M, HELD_MAX_TURN_DEG, BESIDE_MAX_M } from './plan-held.js';
+import { distanceFromLines, FISHED_M } from './plan-held.js';
 
 /**
  * An area is the water within this of the place a report names: 1.5 miles. It was 3/4 mile, and in front of Pinopolis
@@ -95,6 +96,29 @@ export const LAP_OUT_M = 1700;
 export const SWEEP_OUT_M = 2500;
 /** "Go farther" at a far end: this much more of the same line before it turns. */
 export const SWEEP_FARTHER_M = 1500;
+/**
+ * NEW WATER BEFORE ANY IS GONE ROUND AGAIN (12/27, sweepsFrom()): after the first sweep each way, up to this many more each
+ * way, each kept off the water the day already trolled (plan-held.js FISHED_M), and kept only where at least
+ * NEW_WATER_SHARE of it is new. Each round may reach half a sweep's length farther than the last, so the near water is
+ * swept first. All mine: two more each way is about as much as a day holds (and each costs seconds to lay); half new is the 11/6 loops' rule ("The
+ * nearest loop with half its water new is fished next").
+ */
+export const NEW_SWEEPS_EACH_WAY = 2;
+/** Where the lines go in, the stretch every sweep leaves and comes back by: not counted as new water or old (mine). */
+export const HUB_M = 400;
+export const NEW_WATER_SHARE = 0.5;
+/**
+ * ...and held over the range at least this share of what the day's first sweeps hold (the least of them), by length.
+ * Mine: on Moultrie from Short Stay the first sweep south-west holds about half its length over 35-50 ft, so a fixed bar
+ * would have barred every sweep there; a sweep pushed off onto other water (one held a fifth on its way back) is not new
+ * water worth having.
+ */
+export const NEW_IN_RANGE = 0.8;
+/** The frame of a sweep to new water: water already trolled costs this many times its own (mine). */
+export const FISHED_COST = 4;
+/** Far ends tried for each new sweep, each this far from the last tried (both mine). */
+export const FAR_TRIES = 2;
+export const SKIP_FAR_M = 400;
 /** The line is followed this far round from where the lines go in (further where one of his turn spots is). */
 const SWEEP_R_M = SWEEP_OUT_M + SWEEP_FARTHER_M + 500;
 /**
@@ -1251,6 +1275,8 @@ export function layAreas(o) {
     const C = corridorFor([spine, ...(pre.out ? [pre.out.coords] : []), ...(pre.over ? [[pre.over, pre.over]] : [])]);
     if (!C) return null;
     let ho = { rangeFt: outRange, floorFt: heldFloor, depthAt: C.depthAt, shallowAt: C.shallowAt };
+    // water the day's sweeps before this one trolled: kept off where the range allows (12/27, newWaterSweeps())
+    if (pre.avoid && pre.avoid.length) ho = { ...ho, avoid: distanceFromLines(C, pre.avoid) };
     let out = pre.out || heldLineEased(spine, ho);
     if (!out) return null;
     let legFloor = heldFloor, overFish = 0;
@@ -1425,6 +1451,110 @@ export function layAreas(o) {
       Object.defineProperty(lap, 'cand', { value: c, enumerable: false });
       laps.push(lap);
     }
+    // NEW WATER BEFORE ANY IS GONE ROUND AGAIN (12/27). Ryan, of a Moultrie day of two sweeps gone round three times:
+    // "there is so much more water that is in the correct depth bands that it makes 0 sense to repeat water", and "the
+    // repeating loops works on wateree because of the type of lake it is... they don't really work here". So after the
+    // first sweep each way, more each way where the range holds them: laid as those were, from where the lines go in to the
+    // same far end, but kept off the water the day's sweeps already trolled (FISHED_M), and kept only where half of it is
+    // new (mine: the 11/6 loops' rule). lapsIn() fishes them in turn, one way then the other, before going round again;
+    // where the water is a strip, none is new and the day goes round as it did.
+    const fished = laps.map(lapLine);
+    // sweeps laid and turned down (not the day's water): kept clear of when the next far end is looked for, not counted fished
+    const tried = [];
+    const newShare = (line) => {
+      let n = 0, fresh = 0;
+      for (let k = 1; k < line.length; k++) {
+        const a = line[k - 1], b = line[k], m = metresBetween(a, b), s = Math.max(1, Math.ceil(m / 20));
+        for (let t = 0; t < s; t++) {
+          const p = [a[0] + ((b[0] - a[0]) * t) / s, a[1] + ((b[1] - a[1]) * t) / s];
+          // every sweep leaves and comes back past where the lines go in: that stretch is not counted either way
+          if (metresBetween(p, line[0]) < HUB_M) continue;
+          n++;
+          if (fished.every((f) => offLine(f, p) > FISHED_M)) fresh++;
+        }
+      }
+      return n ? fresh / n : 0;
+    };
+    // the grid's cells within `m` of the water trolled so far
+    const fishedCells = (m) => {
+      const mask = new Uint8Array(n()), r = Math.ceil(m / cellM);
+      for (const line of [...fished, ...tried]) for (let k = 1; k < line.length; k++) {
+        const a = line[k - 1], b = line[k], s = Math.max(1, Math.ceil(metresBetween(a, b) / cellM));
+        for (let t = 0; t <= s; t++) {
+          const c0 = G.cellOf([a[0] + ((b[0] - a[0]) * t) / s, a[1] + ((b[1] - a[1]) * t) / s]);
+          if (c0 < 0) continue;
+          const [ci, cj] = ijOf(c0);
+          for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+            const i = ci + di, j = cj + dj;
+            if (i >= 0 && j >= 0 && i < G.w && j < G.h && Math.hypot(di, dj) * cellM <= m) mask[j * G.w + i] = 1;
+          }
+        }
+      }
+      return mask;
+    };
+    // A sweep the same way as `c` but to new water: its frame laid over the line's water with the water already trolled
+    // dearer (FISHED_COST), its far end the farthest of the line's water within SWEEP_OUT_M along that frame that lies more
+    // than twice FISHED_M off what was trolled, no more than a right angle off `c`'s way as the crow flies.
+    const bearingFrom = (s0, k) => { const [si, sj] = ijOf(s0), [ai, aj] = ijOf(k); return Math.atan2(aj - sj, ai - si); };
+    const newWayLike = (c, outM = SWEEP_OUT_M, skip = []) => {
+      if (!c || !c.cost) return null;
+      const near = fishedCells(FISHED_M), clear = fishedCells(2 * FISHED_M);
+      const cost = Float64Array.from(c.cost, (v, k) => (v < Infinity && near[k] ? v * FISHED_COST : v));
+      const t = shortestFrom(G, cost, c.S);
+      const way = bearingFrom(c.S, c.T);
+      let T = -1, bl = 0;
+      for (let k = 0; k < n(); k++) {
+        const len = t.len[k];
+        if (!(len <= outM) || len <= bl || clear[k] || !(G.d[k] >= lo && G.d[k] <= hi)) continue;
+        if (angDiff(bearingFrom(c.S, k), way) > Math.PI / 2) continue;
+        // a far end tried this round whose sweep was not the day's water: another, away from it
+        if (skip.length && skip.some((p) => metresBetween(G.lonLat(k), p) < SKIP_FAR_M)) continue;
+        bl = len; T = k;
+      }
+      if (T < 0 || bl < LAP_MIN_OUT_M) return null;
+      const path = pathTo(t.prev, c.S, T);
+      return path ? { ...c, T, alongM: bl, path, cost, farther: null, spot: null } : null;
+    };
+    const bases = laps.filter((l) => l.held && l.cand);
+    // how much of a sweep is over the range, by length (plan-held.js inRange, each half weighed by its length)
+    const inRangeOf = (lap) => {
+      let m = 0, r = 0;
+      for (const l of lap.legs) if (l.held && Number.isFinite(l.held.inRange)) { m += l.lengthM || 0; r += (l.lengthM || 0) * l.held.inRange; }
+      return m ? r / m : 0;
+    };
+    const rangeBar = bases.length ? NEW_IN_RANGE * Math.min(...bases.map(inRangeOf)) : Infinity;
+    for (let round = 1; round <= NEW_SWEEPS_EACH_WAY; round++) {
+      let added = 0;
+      for (const base of bases) {
+        // nearest first: the near water is swept before a sweep reaches farther, half a sweep's length more each round
+        const outM = SWEEP_OUT_M * Math.min(1.5, 1 + (round - 1) / 2);
+        const skip = [];
+        let c = null, lap = null, line = null, share = 0;
+        for (let tr = 0; tr < FAR_TRIES && !lap; tr++) {
+          c = newWayLike(base.cand, outM, skip);
+          if (!c) break;
+          skip.push(G.lonLat(c.T));
+          // its way back comes in heading on into the other way's way out, as the first sweeps' do, so passing where the
+          // lines go in into the next sweep is a pass, not a turn
+          const other = bases.find((b) => b !== base && b.legs && b.legs[0] && b.legs[0].coords.length > 1);
+          const endBrg = other ? brgOf(other.legs[0].coords[0], other.legs[0].coords[1]) : null;
+          const L = heldLap(c, c.T, c.path, { avoid: fished, ...(endBrg != null ? { endBrg } : {}) });
+          // new water that is not the day's water is no gain: it must hold the range nearly as well as the day's first
+          // sweeps, and half of it must be new
+          if (!L || !L.held) continue;
+          const ln = lapLine(L), sh = newShare(ln);
+          if (!(inRangeOf(L) >= rangeBar) || sh < NEW_WATER_SHARE) { tried.push(ln); continue; }
+          lap = L; line = ln; share = sh;
+        }
+        if (!lap) continue;
+        lap.sweep = { ...base.sweep, farEnd: lap.legs[0].coords[lap.legs[0].coords.length - 1],
+                      turnSpot: null, farther: null, cross: null, fresh: round, newShare: Math.round(share * 100) / 100 };
+        Object.defineProperty(lap, 'cand', { value: c, enumerable: false });
+        laps.push(lap); fished.push(line); added++;
+      }
+      // none this round: a round that may reach farther still gets its try
+      if (!added && 1 + round / 2 > 1.5) break;
+    }
     return laps;
   };
   /**
@@ -1437,7 +1567,8 @@ export function layAreas(o) {
   const shortSweep = (lap, availMin) => {
     const c = lap && lap.cand;
     if (!c || !lap.held || !(availMin > 0)) return null;
-    const key = `${c.arm}|${Math.floor(availMin / 5)}`;
+    // by the sweep's own far end as well as its arm: since 12/27 an arm has more than one sweep (newWayLike())
+    const key = `${c.arm}|${c.T}|${Math.floor(availMin / 5)}`;
     if (shortMemo.has(key)) return shortMemo.get(key);
     let res = null;
     const cum = [0];
@@ -1775,6 +1906,25 @@ export function layAreas(o) {
       : [...Array(nL).keys(), ...[...Array(nL).keys()].reverse()];
     for (let k = 0; k < 400; k++) {
       let j = turnOrder[k % turnOrder.length];
+      // ONE WAY, THEN THE OTHER, ALWAYS (11/30; since 12/27 a way may have more than one sweep): the next sweep goes the
+      // other way from the last, so passing where the lines go in is a pass, not a turn round with the lines out. Of that
+      // way's sweeps, one not yet fished first (nearest first, as laid), else the one fished least.
+      if (area.sweeps && seq.length && nL > 2) {
+        const last = seq[seq.length - 1], lastArm = last.sweep && last.sweep.arm;
+        const ways = [...Array(nL).keys()].filter((x) => loops[x].sweep && loops[x].sweep.arm !== lastArm);
+        if (ways.length) {
+          const fishedN = (x) => seq.filter((L) => L === loops[x] || (L.cand && L.cand === loops[x].cand)).length;
+          j = ways.slice().sort((x, y) => fishedN(x) - fishedN(y) || x - y)[0];
+        }
+      }
+      // A SWEEP TO NEW WATER NOT YET FISHED, TURNED SOONER TO FIT, before any sweep is gone round again (12/27: his "it makes
+      // 0 sense to repeat water"); the day's other sweeps are tried after it as before
+      if (!fits(j) && area.sweeps && !seq.includes(loops[j])) {
+        const mv = hop(at, j);
+        const sh = shortSweep(loops[j], min - t - mv.minutes - home(j).minutes);
+        // turned sooner, it is the day's last, as the time-left one below is
+        if (sh) { t += mv.minutes + sh.minutes; moves.push(mv); seq.push(sh); at = j; break; }
+      }
       if (!fits(j)) {
         const ok = [...Array(nL).keys()].filter(fits);
         if (!ok.length) {
@@ -1833,6 +1983,9 @@ export function layAreas(o) {
     if (!row) seamMemo.set(A, row = new Map());
     if (row.has(B)) return row.get(B);
     let out = { min: 0, diversMin: 0 };
+    // a sweep to new water (12/27) meets the next where the lines go in as laid: the day's legs (optionLoop()) do not turn
+    // through that seam, so it gives nothing back, and the bar keeps the time the legs take
+    if ((A.sweep && A.sweep.fresh) || (B.sweep && B.sweep.fresh)) { row.set(B, out); return out; }
     const upNext = mv && (mv.kind === 'up' || (mv.kind === 'divers' && mv.m - (mv.outM != null ? mv.outM : mv.m) > 20));
     if (mv && !upNext) {
       const lap = (l, up) => ({ coords: l.coords, lengthM: l.lengthM, mph: TROLL_MPH, ...(up ? { upBefore: true } : {}) });
