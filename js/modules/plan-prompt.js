@@ -3375,7 +3375,8 @@ export function spoonRig(rod) {
  * newest saved plan for this water and day); with none, the pick is fresh and this says nothing.
  */
 export function tiedOnBlock(tiedOn) {
-  const rods = tiedOn && Array.isArray(tiedOn.rods) ? tiedOn.rods.filter((r) => r && r.id && r.lure) : [];
+  // a rod with his diver, spreader or an inline weight on it and nothing behind it yet is a rod he rigged too (12/27)
+  const rods = tiedOn && Array.isArray(tiedOn.rods) ? tiedOn.rods.filter((r) => r && r.id && (r.lure || r.carrier)) : [];
   // AN EMPTY ROD IS EMPTY (12/2, on-the-boat.js): free to rig, or left empty by his word
   const empty = (tiedOn && tiedOn.empty) || {};
   const free = (empty.free || []).filter((id) => ROD_IDS.includes(id));
@@ -3387,8 +3388,14 @@ export function tiedOnBlock(tiedOn) {
     const t = r.trailers || null;
     const tr = t ? [['outside', t.outside], ['middle', t.middle]].filter(([, x]) => x && x.lure)
       .map(([k, x]) => `${k} ${nm(x.lure)}${x.color ? ` ${x.color}` : ''}`) : [];
+    // WHAT PULLS THE BAIT (12/27, on-the-boat.js rodForPlan()): his diver, his spreader, an inline weight
+    const carrier = nm(r.carrier || (r.diver && DIVER ? DIVER.name : r.spreader ? SPREADER_NAME : ''));
+    if (!r.lure) return `${r.id} (${rig}): ${carrier} on it, with nothing behind it yet. Put a bait it carries behind it, or `
+      + 'take it off and rig the rod as you would an empty one.';
+    const pulled = r.diver ? ` · behind the ${carrier} ("diver": true)` : r.spreader ? ` · on the ${carrier} ("spreader": true)`
+      : Number(r.inlineWeightOz) > 0 ? ` · behind ${ozLabel(Number(r.inlineWeightOz))} inline weight` : '';
     return `${r.id} (${rig}${r.role === 'cast' ? ', cast' : ''}): ${nm(r.lure)}${r.color ? ` · ${r.color}` : ''}`
-      + `${tr.length ? ` · trailers ${tr.join(', ')}` : ''}`;
+      + `${tr.length ? ` · trailers ${tr.join(', ')}` : ''}${pulled}`;
   };
   // ON THE BOAT (11/30): his own word for what is on each rod, set on the planner tab, is what is tied on; a saved plan is
   // only what the app suggested (on 11/30 he fished the Black Gold Hit Sticks his saved plan did not know about).
@@ -3414,7 +3421,7 @@ is the right answer". So, rod by rod:
 - Where a different bait or colour is CLEARLY more likely to catch fish today than what is on the rod,
   put it on, and write in that rod's \`changed\` what about today makes it the better bait.
 - Where it is a toss-up, KEEP what is on it: the same lure, the same colour and, on an A-rig, the same
-  trailers, on the same rod. Do not trade a bait for one you rate about the same; that one belongs in
+  trailers, on the same rod; a bait behind his diver or on his spreader keeps its \`"diver": true\` or\n  \`"spreader": true\`. Do not trade a bait for one you rate about the same; that one belongs in
   \`tryInstead\`.
 - Keeping is not a default either. Judge every rod on today's water, as if nothing were tied on, and
   keep it only because nothing is clearly better. A rod you keep leaves \`changed\` empty.
@@ -3714,7 +3721,11 @@ function settleTryInstead(rods, tiedOn, connOf, problems) {
     // AND WHAT WAS ON IT.
     if (before.size || (tiedOn && tiedOn.from === 'boat')) {
       const was = before.get(r.id) || null;
-      if (was && sameBait(r, was)) out.fromLast = { kept: true };
+      if (was && sameBait(r, was)) {
+        out.fromLast = { kept: true };
+        // kept behind the inline weight he rigged: that weight, not one the app picks (12/27, on-the-boat.js rodForPlan())
+        if (Number(was.inlineWeightOz) > 0 && !r.diver && !r.spreader) out.inlineWeightOz = Number(was.inlineWeightOz);
+      }
       else {
         const why = str(r.changedWhy);
         out.fromLast = { kept: false, was: was ? baitSaid(was) : null, why, ...(tiedOn && tiedOn.from === 'boat' ? { from: 'boat' } : {}) };

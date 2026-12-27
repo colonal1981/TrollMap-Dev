@@ -43,8 +43,42 @@
  *     to load (traysToLoad() in rods-at-launch.js, off the snapshot the plan keeps); a plan for today picks from the
  *     trays ticked. "At home" is never brought, so it stays off either way. `planFrom` on the card can fix it to one.
  *
+ *   - A BAIT BEHIND WHAT PULLS IT (2026-12-27). Ryan: "for the jet diver that we talked about adding to get a little more
+ *     depth and pairing it with the frittside 5 that i have... how do i rig that in the app to show it on a rod... all i
+ *     can do now is choose the jet diver but i can't add a crankbait to it... same with the t-spreader or the inline
+ *     weights... maybe when a lure that needs other lures added to it an additional selector appears? idk i don't want to
+ *     make it more complicated", and to the line put to him, "i want to go ahead and rig that so that hopefully it will be
+ *     kept by claude". So a rod with his diver, his spreader or an inline weight on it carries the bait behind it
+ *     (`behind`: {lure, color}), only one that rig pulls (rigCarries()); an A-rig its two trailers (`trailers`:
+ *     {outside, middle}). The plan reads the rod as the bait on that rig (rodForPlan()). Nothing else changes.
+ *
  * Nothing set up (never opened) is the whole box and the saved plan's rods, as before. Pure: no DOM, no database.
  */
+import { lureByName, diverCarries, spreaderCarries } from '../data/tackle-inventory.js';
+import { requiresInlineWeight } from '../data/lure-knowledge.js';
+
+/** What a rod's lure is when it pulls a bait: 'diver', 'spreader', 'weight' or 'arig' (its trailers); null for a bait. */
+export function rigKind(lure) {
+  const t = lure && lure.type;
+  if (t === 'diver') return 'diver';
+  if (t === 'spreader') return 'spreader';
+  if (t === 'trolling_weight') return 'weight';
+  if (t === 'umbrella_rig' && lure.headsOz) return 'arig';
+  return null;
+}
+
+/**
+ * Whether `bait` goes behind a rig of this kind, as the planner rigs one: behind his diver what diverCarries() says, on
+ * his spreader what spreaderCarries() says, behind an inline weight a bait that fishes behind one (requiresInlineWeight(),
+ * his flutter spoons) or one a spreader carries (spoons, bucktails, paddle tails; mine, as his spreader rides his weight).
+ */
+export function rigCarries(kind, bait) {
+  if (!bait || !bait.trollable || rigKind(bait)) return false;
+  if (kind === 'diver') return diverCarries(bait);
+  if (kind === 'spreader') return spreaderCarries(bait);
+  if (kind === 'weight') return requiresInlineWeight(bait.type) || spreaderCarries(bait);
+  return false;
+}
 
 export const BOAT_KEY = 'on_the_boat';
 export const BOAT_SYNC_TYPE = 'boat';
@@ -295,11 +329,44 @@ export function rodsEmpty(boat, rodIds = ['R1', 'R2', 'R3', 'R4', 'R5', 'R6']) {
   return { free: bare.filter((id) => !kept(id)), keep: bare.filter(kept) };
 }
 
-/** The rods he set, in R1..R6 order: [{id, lure, color}]. */
+/** A bait as said on a rod: {lure, color}, or null. */
+const baitOf = (b) => (b && str(b.lure) ? { lure: str(b.lure), color: str(b.color) } : null);
+
+/**
+ * The rods he set, in R1..R6 order: [{id, lure, color, behind?, trailers?}]. `behind` is the bait behind his diver,
+ * spreader or inline weight; `trailers` an A-rig's {outside, middle}.
+ */
 export function rodsSaid(boat, rodIds = ['R1', 'R2', 'R3', 'R4', 'R5', 'R6']) {
   const rods = (boat && boat.rods) || {};
-  return rodIds.filter((id) => rods[id] && str(rods[id].lure))
-    .map((id) => ({ id, lure: str(rods[id].lure), color: str(rods[id].color) }));
+  return rodIds.filter((id) => rods[id] && str(rods[id].lure)).map((id) => {
+    const r = rods[id];
+    const out = { id, lure: str(r.lure), color: str(r.color) };
+    const behind = baitOf(r.behind);
+    if (behind) out.behind = behind;
+    const t = r.trailers && typeof r.trailers === 'object' ? r.trailers : null;
+    if (t && (baitOf(t.outside) || baitOf(t.middle))) out.trailers = { outside: baitOf(t.outside), middle: baitOf(t.middle) };
+    return out;
+  });
+}
+
+/**
+ * A rod he set, as the planner reads a rod (tiedOnFrom()'s shape, tied-on.js): the bait is the lure. A bait behind his
+ * diver is that bait with `diver: true`, on his spreader `spreader: true`, behind an inline weight `inlineWeightOz`, as a
+ * plan rigs them (plan-prompt.js); `carrier` names what pulls it. One of those with nothing behind it yet is `carrier`
+ * alone, no bait. An A-rig keeps its trailers.
+ */
+export function rodForPlan(r, rig = '') {
+  const base = { id: r.id, rig: str(rig), role: 'troll' };
+  const l = lureByName(r.lure);
+  const kind = rigKind(l);
+  if (!kind || kind === 'arig') {
+    return { ...base, lure: r.lure, color: r.color, ...(kind === 'arig' && r.trailers ? { trailers: r.trailers } : {}) };
+  }
+  const carrier = l.name;
+  if (!r.behind) return { ...base, lure: '', color: '', carrier };
+  return { ...base, lure: r.behind.lure, color: r.behind.color, carrier,
+           ...(kind === 'diver' ? { diver: true } : kind === 'spreader' ? { spreader: true }
+             : Number(l.weightOz) > 0 ? { inlineWeightOz: Number(l.weightOz) } : {}) };
 }
 
 /** The ids of the baits on the boat: in a tray aboard. */
@@ -321,9 +388,13 @@ export function aboardInventory(inventory, boat) {
   const ids = aboardIds(boat);
   const tiedColour = new Map();   // lure name (lower case) -> the colours he said are tied on it
   for (const r of rodsSaid(boat)) {
-    const k = r.lure.toLowerCase();
-    if (!tiedColour.has(k)) tiedColour.set(k, new Set());
-    if (r.color) tiedColour.get(k).add(r.color.toLowerCase());
+    // the bait behind a rig and an A-rig's trailers are tied on as much as the rod's own lure (12/27)
+    const t = r.trailers || {};
+    for (const b of [r, r.behind, t.outside, t.middle].filter((x) => x && x.lure)) {
+      const k = b.lure.toLowerCase();
+      if (!tiedColour.has(k)) tiedColour.set(k, new Set());
+      if (b.color) tiedColour.get(k).add(b.color.toLowerCase());
+    }
   }
   const out = [];
   for (const l of list) {
@@ -355,7 +426,7 @@ export function tiedOnFromBoat(boat, rig = {}) {
   if (!rods.length && !empty.keep.length) return null;
   return {
     name: 'On the boat', savedAt: str(boat && boat.savedAt), from: 'boat',
-    rods: rods.map((r) => ({ id: r.id, rig: str(rig[r.id]), role: 'troll', lure: r.lure, color: r.color })),
+    rods: rods.map((r) => rodForPlan(r, rig[r.id])),
     empty,
   };
 }

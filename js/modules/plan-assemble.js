@@ -163,6 +163,8 @@ function fitInlineWeight(lure, rod, speedMph, ceilingFt, id, runId, warnings) {
     const owned = [...TROLLING_WEIGHTS_OWNED_OZ].sort((a, b) => a - b);
     return owned.includes(2) ? 2 : (owned[0] ?? null);
   }
+  // THE WEIGHT HE RIGGED ON THE ROD AND THE PLAN KEPT (12/27, the On the boat card): that one, whatever the bait
+  if (rod && Number(rod.inlineWeightOz) > 0) return Number(rod.inlineWeightOz);
   if (!requiresInlineWeight(lure?.type)) return null;
   if (Number(lure.inlineWeightOz) > 0) return Number(lure.inlineWeightOz);
 

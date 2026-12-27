@@ -35,6 +35,10 @@ const trailerOf = (t) => (t && str(t.lure) ? { lure: str(t.lure), color: str(t.c
 function rodOf(r) {
   const out = { id: str(r.id), rig: str(r.rig), role: r.role === 'cast' ? 'cast' : 'troll', lure: str(r.lure),
                 color: str(r.color) };
+  // what pulls the bait, as the plan rigged it (12/27): behind his diver, on his spreader, behind an inline weight
+  if (r.diver === true) out.diver = true;
+  if (r.spreader === true) out.spreader = true;
+  if (Number(r.inlineWeightOz) > 0 && !r.spreader) out.inlineWeightOz = Number(r.inlineWeightOz);
   const t = r.trailers && typeof r.trailers === 'object' ? r.trailers : null;
   if (t && (trailerOf(t.outside) || trailerOf(t.middle))) {
     out.trailers = { outside: trailerOf(t.outside), middle: trailerOf(t.middle) };
@@ -84,6 +88,8 @@ const sameTrailer = (a, b) => (!a && !b) || (!!a && !!b && norm(a.lure) === norm
 /** Whether two rods carry the same bait: the lure, its colour, and on an A-rig the same trailers. */
 export function sameBait(a, b) {
   if (!a || !b || norm(a.lure) !== norm(b.lure) || norm(a.color) !== norm(b.color)) return false;
+  // the same bait on another rig is not the same rod (12/27): behind the diver, on the spreader, behind a weight
+  if (!!a.diver !== !!b.diver || !!a.spreader !== !!b.spreader) return false;
   const ta = a.trailers || null; const tb = b.trailers || null;
   if (!ta && !tb) return true;
   return sameTrailer(ta && trailerOf(ta.outside), tb && trailerOf(tb.outside))
@@ -96,5 +102,9 @@ export function baitSaid(r) {
   const t = r.trailers || null;
   const tr = t ? [['outside', t.outside], ['middle', t.middle]]
     .filter(([, x]) => x && str(x.lure)).map(([k, x]) => `${k} ${str(x.lure)}${str(x.color) ? ` ${str(x.color)}` : ''}`) : [];
-  return `${str(r.lure)}${str(r.color) ? ` · ${str(r.color)}` : ''}${tr.length ? ` · ${tr.join(', ')}` : ''}`;
+  // what pulls it (12/27): "behind the Jet Diver 20", "on the spreader", "behind a 2 oz weight"
+  const carrier = str(r.carrier).replace(/^Luhr-Jensen /, '');
+  const rig = r.diver ? ` · behind the ${carrier || 'diver'}` : r.spreader ? ` · on the ${carrier || 'spreader'}`
+    : Number(r.inlineWeightOz) > 0 ? ` · behind a ${Number(r.inlineWeightOz)} oz weight` : '';
+  return `${str(r.lure)}${str(r.color) ? ` · ${str(r.color)}` : ''}${tr.length ? ` · ${tr.join(', ')}` : ''}${rig}`;
 }

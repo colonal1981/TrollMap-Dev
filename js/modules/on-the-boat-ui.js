@@ -11,11 +11,12 @@
  * Kept in IndexedDB's `settings` store under `on_the_boat` (no new store, no version bump) and synced as type `boat`, so
  * what he sets on the PC the night before is what the phone's plan reads at the ramp, and the other way round.
  */
-import { TACKLE_INVENTORY, colorsOf } from '../data/tackle-inventory.js';
+import { TACKLE_INVENTORY, colorsOf, lureByName, trailersFor } from '../data/tackle-inventory.js';
 import { ROD_IDS, ROD_RIG } from './plan-prompt.js';
 import { get as dbGet, put as dbPut } from '../utils/db.js';
 import { BOAT_KEY, BOAT_SYNC_TYPE, newBoat, reconcileBoat, moveBait, moveColour, colourPlace, placeOf, boatSummary,
-  tiedOnFromBoat, aboardInventory, planReads, everyTrayAboard, boatSnapshot, PLAN_FROM, ROD_KEEP_EMPTY } from '../utils/on-the-boat.js';
+  tiedOnFromBoat, aboardInventory, planReads, everyTrayAboard, boatSnapshot, PLAN_FROM, ROD_KEEP_EMPTY,
+  rigKind, rigCarries } from '../utils/on-the-boat.js';
 
 /** The rod list's choice for "empty, and leave it that way" (12/2). */
 const KEEP_EMPTY_VALUE = '__keep_empty__';
@@ -68,14 +69,62 @@ function say(msg, bad = false) {
   if (el) { el.textContent = msg; el.style.color = bad ? 'var(--bad)' : 'var(--muted)'; }
 }
 
+const opt = (v, label, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(label)}</option>`;
+
+/** The colours of a bait on the boat; one tied on from a tray left home offers all of its colours. */
+function coloursAboard(name, aboard) {
+  if (!name) return [];
+  const onBoard = aboard.find((l) => l.name === name);
+  return (onBoard && Array.isArray(onBoard.colors) && onBoard.colors.length) ? onBoard.colors : colorsOf(name);
+}
+
+/** A colour list for a bait already picked: `attr` names it for onChange, `extra` its other data attributes. */
+function colourSelect(attr, id, extra, bait, colours) {
+  return `<select ${attr}="${id}"${extra} style="flex:1;min-width:110px" ${bait && bait.lure ? '' : 'disabled'}>`
+    + opt('', colours.length ? '— colour —' : '—', !(bait && bait.color))
+    + colours.map((c) => opt(c.name, c.name, bait && c.name === bait.color)).join('')
+    + (bait && bait.color && !colours.some((c) => c.name === bait.color) ? opt(bait.color, bait.color, true) : '') + '</select>';
+}
+
+/** One more line under a rod, lined up under its lure: "Behind it", "Outside", "Middle". */
+const subRow = (label, body) => `<div style="display:flex;gap:6px;align-items:center;margin-top:3px;margin-left:80px;flex-wrap:wrap">`
+  + `<span class="muted" style="width:64px;font-size:11px">${esc(label)}</span>${body}</div>`;
+
+/**
+ * WHAT IS BEHIND IT (12/27, on-the-boat.js): under a rod with his diver, his spreader or an inline weight on it, the bait
+ * behind it, only ones that rig pulls; under an A-rig, its outside and middle trailers, only bodies that fit its heads.
+ * Nothing under any other bait. His: "maybe when a lure that needs other lures added to it an additional selector
+ * appears? idk i don't want to make it more complicated".
+ */
+function rigRows(id, r, aboard) {
+  const kind = rigKind(r.lure ? lureByName(r.lure) : null);
+  if (!kind) return '';
+  if (kind === 'arig') {
+    const heads = (lureByName(r.lure) || {}).headsOz || {};
+    const t = r.trailers || {};
+    return [['outside', 'Outside (4)'], ['middle', 'Middle']].map(([slot, label]) => {
+      const fits = trailersFor(heads[slot]).filter((x) => aboard.some((l) => l.name === x.name));
+      const now = t[slot] || null;
+      if (now && now.lure && !fits.some((x) => x.name === now.lure)) fits.unshift({ name: now.lure, colors: colorsOf(now.lure) });
+      const colours = now && now.lure ? ((fits.find((x) => x.name === now.lure) || {}).colors || []) : [];
+      return subRow(label, `<select data-boat-trailer="${id}" data-slot="${slot}" style="flex:2;min-width:160px">`
+        + opt('', '— swimbait —', !(now && now.lure)) + fits.map((x) => opt(x.name, x.name, now && x.name === now.lure)).join('')
+        + '</select>' + colourSelect('data-boat-trailer-colour', id, ` data-slot="${slot}"`, now, colours));
+    }).join('');
+  }
+  const b = r.behind || null;
+  const can = aboard.filter((l) => rigCarries(kind, l));
+  if (b && b.lure && !can.some((l) => l.name === b.lure)) can.unshift({ name: b.lure });
+  return subRow('Behind it', `<select data-boat-behind="${id}" style="flex:2;min-width:160px">`
+    + opt('', '— what is behind it —', !(b && b.lure)) + can.map((l) => opt(l.name, l.name, b && l.name === b.lure)).join('')
+    + '</select>' + colourSelect('data-boat-behind-colour', id, '', b, b && b.lure ? coloursAboard(b.lure, aboard) : []));
+}
+
 function rodRow(id) {
   const r = (boat.rods && boat.rods[id]) || {};
   const aboard = aboardInventory(LURES, boat).slice().sort(byName);
   if (r.lure && !aboard.some((l) => l.name === r.lure)) aboard.unshift({ id: `tied-${id}`, name: r.lure });
-  // The colours of it on the boat; a lure tied on from a tray left home offers all of its colours.
-  const onBoard = r.lure ? aboard.find((l) => l.name === r.lure) : null;
-  const colours = r.lure ? ((onBoard && Array.isArray(onBoard.colors) && onBoard.colors.length) ? onBoard.colors : colorsOf(r.lure)) : [];
-  const opt = (v, label, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(label)}</option>`;
+  const colours = coloursAboard(r.lure, aboard);
   return `<div style="display:flex;gap:6px;align-items:center;margin-top:5px;flex-wrap:wrap">`
     + `<b style="width:74px;font-size:12px">${id} <span style="font-weight:400;color:var(--muted)">${ROD_RIG[id] === 'snap' ? 'snap' : 'leader'}</span></b>`
     // AN EMPTY ROD IS EMPTY (12/2): "empty needs to mean empty and available for rig... or empty and stay that way"
@@ -83,9 +132,8 @@ function rodRow(id) {
     + opt('', 'Empty: free to rig', !r.lure && r.empty !== ROD_KEEP_EMPTY)
     + opt(KEEP_EMPTY_VALUE, 'Empty: leave it empty', !r.lure && r.empty === ROD_KEEP_EMPTY)
     + aboard.map((l) => opt(l.name, l.name, l.name === r.lure)).join('') + `</select>`
-    + `<select data-boat-colour="${id}" style="flex:1;min-width:110px" ${r.lure ? '' : 'disabled'}>${opt('', colours.length ? '— colour —' : '—', !r.color)}`
-    + colours.map((c) => opt(c.name, c.name, c.name === r.color)).join('')
-    + (r.color && !colours.some((c) => c.name === r.color) ? opt(r.color, r.color, true) : '') + `</select></div>`;
+    + colourSelect('data-boat-colour', id, '', r, colours) + `</div>`
+    + rigRows(id, r, aboard);
 }
 
 /**
@@ -190,8 +238,43 @@ async function onChange(e) {
     else if (t.value) rods[id] = { lure: t.value, color: '' };
     else delete rods[id];
     boat = { ...boat, rods };
+    const kind = t.value && t.value !== KEEP_EMPTY_VALUE ? rigKind(lureByName(t.value)) : null;
     await save(t.value === KEEP_EMPTY_VALUE ? `${id}: empty, and no plan puts anything on it.`
+      : kind === 'arig' ? `${id}: ${t.value}. Pick its trailers.` : kind ? `${id}: ${t.value}. Pick what is behind it.`
       : t.value ? `${id}: ${t.value}. Pick its colour.` : `${id}: empty, free to rig.`);
+  } else if (t.matches('[data-boat-behind]')) {
+    // the bait behind his diver, spreader or inline weight (12/27)
+    const id = t.getAttribute('data-boat-behind');
+    const rods = { ...(boat.rods || {}) };
+    if (!rods[id]) return;
+    const { behind: _gone, ...rest } = rods[id];
+    rods[id] = t.value ? { ...rest, behind: { lure: t.value, color: '' } } : rest;
+    boat = { ...boat, rods };
+    await save(t.value ? `${id}: ${t.value} behind the ${rods[id].lure}. Pick its colour.` : `${id}: nothing behind the ${rods[id].lure}.`);
+  } else if (t.matches('[data-boat-behind-colour]')) {
+    const id = t.getAttribute('data-boat-behind-colour');
+    const rods = { ...(boat.rods || {}) };
+    if (!rods[id] || !rods[id].behind) return;
+    rods[id] = { ...rods[id], behind: { ...rods[id].behind, color: t.value } };
+    boat = { ...boat, rods };
+    await save(`${id}: ${rods[id].behind.lure}${t.value ? `, ${t.value}` : ''}, behind the ${rods[id].lure}.`);
+  } else if (t.matches('[data-boat-trailer]')) {
+    // an A-rig's trailers, outside (the four arms) and middle (12/27)
+    const id = t.getAttribute('data-boat-trailer'), slot = t.getAttribute('data-slot');
+    const rods = { ...(boat.rods || {}) };
+    if (!rods[id] || !['outside', 'middle'].includes(slot)) return;
+    rods[id] = { ...rods[id], trailers: { ...(rods[id].trailers || {}), [slot]: t.value ? { lure: t.value, color: '' } : null } };
+    boat = { ...boat, rods };
+    await save(t.value ? `${id}: ${t.value} on the ${slot === 'outside' ? 'four outside arms' : 'middle'}. Pick its colour.`
+      : `${id}: nothing on the ${slot === 'outside' ? 'outside arms' : 'middle'}.`);
+  } else if (t.matches('[data-boat-trailer-colour]')) {
+    const id = t.getAttribute('data-boat-trailer-colour'), slot = t.getAttribute('data-slot');
+    const rods = { ...(boat.rods || {}) };
+    const tr = rods[id] && rods[id].trailers && rods[id].trailers[slot];
+    if (!tr) return;
+    rods[id] = { ...rods[id], trailers: { ...rods[id].trailers, [slot]: { ...tr, color: t.value } } };
+    boat = { ...boat, rods };
+    await save(`${id}: ${slot} ${tr.lure}${t.value ? `, ${t.value}` : ''}.`);
   } else if (t.matches('[data-boat-colour]')) {
     const id = t.getAttribute('data-boat-colour');
     const rods = { ...(boat.rods || {}) };
