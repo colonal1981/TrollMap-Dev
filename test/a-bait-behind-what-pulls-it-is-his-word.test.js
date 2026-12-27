@@ -34,6 +34,10 @@ test('what pulls a bait is known by its kind, and carries only what the planner 
   assert.ok(!rigCarries('diver', lureByName(ARIG)) && !rigCarries('diver', lureByName(WEIGHT)));
   assert.ok(rigCarries('spreader', lureByName(SPOON)) && !rigCarries('spreader', lureByName(SQ)));
   assert.ok(rigCarries('weight', lureByName(SPOON)) && !rigCarries('weight', lureByName(SQ)));
+  // a crank rated 10 ft or shallower goes behind the diver, his Frittsides with it; a heavier-pulling deeper one does not
+  // (the answer he sent: "stick to shallow-diving or light-pulling models and avoid deep divers")
+  for (const n of ['Berkley Frittside 5', 'Berkley Frittside 9']) assert.ok(rigCarries('diver', lureByName(n)), n);
+  for (const n of ['Berkley Flicker Shad 7', 'Berkley Deep Hit Stick 12']) assert.ok(!rigCarries('diver', lureByName(n)), n);
 });
 
 test('the card\'s rods go to the planner as the bait on its rig; one with nothing behind it yet says so', () => {

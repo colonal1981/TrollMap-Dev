@@ -66,7 +66,7 @@ import { depthWindow, jigheadRangeOz, trollableBaits, describeBait, LURE_KNOWLED
 import { RIGGED_TROLLING_WEIGHT_OZ, JIGHEADS_OWNED_OZ, TROLLING_WEIGHTS_OWNED_OZ, TACKLE_INVENTORY, colorsOf, colorInBox,
          arigHeadsOz, trailerFits, trailersFor, colorFitsHead, ownHeadOz, TRAILER_COUNT,
          SPREADERS_OWNED, SPREADER_NAME, spreaderCarries,
-         DIVERS_OWNED, DIVER, DIVER_MAX_BAIT_OZ, diverCarries } from '../data/tackle-inventory.js';
+         DIVERS_OWNED, DIVER, DIVER_MAX_BAIT_OZ, DIVER_CRANK_MAX_FT, diverCarries } from '../data/tackle-inventory.js';
 import { ozLabel } from '../utils/oz.js';
 import { promptSafeTackleName } from '../utils/tackle-name.js';
 import { sameBait, baitSaid } from '../utils/tied-on.js';
@@ -3482,7 +3482,8 @@ ${mph} the maker puts the diver at ${DIVER.divesToFt} ft, so the bait runs about
 number: the maker's depth to a leader under it). On less line it runs shallower, and the app shortens the line to keep
 it off the bottom; more line is not counted as deeper. It floats: when the boat slows or stops it rises instead of
 sinking, so it hangs up in brush and wood less than a weight does. It carries a spoon, a bucktail or a paddle-tail
-swimbait up to ${ozLabel(DIVER_MAX_BAIT_OZ)}, or a squarebill or shallow crank -- not a deep diver, which gets there by itself, and
+swimbait up to ${ozLabel(DIVER_MAX_BAIT_OZ)}, or a squarebill or a crank rated ${DIVER_CRANK_MAX_FT} ft or shallower (his Frittsides) -- not a deeper,
+heavier-pulling crank, which rolls the diver over or pulls it up, and
 not an A-rig. To run it, add \`"diver": true\` to that troll rod, say in \`runsDepthFt\` where you want the bait, and
 leave the line out to the app. At most ${DIVERS_OWNED} rod${DIVERS_OWNED === 1 ? '' : 's'}, not on a spreader, and on legs fished at ${mph}.
 `;
@@ -3816,7 +3817,7 @@ export function planArgsFrom(res, candidates, ctx = {}) {
       else if (spreader) problems.push(`${id}: a bait goes on the spreader or behind the diver, not both — on the spreader, no diver`);
       else if (!bait || !diverCarries(bait)) {
         problems.push(`${id}: a ${lure || 'bait'} does not go behind the diver (a spoon, a bucktail or a paddle tail up to `
-                    + `${ozLabel(DIVER_MAX_BAIT_OZ)}, or a squarebill or shallow crank, does) — no diver`);
+                    + `${ozLabel(DIVER_MAX_BAIT_OZ)}, or a squarebill or a crank rated ${DIVER_CRANK_MAX_FT} ft or shallower, does) — no diver`);
       } else if (diversUsed >= DIVERS_OWNED) {
         problems.push(`${id}: he has ${DIVERS_OWNED} diver${DIVERS_OWNED === 1 ? '' : 's'}, and ${DIVERS_OWNED === 1 ? 'it is' : 'both are'} on another rod — no diver`);
       } else { diver = true; diversUsed += 1; }

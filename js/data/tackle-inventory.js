@@ -1042,9 +1042,19 @@ export const DIVERS_OWNED = TACKLE_INVENTORY.filter((l) => l.type === 'diver')
 export const DIVER = TACKLE_INVENTORY.find((l) => l.type === 'diver') || null;
 export const DIVER_MAX_BAIT_OZ = 1;
 const DIVER_CARRIES_TYPES = ['flutter_spoon', 'spoon_casting', 'bucktail', 'crankbait_squarebill', 'crankbait_sr'];
+/**
+ * ...and a crankbait of any other kind rated this deep or shallower (the maker's rating), so his Frittside 5 (3-7 ft) and
+ * 9 (7-10 ft), filed as medium runners. 12/27: he sent Bass Pro's Jet Diver page ("not for use with diving baits"), then
+ * an answer he looked up: use it "with crankbaits, as long as you stick to shallow-diving or light-pulling models and
+ * avoid deep divers... Large-lipped, heavy-pulling baits... cause the Jet Diver to roll over, lose its diving ability,
+ * or porpoise straight up to the surface". The 10 ft is mine: the Frittsides he asked about in, the 11-13 ft cranks out.
+ */
+export const DIVER_CRANK_MAX_FT = 10;
 export function diverCarries(lure) {
   if (!DIVER || !lure || !lure.trollable) return false;
-  if (!(DIVER_CARRIES_TYPES.includes(lure.type) || isTrailerId(lure.id))) return false;
+  const shallowCrank = /^crankbait/.test(String(lure.type || '')) && lure.ratedDepthFt
+    && Number(lure.ratedDepthFt.max) <= DIVER_CRANK_MAX_FT;
+  if (!(DIVER_CARRIES_TYPES.includes(lure.type) || isTrailerId(lure.id) || shallowCrank)) return false;
   // A paddle tail weighs what its head does, and the head starts where its length says (jigheadRangeOz()).
   const head = isTrailerId(lure.id) ? jigheadRangeOz(lure.lengthIn) : null;
   const oz = head ? head.startOz : Number(lure.weightOz);
