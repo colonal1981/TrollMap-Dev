@@ -125,6 +125,10 @@ test('an area is 1.5 miles round the place, and its day is sweeps from where the
   // the laps are the sweeps one way and the other, the last turned sooner where the day had time left (shortSweep())
   assert.ok(step.lapList.every((l) => far.laps.includes(l) || (l.sweep && l.sweep.short)), 'sweeps, or the last turned sooner');
   assert.match(optionLines(DAY, op).join('\n'), /Far Flats: \d+ sweeps from where the lines go in, one way then the other, .* on them; at each far end: same side, across, or farther/);
+  // the sweeps to new water are said, as many as the day fishes
+  const freshN = new Set(step.lapList.filter((l) => l.sweep.fresh).map(keyOf)).size;
+  if (freshN) assert.match(optionLines(DAY, op).join('\n'), new RegExp(`one way then the other, ${freshN} of them to new water`));
+  else assert.doesNotMatch(optionLines(DAY, op).join('\n'), /to new water/);
 });
 
 test('the options: each area all day and both, every minute of the window accounted for, no filler loop', () => {

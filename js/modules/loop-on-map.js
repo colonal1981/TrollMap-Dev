@@ -693,13 +693,16 @@ function areasBar(loop, snap) {
   const held = sw && (sw.laps || []).map((l) => l.sweep).find((x) => x && x.held);
   const spots = S.turnSpots.length;
   const both = sw && new Set((sw.laps || []).map((l) => l.sweep && l.sweep.arm).filter(Boolean)).size > 1;
+  // sweeps to water the day had not trolled yet, before any is gone round again (plan-areas.js sweepsFrom(), 12/27)
+  const fresh = sw && (sw.laps || []).some((l) => l.sweep && l.sweep.fresh);
+  // No invitation to set a turn or where the lines go in (12/27, his: "I don't want to set turn spots or lines in or anything
+  // else... i want the app to do all of this"); ones already set are said, with how to take them off.
   const how = sw
     ? `The day is sweeps from where ${S.linesIn ? 'you put the lines in' : 'the lines go in'}, ${both ? 'one way then the other' : 'the same way each time (none could be laid the other way from there)'}`
+      + `${fresh ? ', to new water before any is gone round again' : ''}`
       + `${held ? `, in straight legs, out over ${held.outRangeFt[0]}–${held.outRangeFt[1]} ft and back beside it over `
-      + `${held.backRangeFt[0]}–${held.backRangeFt[1]} ft, never over water under ${held.floorFt} ft${overSpotSaid(sw.laps)}` : ''}. `
-      + `<b style="color:#e8eff4">Click the water where you turn</b> going one way, and the sweeps that way turn there from this landing, `
-      + `or where you put your lines in`
-      + `${spots || S.linesIn ? ` (${[spots ? plural(spots, 'turn spot') : '', S.linesIn ? 'where your lines go in' : ''].filter(Boolean).join(' and ')} set: click a flag to take it off)` : ''}.`
+      + `${held.backRangeFt[0]}–${held.backRangeFt[1]} ft, never over water under ${held.floorFt} ft${overSpotSaid(sw.laps)}` : ''}.`
+      + `${spots || S.linesIn ? ` ${[spots ? plural(spots, 'turn spot') : '', S.linesIn ? 'where your lines go in' : ''].filter(Boolean).join(' and ')} set: click a flag to take it off.` : ''}`
     : `The day is spent in an area, in different loops on the `
       + `${day.lines.map((l) => `${l} ft`).join(', ')} line${day.lines.length > 1 ? 's' : ''} before any is gone round again, `
       + 'not turned at it.';

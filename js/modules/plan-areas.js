@@ -2338,8 +2338,11 @@ export function optionLines(day, op) {
         const short = (s.lapList || []).some((l) => l.sweep && l.sweep.short);
         // where no sweep could be laid the other way, it says so rather than "one way then the other"
         const both = new Set((a.laps || []).map((l) => l.sweep && l.sweep.arm).filter(Boolean)).size > 1;
+        // how many of the day's sweeps go to water the first ones did not troll (sweepsFrom(), 12/27)
+        const freshN = new Set((s.lapList || []).filter((l) => l.sweep && l.sweep.fresh).map((l) => `${l.sweep.arm}${l.sweep.fresh}`)).size;
         return `${at}${a.name}: ${s.laps} sweep${s.laps === 1 ? '' : 's'} from where ${a.linesIn ? 'you put the lines in' : 'the lines go in'}, `
-          + `${both ? 'one way then the other' : 'the same way each time (none could be laid the other way from there)'}${held}, `
+          + `${both ? 'one way then the other' : 'the same way each time (none could be laid the other way from there)'}`
+          + `${freshN ? `, ${freshN} of them to new water` : ''}${held}, `
           + `${spots ? `turning at your turn spot${spots === 1 ? '' : 's'}, ` : ''}${short ? 'the last one turned sooner to be in on time, ' : ''}`
           + `${hm(s.min - (s.diversMin || 0) - (s.upMin || 0))} on them; at each far end: same side, across, or farther; `
           + `passing where the lines went in: another pass, ${both ? 'the other way, ' : ''}or head in`
