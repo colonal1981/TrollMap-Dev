@@ -1534,11 +1534,10 @@ export function layAreas(o) {
           c = newWayLike(base.cand, outM, skip);
           if (!c) break;
           skip.push(G.lonLat(c.T));
-          // its way back comes in heading on into the other way's way out, as the first sweeps' do, so passing where the
-          // lines go in into the next sweep is a pass, not a turn
-          const other = bases.find((b) => b !== base && b.legs && b.legs[0] && b.legs[0].coords.length > 1);
-          const endBrg = other ? brgOf(other.legs[0].coords[0], other.legs[0].coords[1]) : null;
-          const L = heldLap(c, c.T, c.path, { avoid: fished, ...(endBrg != null ? { endBrg } : {}) });
+          // its frame first, which costs little: a frame mostly over water already trolled lays no new sweep
+          const frame = c.path.map(G.lonLat);
+          if (newShare(frame) < NEW_WATER_SHARE) { tried.push(frame); continue; }
+          const L = heldLap(c, c.T, c.path, { avoid: fished });
           // new water that is not the day's water is no gain: it must hold the range nearly as well as the day's first
           // sweeps, and half of it must be new
           if (!L || !L.held) continue;
