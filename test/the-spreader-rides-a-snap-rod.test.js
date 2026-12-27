@@ -5,7 +5,8 @@
  * on R3, a leader rod, because the bucktail was already tied on R3. Ryan: "the spreader doesn't go on the rod it picked
  * it goes on a snap rod". His 11/29 words on the snap rods: "r5 and r6 are just snaps so they can be whatever... the
  * a-rig and spreader rig work just fine there". So a bait on a spreader is seated like a bait behind the diver or a
- * weight: on a snap rod, and said when both are taken. The planner is told the same.
+ * weight: on a snap rod, and said when every one is taken. The planner is told the same. (R3 has carried a snap at the
+ * end of its leader since 12/27, so it is one: "a leader then a snap then the bucktail".)
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,13 +36,18 @@ test('the same bucktail with no spreader stays on R3', () => {
   assert.equal(seat.rods.find((r) => r.lure === BUCK).id, 'R3');
 });
 
-test('with the A-rig and the diver on both snap rods, a spreader is said to have no snap left', () => {
+// His Wednesday plan, with R3's snap at the end of its leader (12/27): the bucktail's spreader stays on R3. A fourth snap
+// rig (the spoon's spreader) has no snap left, and the plan says so.
+test('the A-rig, the diver and the bucktail\'s spreader take the three snap rods, and a fourth is said to have none', () => {
   const FRIT = TACKLE_INVENTORY.find((l) => /Frittside 5/.test(l.name)).name;
-  const rods = [{ id: 'R6', lure: ARIG }, { id: 'R5', lure: FRIT, diver: true }, { id: 'R3', lure: BUCK, spreader: true }];
+  const SEXY = TACKLE_INVENTORY.find((l) => l.id === 'spoon_sexy_55').name;
+  const rods = [{ id: 'R6', lure: ARIG }, { id: 'R5', lure: FRIT, diver: true }, { id: 'R3', lure: BUCK, spreader: true },
+                { id: 'R2', lure: SEXY, spreader: true }];
   const seat = seatRods(rods, connectionOf, snapFirstOf, null, (r) => (r.lure === FRIT ? 'R5' : r.lure === BUCK ? 'R3' : null));
-  assert.equal(ROD_RIG[seat.rods.find((r) => r.lure === ARIG).id], 'snap');
+  assert.equal(seat.rods.find((r) => r.lure === ARIG).id, 'R6');
   assert.equal(seat.rods.find((r) => r.lure === FRIT).id, 'R5');
-  assert.ok(seat.problems.some((p) => /SPRO Prime Bucktail Jig 1oz \(SBTJ-1\) is on a leader rod \(R\d\): the spreader ahead of it clips to a swivel snap, and both snap rods are taken/.test(p)),
+  assert.equal(seat.rods.find((r) => r.lure === BUCK).id, 'R3');
+  assert.ok(seat.problems.some((p) => p.startsWith(`${SEXY} is on a leader rod (R`) && /the spreader ahead of it clips to a swivel snap, and all 3 snap rods are taken/.test(p)),
     seat.problems.join('\n'));
 });
 

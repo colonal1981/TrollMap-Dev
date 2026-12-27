@@ -17,12 +17,14 @@ import { state } from '../core/state.js';
 import { esc } from '../utils/escape.js';
 import { LURE_PRESETS, autoCalculateLead } from './spread-builder.js';
 import { getLureColor } from '../data/lure-knowledge.js';
-import { ROD_RIG } from './plan-prompt.js';
+import { ROD_RIG, SNAP_ON_LEADER } from './plan-prompt.js';
 import { rodsAtLaunchPanelHtml } from './rods-at-launch.js';
 
 // ── Reel assignment rule ──────────────────────────────────────────────────────
 const REEL_LEADER = 'Spinning / 30lb 8-strand braid + 20lb fluoro leader';
 const REEL_SNAP = 'Spinning / 30lb 8-strand braid directly tied to swivel snap';
+// R3 since 12/27: "a leader then a snap then the bucktail"
+const REEL_LEADER_SNAP = 'Spinning / 30lb 8-strand braid + 20lb fluoro leader + swivel snap';
 
 /**
  * WHAT IS ON THE END OF THIS ROD, WHICH IS A FACT ABOUT THE ROD AND NOT ABOUT THE BAIT.
@@ -41,7 +43,7 @@ const REEL_SNAP = 'Spinning / 30lb 8-strand braid directly tied to swivel snap';
  */
 export function reelForRod(rodId, lureName) {
   const rig = rodId ? ROD_RIG[rodId] : undefined;
-  if (rig === 'snap') return REEL_SNAP;
+  if (rig === 'snap') return SNAP_ON_LEADER.includes(rodId) ? REEL_LEADER_SNAP : REEL_SNAP;
   if (rig === 'fluoro') return REEL_LEADER;
   return reelForLure(lureName);
 }

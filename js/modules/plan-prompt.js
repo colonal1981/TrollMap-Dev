@@ -86,15 +86,23 @@ import { guideReportsBlock } from './guide-reports.js';
 // Six rods. This never changes; it is the boat, not a setting.
 export const ROD_IDS = ['R1', 'R2', 'R3', 'R4', 'R5', 'R6'];
 
-// Four leader rods, two snap rods. Which physical rod wears which id does not matter — what is
-// real is the COUNT, four and two. The ids are handles so the plan can say "the A-rig is on a
+// Leader rods and snap rods (four and two until 12/27, three and three since). Which physical rod wears which id does
+// not matter — what is real is the COUNT. The ids are handles so the plan can say "the A-rig is on a
 // snap rod" without naming a piece of graphite.
+// SINCE 2026-12-27 THREE AND THREE. Ryan: "the rod with the bucktail on it currently has a leader then a snap then the
+// bucktail" -- R3 in his tied-on list -- and why: "to make changing the bucktail or other lures like easier... keep from
+// retying and then needing to retie a leader", "but i wouldn't want to put a crankbait there". So R3 hangs anything a
+// snap takes, and nothing that must be tied direct. Its snap is at the end of a fluoro leader, not on the main line as R5 and R6's are, so
+// it comes after them (SNAP_ON_LEADER): an A-rig takes R5 or R6 first ("i use the swivel snap for the a-rig", 11/6).
 export const ROD_RIG = Object.freeze({
-  R1: 'fluoro', R2: 'fluoro', R3: 'fluoro', R4: 'fluoro',
+  R1: 'fluoro', R2: 'fluoro', R3: 'snap', R4: 'fluoro',
   R5: 'snap', R6: 'snap',
 });
+export const SNAP_ON_LEADER = Object.freeze(['R3']);
 export const FLUORO_RODS = ROD_IDS.filter((id) => ROD_RIG[id] === 'fluoro');
-export const SNAP_RODS = ROD_IDS.filter((id) => ROD_RIG[id] === 'snap');
+export const SNAP_RODS = [...ROD_IDS.filter((id) => ROD_RIG[id] === 'snap' && !SNAP_ON_LEADER.includes(id)),
+                          ...ROD_IDS.filter((id) => ROD_RIG[id] === 'snap' && SNAP_ON_LEADER.includes(id))];
+const COUNT_WORD = ['NO', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX'];
 
 // Two in the water at once, one per side, in the holders in front of the seat. The other four
 // wait in the vertical holders behind it. `side` is which holder a rod is in on this leg, never
@@ -2534,7 +2542,7 @@ THE BOAT — physical facts, not preferences
   stakeout pole on shallow flats; a natural wind drift with a little steer along riprap.
 
 THE RODS — the one constraint that can wreck a day
-${FLUORO_RODS.join(', ')} carry a 20 lb fluoro leader. ${SNAP_RODS.join(' and ')} carry swivel snaps.
+${FLUORO_RODS.join(', ')} carry a 20 lb fluoro leader. ${SNAP_RODS.join(', ')} carry swivel snaps${SNAP_ON_LEADER.length ? ` (${SNAP_ON_LEADER.join(', ')}'s on the end of a fluoro leader)` : ''}.
 That terminal tackle is already tied on and stays that way.
 
 A snap adds metal and weight at the nose, which kills the action of anything that swims on its
@@ -2546,7 +2554,7 @@ ${[...snapSet].map(promptSafeTackleName).join(', ') || '(unknown — treat every
 MUST BE TIED DIRECT (leader rods only):
 ${tieOnly.map(promptSafeTackleName).join(', ') || '(none)'}
 
-**AT MOST FOUR tie-only lures.** Ask for five and he has to cut a snap off, tie on a leader, then
+**AT MOST ${COUNT_WORD[FLUORO_RODS.length]} tie-only lures.** Ask for ${FLUORO_RODS.length + 1} and he has to cut a snap off, tie on a leader, then
 tie the leader to the lure, in a moving kayak. Do not do that to him.
 
 **THE LURE CHOICE IS THE WHOLE POINT.** He is here to be handed the baits with the best chance at
@@ -3426,7 +3434,7 @@ export function tiedOnBlock(tiedOn) {
   // only what the app suggested (on 11/30 he fished the Black Gold Hit Sticks his saved plan did not know about).
   const fromBoat = tiedOn.from === 'boat';
   const unsaid = ROD_IDS.filter((id) => !rods.some((r) => r.id === id) && !free.includes(id) && !keep.includes(id));
-  const term = (id) => (ROD_RIG[id] === 'snap' ? 'snap' : 'leader');
+  const term = (id) => (ROD_RIG[id] !== 'snap' ? 'leader' : SNAP_ON_LEADER.includes(id) ? 'leader + snap' : 'snap');
   const emptyLines = [
     ...free.map((id) => `${id} (${term(id)}): empty, only its ${term(id)} on it. Free to rig if a bait earns a place.`),
     ...keep.map((id) => `${id} (${term(id)}): empty, and he is leaving it empty today. Do not put anything on it.`),
@@ -3599,7 +3607,7 @@ export function seatRods(rods, connOf, firstOf = null, weightOf = null, stayOf =
       problems.push(`${n.rod.lure} is on a leader rod (${n.seat}): ${n.rod.diver ? 'the diver ahead of it clips to'
                                                                               : n.rod.spreader ? 'the spreader ahead of it clips to'
                                                                               : 'its inline weight rides'} a swivel `
-                  + 'snap, and both snap rods are taken');
+                  + `snap, and ${SNAP_RODS.length === 2 ? 'both' : `all ${SNAP_RODS.length}`} snap rods are taken`);
     }
   }
 

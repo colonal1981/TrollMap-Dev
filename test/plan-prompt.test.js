@@ -90,10 +90,11 @@ describe('lure-knowledge — the terminal connection table', () => {
 });
 
 describe('plan-prompt — the boat', () => {
-  it('is four leader rods and two snap rods, and that is not configurable', () => {
+  // three and three since 12/27: R3 carries a snap at the end of its leader
+  it('is three leader rods and three snap rods, and that is not configurable', () => {
     expect(ROD_IDS.length).toBe(6);
-    expect(FLUORO_RODS.length).toBe(4);
-    expect(SNAP_RODS.length).toBe(2);
+    expect(FLUORO_RODS.length).toBe(3);
+    expect(SNAP_RODS.length).toBe(3);
     expect(Object.isFrozen(ROD_RIG)).toBe(true);
   });
 });
@@ -124,9 +125,9 @@ describe('plan-prompt — seating lures on rods that can carry them', () => {
     expect(problems.some((p) => p.includes('cutting a snap off'))).toBe(true);
   });
 
-  it('four tie-only lures is fine — that is exactly the boat', () => {
-    const four = [rod('R1', TIE), rod('R2', TIE2), rod('R3', TIE3), rod('R4', TIE4)];
-    const { problems, rods } = seatRods(four, connectionOf);
+  it('three tie-only lures is fine — that is exactly the boat', () => {
+    const three = [rod('R1', TIE), rod('R2', TIE2), rod('R4', TIE3)];
+    const { problems, rods } = seatRods(three, connectionOf);
     expect(problems.length).toBe(0);
     expect(rods.filter((r) => r.lure).every((r) => r.rig === 'fluoro')).toBe(true);
   });
@@ -159,7 +160,7 @@ describe('plan-prompt — the request', () => {
   it('tells the model which lures may hang off a snap and which may not', () => {
     expect(req.user.includes(SNAP)).toBe(true);
     expect(req.user.includes('MUST BE TIED DIRECT')).toBe(true);
-    expect(req.user.includes('AT MOST FOUR tie-only lures')).toBe(true);
+    expect(req.user.includes('AT MOST THREE tie-only lures')).toBe(true);
   });
 
   it('asks for six considered choices, not filled slots', () => {

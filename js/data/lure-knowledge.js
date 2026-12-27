@@ -1427,8 +1427,12 @@ function isHardwareType(type) { return HARDWARE_TYPES.has(type); }
  * six lures must be tied direct; the other two can be anything, because a snap rod will take a
  * snap-friendly lure and a leader rod will take anything at all. Five ties means cutting a snap
  * off in a moving kayak.
+ *
+ * SINCE 2026-12-27 THREE: R3 carries a snap at the end of its leader ("to make changing the bucktail or other lures like
+ * easier", "but i wouldn't want to put a crankbait there"), so three leader rods and three snap rods (ROD_RIG in
+ * plan-prompt.js).
  */
-export const MAX_TIE_ONLY = 4;
+export const MAX_TIE_ONLY = 3;
 
 /* ==================================================================================================
  * THE OXYGEN FLOOR IS A FLOOR. IT IS NOT A TARGET.
@@ -1912,7 +1916,7 @@ export function snapFirst(lureType) {
   return SNAP_FIRST.includes(lureType);
 }
 
-/** Can this lure hang off one of the two snap rods? */
+/** Can this lure hang off one of the snap rods? */
 export function canTakeSnap(lureType) {
   return connectionFor(lureType) !== 'tie';
 }

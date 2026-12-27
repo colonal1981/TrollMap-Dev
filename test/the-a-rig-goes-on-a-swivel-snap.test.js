@@ -41,7 +41,8 @@ test('his 11/8 loadout: the A-rig on a snap rod, the crankbait still tied to a l
   const a = rodOf(seat, 'A-Rig – five 1/2oz heads (~4.1oz)');
   assert.equal(ROD_RIG[a], 'snap', `the A-rig is on ${a}`);
   assert.equal(ROD_RIG[rodOf(seat, 'DD3 Crankbait (20-25ft)')], 'fluoro');
-  assert.equal(seat.rods.filter((r) => r.lure && ROD_RIG[r.id] === 'snap').length, 2, 'both snaps carry a bait');
+  assert.equal(seat.rods.filter((r) => r.lure && ROD_RIG[r.id] === 'snap').length, 3, 'every snap carries a bait');
+  assert.ok(['R5', 'R6'].includes(a), `the A-rig on a main-line snap, not R3's at the end of a leader: ${a}`);
   assert.deepEqual(seat.problems, []);
 });
 
@@ -51,11 +52,11 @@ test('without the rule it is the old order (the swimbait and the spoon took the 
 });
 
 test('more A-rigs than snap rods: the extra one goes on a leader rod and the plan says so', () => {
-  const three = ['A', 'B', 'C'].map((k, i) => ({ id: `R${i + 1}`, lure: `A-Rig ${k}` }));
-  const seat = seatRods(three, () => 'snap', () => true);
-  assert.equal(seat.rods.filter((r) => r.lure && ROD_RIG[r.id] === 'snap').length, 2);
+  const four = ['A', 'B', 'C', 'D'].map((k, i) => ({ id: `R${i + 1}`, lure: `A-Rig ${k}` }));
+  const seat = seatRods(four, () => 'snap', () => true);
+  assert.equal(seat.rods.filter((r) => r.lure && ROD_RIG[r.id] === 'snap').length, 3);
   assert.equal(seat.problems.length, 1);
-  assert.match(seat.problems[0], /^A-Rig C is on a leader rod \(R1\): there are more A-rigs than snap rods/);
+  assert.match(seat.problems[0], /^A-Rig D is on a leader rod \(R1\): there are more A-rigs than snap rods/);
 });
 
 // (11/28: each call also hands on what is tied on now -- tied-on.js -- so the match stops at the rule's own argument.)

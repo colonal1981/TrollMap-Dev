@@ -15,6 +15,7 @@ import { ROD_RIG } from '../js/modules/plan-prompt.js';
 
 const LEADER = /\+ 20lb fluoro leader/;
 const SNAP = /directly tied to swivel snap/;
+const LEADER_SNAP = /\+ 20lb fluoro leader \+ swivel snap/;   // R3 since 12/27
 
 const ROWS = {
   L3: [{ side: 'Port', rod: 'R3', lure: 'A-Rig – four 3/4oz heads, 1oz middle (~5.6oz)', reel: '' },
@@ -28,14 +29,15 @@ test('every row of the 10/2 Moultrie plan says what its rod carries', () => {
   const rows = spreadRowsFrom(CARDS, ROWS);
   assert.equal(rows.length, 4);
   for (const r of rows) {
-    const want = ROD_RIG[r.rod] === 'snap' ? SNAP : LEADER;
+    const want = r.rod === 'R3' ? LEADER_SNAP : ROD_RIG[r.rod] === 'snap' ? SNAP : LEADER;
     assert.match(r.reel, want, `${r.rod} (${ROD_RIG[r.rod]}) carrying ${r.lure} printed "${r.reel}"`);
   }
 });
 
 test('a snap bait on a leader rod reads leader, and a leader bait on a snap rod reads snap', () => {
   assert.match(reelForRod('R4', 'Nichols Lake Fork Flutter Spoon 5" 1-1/8oz (FS14-118)'), LEADER);
-  assert.match(reelForRod('R3', 'A-Rig – four 3/4oz heads, 1oz middle (~5.6oz)'), LEADER);
+  assert.match(reelForRod('R3', 'A-Rig – four 3/4oz heads, 1oz middle (~5.6oz)'), LEADER_SNAP);
+  assert.match(reelForRod('R2', 'A-Rig – four 3/4oz heads, 1oz middle (~5.6oz)'), LEADER);
   assert.match(reelForRod('R5', 'SPRO Prime Bucktail Jig 3oz (SBTJ-3)'), SNAP);
   assert.match(reelForRod('R6', 'Swimbait 5" – Jighead'), SNAP);
 });

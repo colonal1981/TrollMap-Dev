@@ -75,8 +75,8 @@ describe('Pick Water builds shortest-first -- "Always shortest-first"', () => {
 });
 
 describe('the rod numbers in the model\'s sentences follow the re-seat', () => {
-  // DD4 is tie-only and keeps R1. The three snap-friendly baits fill the snap rods first, in the
-  // order they were named, and the third spills back onto a leader rod: R2→R5, R5→R6, R6→R2.
+  // DD4 is tie-only and keeps R1. The three snap-friendly baits fill the snap rods, in the order they were named, R3's
+  // (at the end of a leader, since 12/27) last: R2→R5, R5→R6, R6→R3.
   const res = {
     loadout: {
       why: 'R5 is the deep bait and R6 the shallow one',
@@ -102,25 +102,25 @@ describe('the rod numbers in the model\'s sentences follow the re-seat', () => {
     expect(lureOn('R1')).toBe('DD4 Crankbait (25ft+)');
     expect(lureOn('R5')).toBe('Swimbait 5" – Jighead');
     expect(lureOn('R6')).toBe('P-Line Laser Minnow 2oz (PLM2)');
-    expect(lureOn('R2')).toBe('3" Lipless Crankbait');
-    expect(a.deploy['lake_murray#12606']).toEqual({ port: 'R2', starboard: 'R6' });
+    expect(lureOn('R3')).toBe('3" Lipless Crankbait');
+    expect(a.deploy['lake_murray#12606']).toEqual({ port: 'R3', starboard: 'R6' });
   });
 
   it('rewrites every id the model wrote, once, without chaining', () => {
     const leg = a.candidates[0];
-    // R6 (lipless) is now R2, R5 (Laser) is now R6, R2 (swimbait) is now R5 -- and R2 must not go
-    // on to become R6 because R5→R6 is also in the map.
-    expect(leg.why).toBe('R2 runs about 18 ft and R6 about 26 ft; R5 waits behind the seat');
-    expect(leg.ifNotProducing).toEqual({ rodId: 'R5', insteadOf: 'R2',
-                                         why: 'swap R2 for R5 if it is quiet' });
-    expect(a.stops[0].presentation).toBe('Take a few casts of R2 lipless, then jig R6');
+    // R6 (lipless) is now R3, R5 (Laser) is now R6, R2 (swimbait) is now R5 -- and R2 must not go
+    // on to become R6 because R5→R6 is also in the map, nor R6 on to R3.
+    expect(leg.why).toBe('R3 runs about 18 ft and R6 about 26 ft; R5 waits behind the seat');
+    expect(leg.ifNotProducing).toEqual({ rodId: 'R5', insteadOf: 'R3',
+                                         why: 'swap R3 for R5 if it is quiet' });
+    expect(a.stops[0].presentation).toBe('Take a few casts of R3 lipless, then jig R6');
     expect(a.notes.fishfinderNarrative).toBe('Mark them, then set R6 at 36 ft.');
-    expect(a.loadout.why).toBe('R6 is the deep bait and R2 the shallow one');
+    expect(a.loadout.why).toBe('R6 is the deep bait and R3 the shallow one');
     expect(a.loadout.rods.find((r) => r.id === 'R1').why).toBe('goes out beside R6 on the deep legs');
   });
 
   it('and the lure each sentence names is the lure on that rod now', () => {
-    expect(lureOn('R2')).toMatch(/Lipless/);
+    expect(lureOn('R3')).toMatch(/Lipless/);
     expect(lureOn('R6')).toMatch(/Laser Minnow/);
   });
 });
