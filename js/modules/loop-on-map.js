@@ -450,7 +450,8 @@ function drawAreas(loop, g, pts) {
   for (const leg of loop.legs || []) {
     const sw = leg.sweep;
     if (!sw || !Array.isArray(sw.farEnd)) continue;
-    const k = `${sw.arm}|${sw.lineFt}`;
+    // each sweep to new water has its own far end (12/27, plan-areas.js sweepsFrom(): `fresh`)
+    const k = `${sw.arm}|${sw.lineFt}|${sw.fresh || 0}`;
     if (offered.has(k)) continue;
     offered.add(k);
     L.circleMarker(ll(sw.farEnd), { radius: 6, color: '#000', weight: 2, fillColor: '#ffffff', fillOpacity: 1, interactive: false }).addTo(g);
