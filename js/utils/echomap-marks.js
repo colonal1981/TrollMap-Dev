@@ -143,8 +143,20 @@ export const GO_RADIUS_M = 30.5;
 export const GO_AHEAD_DEG = 30;
 /** Straight for this long before the mark, so the boat is on the line when it gets there. Mine. */
 export const GO_RUN_IN_M = 40;
-/** On past the mark by this, so the box is still on the line over it (it is done 8 m before a line's end). Mine. */
+/** On past the mark by at least this, so the box is still on the line over it. Mine. */
 export const GO_PAST_M = 30;
+/** The box is done with a line this far before its end (firmware route.h ARRIVE_M). */
+export const BOX_ARRIVE_M = 8;
+
+/**
+ * How far past the mark the line to it goes, so the box is done with it (and says "Past") once his lures have been over
+ * the mark: they are his line out less the rods' 5 ft behind the boat (his, 12/26), and the box is done 8 m short of the
+ * end. Never under GO_PAST_M. `leadFt`: the line out; `rodsForwardFt`: how far forward the rods sit.
+ */
+export function pastForLures(leadFt, rodsForwardFt = 0) {
+  const backM = Math.max(0, (Number(leadFt) || 0) - (Number(rodsForwardFt) || 0)) * 0.3048;
+  return Math.max(GO_PAST_M, backM + BOX_ARRIVE_M);
+}
 
 const M_LAT = 110540.0;
 const mLon = (lat) => 111320.0 * Math.cos((lat * Math.PI) / 180);
@@ -164,7 +176,8 @@ export const compassWord = (deg) => COMPASS[Math.round(wrap360(deg) / 45) % 8];
 /**
  * The route to a mark from where the boat is and the way it is going (`courseDeg`, true; null: not known, straight there).
  * Ahead: straight. Not ahead: on a little if it must, round a GO_RADIUS_M turn to the shorter side, and straight in for at
- * least GO_RUN_IN_M. Then over it and GO_PAST_M on. [[lon, lat], ...], or null when the boat is on it already.
+ * least GO_RUN_IN_M. Then over it and on past it: `o.pastM` (pastForLures()), GO_PAST_M when not given.
+ * [[lon, lat], ...], or null when the boat is on it already.
  */
 export function goToRoute(boat, courseDeg, mark, o = {}) {
   const R = o.radiusM || GO_RADIUS_M, k = mLon(boat.lat);
@@ -172,7 +185,8 @@ export function goToRoute(boat, courseDeg, mark, o = {}) {
   if (!(w.m >= 10)) return null;
   const M = [(mark.lon - boat.lon) * k, (mark.lat - boat.lat) * M_LAT];
   const out = (pts) => pts.map(([x, y]) => [boat.lon + x / k, boat.lat + y / M_LAT]);
-  const past = (h) => [M[0] + u(h)[0] * GO_PAST_M, M[1] + u(h)[1] * GO_PAST_M];
+  const onPast = Number(o.pastM) > 0 ? Number(o.pastM) : GO_PAST_M;
+  const past = (h) => [M[0] + u(h)[0] * onPast, M[1] + u(h)[1] * onPast];
   if (!fin(courseDeg) || Math.abs(wrap180(w.deg - courseDeg)) <= GO_AHEAD_DEG) return out([[0, 0], M, past(w.deg)]);
   let best = null;
   for (const side of [1, -1]) {

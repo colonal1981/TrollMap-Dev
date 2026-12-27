@@ -98,6 +98,27 @@ export function legName(leg, card) {
 const rodLine = (r) => `${r.rod} ${clean(r.lure)}${clean(r.color) ? ` (${clean(r.color)})` : ''}`
   + (Number(r.lead) > 0 ? `, ${Math.round(Number(r.lead))} ft back` : '');
 
+const leadsKept = new WeakMap();
+/**
+ * The longest line out anywhere in the day's plan, ft, as the day's cards show the rods; null when it gives none. The line
+ * to a mark goes on past it until lures this far back have been over it (autopilot-panel.js wayToMark()). The longest,
+ * so the box never says it is past before the lures are.
+ */
+export function longestLeadFt(plan) {
+  if (!plan || !Array.isArray(plan.legs)) return null;
+  if (leadsKept.has(plan)) return leadsKept.get(plan);
+  let timeline = [];
+  if (Array.isArray(plan.savedTimeline) && plan.savedTimeline.length) timeline = plan.savedTimeline;
+  else { try { timeline = planToTimeline(plan).timeline || []; } catch { timeline = []; } }
+  let most = null;
+  for (const e of timeline) {
+    if (!e || e.type !== 'troll') continue;
+    for (const r of e.rods || []) { const v = Number(r && r.lead); if (v > 0 && (most == null || v > most)) most = v; }
+  }
+  leadsKept.set(plan, most);
+  return most;
+}
+
 /**
  * Every popup the day has, in the order the boat meets them.
  *

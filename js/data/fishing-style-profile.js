@@ -61,6 +61,9 @@ export const FISHING_STYLE = {
   rigging: {
     maxLeadFt: 120,
     line: '30lb 8-strand braid + 20lb fluoro leader',
+    // Where the lures are: "they are however much line i have out minus about 5 feet... the 5 ft is how far
+    // forward on the kayak the rods sit" (12/26). So a lure is (lead - 5) ft behind the boat.
+    rodsForwardFt: 5,
   },
 
   primaryMethod: 'trolling',

@@ -88,6 +88,9 @@ import { keepLine, countLines, saveLogFile } from '../utils/autopilot-log.js';
 import { splitBoxClock, createBoxClock, LATE_MS } from '../utils/box-clock.js';
 import { GAINS, DAMPINGS, CAPS, nextP, nextD, nextCap, pressesTo, nudgeText } from '../utils/box-settings.js';
 import { planPopups, popupsDue, nextAfter, setPopupsLive } from './plan-popups.js';
+// WHERE HIS LURES ARE (12/26): "however much line i have out minus about 5 feet", for the line on past a mark.
+import { longestLeadFt } from './plan-popups.js';
+import { FISHING_STYLE } from '../data/fishing-style-profile.js';
 import { keepDay, keptDay } from '../utils/kept-day.js';
 import { downloadGpx, gpxFileName, tappedRouteGpx } from '../utils/gpx-download.js';
 import { pairBattery, disconnectBattery, batteryState, batteryLine, BATTERY_STALE_MS } from './ble-motor.js';
@@ -98,7 +101,7 @@ import { startGPS } from './gps.js';
 import { rampLines, rampLineNear, rampCommand } from '../utils/ramp-line.js';
 import { loadTrips } from './trip-sonar.js';
 // HIS MARKS ON THE ECHOMAP (12/26, app 1.11): the list, and the line to one.
-import { loadMarks, saveMarks, marksOn, markName, markRest, numberLast, findMark, goToRoute, goText, wayTo, waterAlong } from '../utils/echomap-marks.js';
+import { loadMarks, saveMarks, marksOn, markName, markRest, numberLast, findMark, goToRoute, goText, wayTo, waterAlong, pastForLures } from '../utils/echomap-marks.js';
 
 const S = {
   open: false, folded: false, built: false, moreOpen: false, moreEl: null, wasFollowing: false,
@@ -712,11 +715,18 @@ async function chartUnder(coords) {
   } catch (e) { console.warn('[autopilot] the chart on the way to a mark:', e.message); return null; }
 }
 
-/** The way there from where the boat is now, the way it is going now. */
+/** His line out for a mark: the longest in the day's plan, his most (120 ft) when there is no plan or it gives none. */
+function leadForMark() {
+  const plan = (S.day && S.day.plan) || window._planV2;
+  return longestLeadFt(plan) || FISHING_STYLE.rigging.maxLeadFt;
+}
+
+/** The way there from where the boat is now, the way it is going now, on past it until his lures have been over it. */
 function wayToMark(m) {
   const s = S.status;
   const course = s.mph != null && s.mph >= 0.5 && Number.isFinite(s.courseDeg) ? s.courseDeg : bowTrue(s.headingBox);
-  return goToRoute({ lat: s.lat, lon: s.lon }, course, m);
+  return goToRoute({ lat: s.lat, lon: s.lon }, course, m,
+                   { pastM: pastForLures(leadForMark(), FISHING_STYLE.rigging.rodsForwardFt) });
 }
 
 /**
@@ -746,7 +756,7 @@ async function goToMark(m) {
     if (b && !b.mark && (S.status.mode === 'following' || S.day)) S.before = { name: name0, route: b, rest: S.rest, sweep: S.sweep };
     else if (S.day) S.before = { name: name0, piece: S.day.i };
   }
-  S.goToNext = { name, lat: m.lat, lon: m.lon };
+  S.goToNext = { name, lat: m.lat, lon: m.lon, leadFt: leadForMark() };
   dropPopAsks();
   keepDay(window._planV2, S.day ? { ...S.day, away: name } : null);
   try {
@@ -755,13 +765,17 @@ async function goToMark(m) {
   } catch (e) { S.goTo = null; say(`Not going to ${name}: ${e.message}`, true); }
 }
 
-/** The end of the line to a mark, a little past it: the box holds its heading; what it was on before is offered. */
+/**
+ * The end of the line to a mark, far enough past it that his lures have been over it (wayToMark()): the box holds its
+ * heading; what it was on before is offered. Go to it again needs no wait: the lures are past it.
+ */
 function pastMark() {
   const g = S.goTo, b = S.before;
   S.goTo = null;
   const near = Number.isFinite(g.near) ? `Closest ${Math.round(g.near * 3.28084)} ft. ` : '';
-  say(`Past ${g.name}. ${near}Holding this heading.`);
-  popNow({ kind: b ? 'ask' : 'note', title: `Past ${g.name}`, sub: `${near}Holding this heading`,
+  const lures = Number(g.leadFt) > 0 ? `Lures on ${Math.round(g.leadFt)} ft of line are over it now. ` : '';
+  say(`Past ${g.name}. ${near}${lures}Holding this heading.`);
+  popNow({ kind: b ? 'ask' : 'note', title: `Past ${g.name}`, sub: `${near}${lures}Holding this heading`,
            ...(b ? { yesLabel: `Back on ${b.name}`, yes: () => backToRoute() } : {}) });
 }
 

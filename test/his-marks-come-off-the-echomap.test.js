@@ -11,7 +11,8 @@
 //      says wins; he can put the last one right and the counted ones before it that day follow;
 //   2. the page keeps it, writes one MARK line into the day's log at the press's own time, and tells the panel once;
 //   3. a typed number finds the newest mark with it, else the waypoint by that name in the GPX on the map;
-//   4. the line to it: straight when it is ahead, else round his 61 m turn, straight in for 40 m, over it and on;
+//   4. the line to it: straight when it is ahead, else round his 61 m turn, straight in for 40 m, over it and on until his
+//      lures have been over it ("however much line i have out minus about 5 feet");
 //   5. the card says how far, which way, how deep, and what the chart says of the way there;
 //   6. the panel: nothing steers before Follow on the card; the end of the line is not taken for the end of the day's piece,
 //      also after a reload; what the box was on before is offered; a row is not redrawn by the numbers.
@@ -21,8 +22,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   addMark, numberLast, marksOn, markName, markRest, markLogLine, findMark, loadMarks, saveMarks, goToRoute, goText, wayTo,
-  waterAlong, compassWord, MARKS_KEY, START_NO, GO_RADIUS_M, GO_RUN_IN_M, GO_PAST_M,
+  waterAlong, compassWord, MARKS_KEY, START_NO, GO_RADIUS_M, GO_RUN_IN_M, GO_PAST_M, BOX_ARRIVE_M, pastForLures,
 } from '../js/utils/echomap-marks.js';
+import { FISHING_STYLE } from '../js/data/fishing-style-profile.js';
+import { longestLeadFt } from '../js/modules/plan-popups.js';
 import { onEchomapEvent, _resetEchomapForTest, markPlaceFrom, BOX_PLACE_MS } from '../js/modules/echomap-depth.js';
 import { keepDay, keptDay } from '../js/utils/kept-day.js';
 
@@ -147,6 +150,20 @@ describe('the line to a mark', () => {
     assert.equal(GO_RADIUS_M * 2, 61, 'his turn');
   });
 
+  it("4c. goes on past it until his lures have been over it: his line out less the rods' 5 ft, the box done 8 m short", () => {
+    assert.equal(FISHING_STYLE.rigging.rodsForwardFt, 5, 'his, 12/26');
+    assert.equal(BOX_ARRIVE_M, 8, 'firmware route.h ARRIVE_M');
+    assert.ok(Math.abs(pastForLures(120, 5) - (115 * 0.3048 + 8)) < 1e-9, '120 ft out: 115 ft back');
+    assert.ok(Math.abs(pastForLures(100, 5) - (95 * 0.3048 + 8)) < 1e-9, '100 ft out: 95 ft back');
+    assert.equal(pastForLures(40, 5), GO_PAST_M, 'never under GO_PAST_M');
+    assert.equal(pastForLures(null, 5), GO_PAST_M);
+    const on = pastForLures(120, 5);
+    for (const [m, d] of [[300, 20], [300, 180], [40, 90]]) {
+      const L = legs(goToRoute(boat, 10, at(m, d), { pastM: on }));
+      assert.ok(Math.abs(L[L.length - 1].m - on) < 0.5, `${m} m at ${d}: on past it ${L[L.length - 1].m}`);
+    }
+  });
+
   it('5. the card says how far, which way, how deep and what the chart says', () => {
     const mark = { ...at(311, 47), depthM: 6.83 };
     const w = wayTo(boat, mark);
@@ -189,6 +206,19 @@ describe('the panel takes him to it', () => {
     await keepDay(plan, { i: 0, stay: null }, db);
     assert.deepEqual(await keptDay(plan, db), { i: 0, stay: null });
     assert.match(body('resumeDay'), /if \(k\.away\) \{[\s\S]*S\.goTo = \{ name: k\.away \};[\s\S]*return;/);
+  });
+
+  it('6e. the line goes on until his lures have been over the mark, on the plan\'s longest line or his 120 ft', () => {
+    assert.match(body('leadForMark'), /longestLeadFt\(plan\) \|\| FISHING_STYLE\.rigging\.maxLeadFt/);
+    assert.match(body('wayToMark'), /pastM: pastForLures\(leadForMark\(\), FISHING_STYLE\.rigging\.rodsForwardFt\)/);
+    assert.match(body('goToMark'), /leadFt: leadForMark\(\)/);
+    assert.match(body('pastMark'), /Lures on \$\{Math\.round\(g\.leadFt\)\} ft of line are over it now\. /);
+    const plan = { legs: [{ id: 'L1', coordinates: [[-80, 33], [-80, 33.1]] }], savedTimeline: [
+      { type: 'troll', legId: 'L1', rods: [{ rod: 'R1', lure: 'A', lead: 96 }, { rod: 'R5', lure: 'B', lead: 100 }] },
+      { type: 'troll', legId: 'L2', rods: [{ rod: 'R1', lure: 'A', lead: 88 }] }, { type: 'transit', legId: 'L3' }] };
+    assert.equal(longestLeadFt(plan), 100);
+    assert.equal(longestLeadFt({ legs: [], savedTimeline: [{ type: 'troll', rods: [{ rod: 'R1', lure: 'A' }] }] }), null);
+    assert.equal(longestLeadFt(null), null);
   });
 
   it('6d. the marks are first in More, and a row holds nothing that changes by itself', () => {
