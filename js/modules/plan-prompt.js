@@ -3377,7 +3377,7 @@ export function needsInlineWeightByName(name) {
  * The weight starts at the 2 oz, the middle of his three, and goes heavier then lighter only when the depth the plan
  * wants the spoon at needs more than his 120 ft of line at 2 mph with it. {weightOz, said}.
  */
-export function spoonRig(rod) {
+export function spoonRig(rod, mph = TROLL_MPH) {
   const lure = TACKLE_INVENTORY.find((l) => l.name === rod.lure) || null;
   const first = Number(RIGGED_TROLLING_WEIGHT_OZ) > 0 ? Number(RIGGED_TROLLING_WEIGHT_OZ) : null;
   const owned = [...(TROLLING_WEIGHTS_OWNED_OZ || [])].sort((a, b) => a - b);
@@ -3387,7 +3387,7 @@ export function spoonRig(rod) {
   const maxLead = FISHING_STYLE.rigging?.maxLeadFt ?? 120;
   let weightOz = order[0] ?? null;
   if (lure && runs != null) {
-    const w = order.find((x) => { const lead = leadForDepth({ ...lure, inlineWeightOz: x }, runs, TROLL_MPH); return lead > 0 && lead <= maxLead; });
+    const w = order.find((x) => { const lead = leadForDepth({ ...lure, inlineWeightOz: x }, runs, mph); return lead > 0 && lead <= maxLead; });
     if (w != null) weightOz = w;
   }
   const w = weightOz != null ? ozLabel(weightOz) : 'an inline';
@@ -3482,11 +3482,12 @@ spoon's trolling weight: he has ${SNAP_RODS.length} snap rods, so at most ${SNAP
 
 /**
  * HOW A BAIT ON A SPREADER IS RIGGED, named so he can rig it: the weight on the short arm and the leader to the bait.
- * The weight is the lightest of his that puts the bait at the depth the plan wants inside his 120 ft of line at 2 mph,
+ * The weight is the lightest of his that puts the bait at the depth the plan wants inside his 120 ft of line at the speed the
+ * rod is fished (`mph`; 2 mph, TROLL_MPH, until 12/27, which put a 3 oz on a bucktail fished at 1.6 where the 2 oz does it),
  * and the 2 oz, the middle of his three, when the plan named no depth. Its depth is worked out as for a bait behind his
  * inline weight (the weight and the bait sink together): my starting point, not a measurement. {weightOz, said}.
  */
-export function spreaderRig(rod) {
+export function spreaderRig(rod, mph = TROLL_MPH) {
   const lure = TACKLE_INVENTORY.find((l) => l.name === rod.lure) || null;
   const owned = [...(TROLLING_WEIGHTS_OWNED_OZ || [])].sort((a, b) => a - b);
   const runs = Array.isArray(rod.runsDepthFt) && rod.runsDepthFt.length === 2 && rod.runsDepthFt.every((v) => isNum(v))
@@ -3494,7 +3495,7 @@ export function spreaderRig(rod) {
   const maxLead = FISHING_STYLE.rigging?.maxLeadFt ?? 120;
   let weightOz = owned.includes(2) ? 2 : (owned[Math.floor(owned.length / 2)] ?? null);
   if (lure && runs != null && owned.length) {
-    const w = owned.find((x) => { const lead = leadForDepth({ ...lure, inlineWeightOz: x }, runs, TROLL_MPH); return lead > 0 && lead <= maxLead; });
+    const w = owned.find((x) => { const lead = leadForDepth({ ...lure, inlineWeightOz: x }, runs, mph); return lead > 0 && lead <= maxLead; });
     weightOz = w != null ? w : owned[owned.length - 1];
   }
   const what = !lure ? 'the bait' : lure.type === 'bucktail' ? 'the bucktail'
@@ -3901,15 +3902,24 @@ export function planArgsFrom(res, candidates, ctx = {}) {
   // A SPOON SAYS HOW IT IS RIGGED, WHETHER OR NOT IT EVER GOES IN THE WATER. Ryan, 11/6: "nothing in the html i am looking
   // at says that the spoon is supposed to be tied to a weight and if so what weight... if it is required to be on a
   // weight something needs to tell me what size weight and spoon... the app tackle box has my trolling weights listed".
+  // THE SPEED EACH ROD IS FISHED AT (12/27): the first leg the model puts it out on, by the id the model gave it (seating
+  // may have moved it); else the speed the day was laid for (ctx.trollMph); else TROLL_MPH. The weight is sized for it.
+  const modelId = (id) => Object.keys(seat.map).find((k) => seat.map[k] === id) || id;
+  const fishedAt = (id) => {
+    const was = modelId(id);
+    const leg = (Array.isArray(res && res.legs) ? res.legs : []).find((l) => l && l.deploy
+      && (l.deploy.port === was || l.deploy.starboard === was) && Number(l.speedMph) > 0);
+    return leg ? Number(leg.speedMph) : Number(ctx.trollMph) > 0 ? Number(ctx.trollMph) : TROLL_MPH;
+  };
   seat.rods = seat.rods.map((r) => {
     if (r.staged) return r;
     // A bait on a spreader is rigged on the spreader, a flutter spoon included: the spreader's weight is the one it fishes
     // behind (spreaderRig()).
-    if (r.spreader) { const rig = spreaderRig(r); return { ...r, inlineWeightOz: rig.weightOz, rigSaid: rig.said }; }
+    if (r.spreader) { const rig = spreaderRig(r, fishedAt(r.id)); return { ...r, inlineWeightOz: rig.weightOz, rigSaid: rig.said }; }
     // A bait behind the diver needs no weight, a flutter spoon included: the diver takes it down (diverRig()).
     if (r.diver) return { ...r, rigSaid: diverRig(r).said };
     if (!needsInlineWeightByName(r.lure)) return r;
-    const rig = spoonRig(r);
+    const rig = spoonRig(r, fishedAt(r.id));
     return { ...r, inlineWeightOz: rig.weightOz, rigSaid: rig.said };
   });
   const moved = Object.keys(seat.map);

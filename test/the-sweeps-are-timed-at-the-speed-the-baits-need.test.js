@@ -53,4 +53,18 @@ describe('the speed comes before the sweeps', () => {
     const plain = areaDayBlock([{ runId: 'a#lap1-out', oneTroll: { troll: 1, legs: 1, first: true, firstRunId: 'a#lap1-out' } }]);
     assert.match(plain, new RegExp(`whole laps to fit the day at ${TROLL_MPH} mph, and`));
   });
+
+  it('the spreader and the spoon weight are sized at the speed the rod is fished, not at 2 mph', async () => {
+    const { spreaderRig, spoonRig, planArgsFrom } = await import('../js/modules/plan-prompt.js');
+    const BUCK = 'SPRO Prime Bucktail Jig 1oz (SBTJ-1)';
+    const rod = { lure: BUCK, runsDepthFt: [26, 31], spreader: true };
+    assert.equal(spreaderRig(rod).weightOz, 3, 'at 2 mph it takes the 3 oz');
+    assert.equal(spreaderRig(rod, 1.6).weightOz, 2, 'at 1.6 the 2 oz gets there');
+    assert.equal(typeof spoonRig({ lure: 'Nichols Lake Fork Flutter Spoon 5\" 1-1/8oz (FS14-118)', runsDepthFt: [20, 24] }, 1.6).weightOz, 'number');
+    // planArgsFrom sizes it at the speed of the first leg the model puts the rod out on
+    const src = read('../js/modules/plan-prompt.js');
+    assert.match(src, /if \(r\.spreader\) \{ const rig = spreaderRig\(r, fishedAt\(r\.id\)\);/);
+    assert.match(src, /const rig = spoonRig\(r, fishedAt\(r\.id\)\);/);
+    assert.equal(typeof planArgsFrom, 'function');
+  });
 });
