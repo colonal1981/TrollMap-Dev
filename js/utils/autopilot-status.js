@@ -236,6 +236,10 @@ export function applyLine(s, line, now = Date.now()) {
   }
   if ((m = /^WP (\d+)$/.exec(t))) { s.wpAck = Number(m[1]); return { type: 'wp', text: t }; }
   if (/^WP (bad|full)/.test(t)) return { type: 'wp-bad', text: t };
+  // THE SLOW THROTTLE TEST (12/28, firmware 12/28c): "SLOW on: ...", one line a step ("SLOW 0.25% (1 of 15): motor
+  // running, speed number 12 to 15") and "SLOW off: <why>". Each is said.
+  if ((m = /^SLOW (on|off):/.exec(t))) { s.slow = m[1] === 'on'; return { type: 'slow', text: t }; }
+  if (/^SLOW /.test(t)) return { type: 'slow', text: t };
   if (/^NO: /.test(t)) return { type: 'no', text: t.slice(4) };
   if (/^POT FAULT/.test(t)) { s.potFault = now; return { type: 'fault', text: t }; }
   // The compass on the boat (L, B; firmware 11/26): progress quietly, the rest said.

@@ -455,6 +455,8 @@ function onEvent(ev) {
   // HOVER (12/19): its pushes end their own holds ("HOLD off: hover..."), said by its own lines instead.
   else if (ev.type === 'hover-on') say('Hovering: the motor stays stopped near this spot and pushes back slowly if you drift. Your lever to off stops it.');
   else if (ev.type === 'hover-off') { say(ev.text.replace(/^HOVER off: /, 'Hover off: ')); buzz(); }
+  // THE SLOW THROTTLE TEST (12/28c): each line as it comes; its end other than "done" in red.
+  else if (ev.type === 'slow') say(ev.text.replace(/^SLOW /, 'Slow throttle test '), /^SLOW off: (?!done)/.test(ev.text));
   else if (ev.type === 'hover') say(ev.text.replace(/^HOVER /, 'Hover: '), /^HOVER (not getting|no GPS|can't)/.test(ev.text));
   else if (ev.type === 'fault') {
     say(`${ev.text} -- check the rod's wiring.`, true);
@@ -1546,6 +1548,11 @@ async function onPanelClick(e) {
   else if (what === 'save-center') {
     ask({ text: 'Save where the rod is now as center?', sub: 'Best on a straight run: Hold, let it settle a minute, Stop, then this.',
           yesLabel: 'Save center', yes: () => send('Z').catch((er) => say(er.message, true)) });
+  } else if (what === 'slow-test') {
+    ask({ text: 'Run the slow throttle test?', sub: 'The box gives the motor 0.25% and steps up to 4% and back down, 10 s each, '
+            + 'about 2.5 minutes, and says what the motor does on each. Your lever a little forward starts it; to off, Stop or the '
+            + 'pause button stops it.',
+          yesLabel: 'Start', yes: () => send('Ut;').catch((er) => say(er.message, true)) });
   } else if (what === 'clear-route') {
     ask({ text: 'Clear the route out of the box?', sub: 'Follow has nothing to follow until a route or the plan is sent.',
           yesLabel: 'Clear it', yes: () => send('Q').catch((er) => say(er.message, true)) });
@@ -1835,6 +1842,10 @@ function draw() {
     + `<button class="ap-stop" data-ap-cmd="Uo;" ${on && cruise ? '' : 'disabled'} style="grid-column:1/3">Speed off (your lever drives)</button>`
     + `<button data-ap-cmd="C" ${on ? '' : 'disabled'}>Center</button>`
     + `<button data-ap-cmd="R" ${on ? '' : 'disabled'}>Park (rod all the way in)</button>`
+    // THE SLOW THROTTLE TEST (12/28, firmware 12/28c). Ryan: "could we send a percentage lower than 1 to see if the motor
+    // will go any slower?" Not over a speed or a hover (the box says no to it then too).
+    + `<button data-ap="slow-test" ${on && !cruise && !hovering && !s.slow ? '' : 'disabled'} style="grid-column:1/3">`
+    + `${s.slow ? 'Slow throttle test running' : 'Slow throttle test'}</button>`
     + `</div></div>`);
   // THE ADJUSTMENTS (11/30), folded under the steering buttons: "so I don't have to switch apps out on the water".
   const set = s.set || {};
