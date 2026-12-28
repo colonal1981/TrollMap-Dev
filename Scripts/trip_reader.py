@@ -719,6 +719,161 @@ def ramp_ways(fixes):
     return out
 
 
+# THE MOTOR'S OWN STATUS (12/28). Firmware 12/28b on logs "MSTAT <hex>" to the phone's day log every 2 s (each second in
+# the slow throttle test). His: "Is there anything we are capturing and not using fully?", then "Ok" to the reader reading
+# it. Read 12/28 in the garage (WHAT_WE_GET_AND_DONT_USE_YET, THE_SLOW_THROTTLE_TEST): 16-bit words, high byte first,
+# signed. Bytes 4-5 the prop's speed number (forward negative; about 190 at any throttle above 0, then about 6 a percent,
+# 800 at full in air), 10-11 the battery volts x 64, 30-31 and 34-35 two temperatures (units not known: cold starts at a
+# known air temperature give them), 36-37 the watts; byte 21 the run state (3 running), 22 the start-up (04) or running
+# (14) mode, 25 a fault.
+MSTAT_RX = re.compile(r'^(\d\d):(\d\d):(\d\d(?:\.\d+)?) MSTAT ([0-9A-Fa-f]+)\s*$')
+PROP_BIN = 20            # mine: the curve's steps of the prop's number (about 3% of throttle)
+STEADY_PROP = 10         # mine: within this of the reading before (2 s earlier) is a steady speed; the garage noise was +-4
+COLD_OFF_S = 1800        # mine: a status after 30 min without one is the motor switched on again
+COURSE_S = 30            # mine: the heading over the last 30 s (course() wants 5 m; 0.5 mph covers 6.7 m in 30 s)
+
+
+def _word(b, i):
+    return int.from_bytes(b[i:i + 2], 'big', signed=True)
+
+
+def motor_lines(folder, day):
+    """The motor's status that day, each time once: [{t, run, mode, fault, prop, watts, volts, temp_a, temp_b}], the prop
+    forward positive."""
+    seen = {}
+    for p in glob.glob(os.path.join(folder, 'phone', f'trollmap_autopilot_log_{day:%Y-%m-%d}*.txt')):
+        with open(p, encoding='utf-8', errors='replace') as fh:
+            for line in fh:
+                m = MSTAT_RX.match(line)
+                if not m or len(m.group(4)) % 2:
+                    continue
+                b = bytes.fromhex(m.group(4))
+                if len(b) < 38 or b[0] != 0xA0:
+                    continue
+                local = datetime(day.year, day.month, day.day, int(m.group(1)), int(m.group(2)),
+                                 tzinfo=S.EASTERN) + timedelta(seconds=float(m.group(3)))
+                t = round(local.timestamp(), 1)
+                seen[t] = {'t': t, 'run': b[21], 'mode': b[22], 'fault': b[25], 'prop': -_word(b, 4),
+                           'watts': _word(b, 36), 'volts': round(_word(b, 10) / 64, 2),
+                           'temp_a': _word(b, 30), 'temp_b': _word(b, 34)}
+    return [seen[t] for t in sorted(seen)]
+
+
+# THE SLOW THROTTLE TEST'S STEPS (firmware 12/28c on), for his water run in two directions: each step's line as the box
+# said it, with the boat's course over the step's last COURSE_S and the ECHOMAP's speed over its last 15 s (the box's
+# own reading), so the two directions pair up.
+SLOW_RX = re.compile(r'^(\d\d):(\d\d):(\d\d(?:\.\d+)?) SLOW ([\d.]+)% \((\d+) of (\d+)\): motor (\S+), '
+                     r'(?:boat (?:([\d.]+) mph|--), )?speed number (\d+) to (\d+)(?:, watts (-?\d+) to (-?\d+))?')
+
+
+def slow_steps(folder, day, secs):
+    """The slow throttle test's steps that day: [{t, pct, step, of, motor, boat_mph, prop, watts, course, echomap_mph}]."""
+    sx = np.array(sorted(secs)) if secs else np.zeros((0, 5))
+    seen = {}
+    for p in glob.glob(os.path.join(folder, 'phone', f'trollmap_autopilot_log_{day:%Y-%m-%d}*.txt')):
+        with open(p, encoding='utf-8', errors='replace') as fh:
+            for line in fh:
+                m = SLOW_RX.match(line)
+                if not m:
+                    continue
+                g = m.groups()
+                local = datetime(day.year, day.month, day.day, int(g[0]), int(g[1]),
+                                 tzinfo=S.EASTERN) + timedelta(seconds=float(g[2]))
+                t = local.timestamp()
+                st = {'t': int(round(t)), 'pct': float(g[3]), 'step': int(g[4]), 'of': int(g[5]), 'motor': g[6],
+                      'boat_mph': num(g[7]), 'prop': [int(g[8]), int(g[9])],
+                      'watts': [int(g[10]), int(g[11])] if g[10] is not None else None, 'course': None, 'echomap_mph': None}
+                w = sx[(sx[:, 0] >= t - COURSE_S) & (sx[:, 0] <= t)] if len(sx) else sx
+                if len(w):
+                    c = course(w[:, 1], w[:, 2])
+                    st['course'] = None if c is None else int(round(c))
+                    mp = w[w[:, 0] >= t - 15, 4]
+                    mp = mp[np.isfinite(mp)]
+                    st['echomap_mph'] = round(float(np.median(mp)), 2) if len(mp) else None
+                seen[st['t']] = st
+    return [seen[k] for k in sorted(seen)]
+
+
+def motor_summary(folder, day, secs, say):
+    """The motor's day: readings, running time, boat speed and watts by the prop's speed and the heading where the speed
+    was steady, its starts (the temperatures then), faults, the battery's volts, the slow throttle test. None without any."""
+    ms = motor_lines(folder, day)
+    steps = slow_steps(folder, day, secs)
+    if not ms and not steps:
+        return None
+    out = {}
+    say('')
+    say("THE MOTOR (its own status, firmware 12/28b on)")
+    if ms:
+        run = [m for m in ms if m['run'] == 3]
+        tr = np.array([m['t'] for m in run])
+        out['readings'] = len(ms)
+        out['running_min'] = round(float(np.clip(np.diff(tr), 0, 5).sum()) / 60, 1) if len(tr) > 1 else 0.0
+        sx = np.array(sorted(secs)) if secs else np.zeros((0, 5))
+        cells, prev = defaultdict(list), None
+        for m in ms:
+            steady = (prev is not None and m['t'] - prev['t'] <= 5 and m['run'] == 3 and prev['run'] == 3
+                      and m['prop'] > 0 and abs(m['prop'] - prev['prop']) <= STEADY_PROP)
+            prev = m
+            if not steady or not len(sx):
+                continue
+            near = sx[(sx[:, 0] >= m['t'] - 1) & (sx[:, 0] <= m['t'] + 1), 4]
+            near = near[np.isfinite(near)]
+            if not len(near):
+                continue
+            w = sx[(sx[:, 0] >= m['t'] - COURSE_S) & (sx[:, 0] <= m['t'])]
+            c = course(w[:, 1], w[:, 2]) if len(w) else None
+            octant = None if c is None else int(((c + 22.5) % 360) // 45)
+            cells[(m['prop'] // PROP_BIN * PROP_BIN, octant)].append((float(np.median(near)), m['watts']))
+        out['curve_cols'] = ['prop_from', 'heading_octant_from_N', 'n', 'mph', 'watts']
+        out['curve'] = [[lo, oc, len(v), round(float(np.median([x[0] for x in v])), 2),
+                         round(float(np.median([x[1] for x in v])), 1)]
+                        for (lo, oc), v in sorted(cells.items(), key=lambda kv: (kv[0][0], -1 if kv[0][1] is None else kv[0][1]))]
+        starts, last = [], None
+        for m in ms:
+            if last is None or m['t'] - last > COLD_OFF_S:
+                starts.append({'t': int(m['t']), 'temp_a': m['temp_a'], 'temp_b': m['temp_b'],
+                               'off_min': None if last is None else int(round((m['t'] - last) / 60))})
+            last = m['t']
+        out['starts'] = starts
+        faults, inf = [], False
+        for m in ms:
+            if m['fault'] and not inf:
+                faults.append({'t': int(m['t']), 'byte25': m['fault']})
+            inf = bool(m['fault'])
+        if faults:
+            out['faults'] = faults
+        vr = [m['volts'] for m in run]
+        if vr:
+            out['volts'] = [round(float(np.median(vr[:10])), 2), round(float(np.median(vr[-10:])), 2)]
+        say(f"  {len(ms):,} readings, {out['running_min']:g} min running"
+            + (f"; battery {out['volts'][0]:g} V at the start, {out['volts'][1]:g} V at the end (motor's reading)" if vr else '') + '.')
+        by = defaultdict(list)
+        for lo, oc, n, mph, wt in out['curve']:
+            by[lo].extend([(mph, wt)] * n)
+        for lo in sorted(by):
+            v = by[lo]
+            if len(v) >= 5:
+                say(f"  prop {lo}-{lo + PROP_BIN - 1}: {np.median([x[0] for x in v]):.2f} mph, "
+                    f"{np.median([x[1] for x in v]):g} W ({len(v)} steady readings, every heading)")
+        for s0 in starts:
+            say(f"  on at {datetime.fromtimestamp(s0['t'], S.EASTERN):%H:%M}"
+                + (f" after {s0['off_min']} min off" if s0['off_min'] else ' (the first reading on the phone)')
+                + f": temperatures {s0['temp_a']} and {s0['temp_b']} (units not known yet)")
+        for f0 in faults:
+            say(f"  fault byte {f0['byte25']:02X} at {datetime.fromtimestamp(f0['t'], S.EASTERN):%H:%M:%S}")
+    if steps:
+        out['slow_test'] = steps
+        for st in steps:
+            say(f"  slow test {st['pct']:g}% ({st['step']} of {st['of']})"
+                + (f" heading {st['course']}" if st['course'] is not None else '')
+                + (f": boat {st['boat_mph']:g} mph" if st['boat_mph'] is not None else ':')
+                + (f" (ECHOMAP {st['echomap_mph']:g})" if st['echomap_mph'] is not None else '')
+                + f"{',' if st['boat_mph'] is not None else ''} prop {st['prop'][0]}-{st['prop'][1]}"
+                + (f", {st['watts'][0]}-{st['watts'][1]} W" if st['watts'] else ''))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('folder')
@@ -936,6 +1091,9 @@ def main():
             say(f'Snags ({len(snags)}): ' + ', '.join(datetime.fromtimestamp(g['t'], S.EASTERN).strftime('%H:%M')
                                                       + (f' ({g["mph"][0]:g} to {g["mph"][1]:g} mph)' if g.get('mph') else ' (marked Hazard)')
                                                       for g in snags) + '.')
+        mo = motor_summary(folder, trip_day, secs, say)   # 12/28: the motor's own status, when the log has it
+        if mo:
+            summary['motor'] = mo
         near = ([{'lat': b.get('lat'), 'lon': b.get('lon'), 'why': f'bite {b["time"][:5]}'} for b in bites]
                 + [{'lat': g['lat'], 'lon': g['lon'],
                     'why': f'snag {datetime.fromtimestamp(g["t"], S.EASTERN).strftime("%H:%M")}'} for g in snags])

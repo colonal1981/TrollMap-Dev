@@ -371,5 +371,68 @@ class TestTheRead(unittest.TestCase):
             self.assertEqual(r['left'], 1, 'w02 asked again; w03 (the CHIRP alone) never sent')
 
 
+class TestMotorStatus(unittest.TestCase):
+    """12/28: the motor's own status (MSTAT, firmware 12/28b on) and the slow throttle test's steps, from the day log."""
+    # His 100% in the garage (12/28 15:3x): prop -793 (forward), 26.41 V, running (03), running mode (14), 16 W.
+    FULL = 'A001FFF3FCE70011FFAD069A069AFFF4FD62FBAA000314000000000030CD08A208A20A0F00100009FB'
+    REST = 'A0010000000000000000069C069C00000000000000020400000000002F86094109410A8F0000000034'
+
+    def _log(self, tmp, name, lines):
+        os.makedirs(os.path.join(tmp, 'phone'), exist_ok=True)
+        with open(os.path.join(tmp, 'phone', name), 'w') as fh:
+            fh.write('\n'.join(lines) + '\n')
+
+    def test_reads_the_motor_status_once_each(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._log(tmp, 'trollmap_autopilot_log_2026-12-28.txt',
+                      [f'15:31:00.100 MSTAT {self.REST}', f'15:31:02.100 MSTAT {self.FULL}', '15:31:03.000 MSTAT A0019',
+                       '15:31:04.000 MSTAT 4001FFF3', '15:31:05.000 HDG 200 GPS s9 1.6'])
+            self._log(tmp, 'trollmap_autopilot_log_2026-12-28 (2).txt', [f'15:31:02.100 MSTAT {self.FULL}'])
+            ms = T.motor_lines(tmp, date(2026, 12, 28))
+            self.assertEqual(len(ms), 2, 'the same line in two saved logs once; an odd, short or non-A0 line left out')
+            self.assertEqual({k: ms[1][k] for k in ('run', 'mode', 'fault', 'prop', 'watts', 'volts', 'temp_a', 'temp_b')},
+                             {'run': 3, 'mode': 0x14, 'fault': 0, 'prop': 793, 'watts': 16, 'volts': 26.41,
+                              'temp_a': 2210, 'temp_b': 2575})
+            self.assertEqual((ms[0]['run'], ms[0]['prop'], ms[0]['watts']), (2, 0, 0))
+
+    def test_curve_starts_faults_and_the_slow_test(self):
+        d = date(2026, 12, 30)
+        t0 = datetime(2026, 12, 30, 10, 0, tzinfo=T.S.EASTERN).timestamp()
+        # the boat going north at 1.0 mph, one fix a second, for 10 minutes
+        secs = [[t0 + k, 33.2 + k * 0.447 / 110540, -80.0, 30.0, 1.0] for k in range(600)]
+        hhmmss = lambda s: datetime.fromtimestamp(t0 + s, T.S.EASTERN).strftime('%H:%M:%S.000')
+        lines = [f'{hhmmss(s)} MSTAT {self.FULL}' for s in range(20, 300, 2)]
+        # 40 min with no status, then on again; then a fault reading
+        cold = self.FULL[:50] + '01' + self.FULL[52:]          # byte 25 = 01
+        lines += [f'{hhmmss(2700)} MSTAT {self.REST}', f'{hhmmss(2702)} MSTAT {cold}', f'{hhmmss(2704)} MSTAT {cold}']
+        lines += [f'{hhmmss(200)} SLOW 20.00% (1 of 5): motor running, boat 1.02 mph, speed number 308 to 316, watts 5 to 5',
+                  f'{hhmmss(210)} SLOW 0.25% (15 of 15): motor running, speed number 189 to 195',
+                  f'{hhmmss(220)} SLOW 2.00% (9 of 18): motor running, speed number 200 to 205, watts 2 to 2',
+                  f'{hhmmss(230)} SLOW 5.00% (3 of 5): motor running, boat --, speed number 218 to 223, watts 2 to 3']
+        with tempfile.TemporaryDirectory() as tmp:
+            self._log(tmp, 'trollmap_autopilot_log_2026-12-30.txt', lines)
+            said = []
+            mo = T.motor_summary(tmp, d, secs, said.append)
+        self.assertEqual(mo['readings'], 140 + 3)
+        self.assertAlmostEqual(mo['running_min'], 4.8, places=1)
+        self.assertEqual([c[:3] for c in mo['curve']], [[780, 0, 139]], 'steady at 793 going north: one cell')
+        self.assertAlmostEqual(mo['curve'][0][3], 1.0, places=2)
+        self.assertEqual(mo['curve'][0][4], 16)
+        self.assertEqual([(s['off_min'], s['temp_a']) for s in mo['starts']], [(None, 2210), (40, 2369)])
+        self.assertEqual([f['byte25'] for f in mo['faults']], [1], 'a standing fault once')
+        st = mo['slow_test']
+        self.assertEqual([(s['pct'], s['step'], s['of'], s['boat_mph'], s['prop'], s['watts']) for s in st],
+                         [(20.0, 1, 5, 1.02, [308, 316], [5, 5]), (0.25, 15, 15, None, [189, 195], None),
+                          (2.0, 9, 18, None, [200, 205], [2, 2]), (5.0, 3, 5, None, [218, 223], [2, 3])])
+        self.assertEqual(st[0]['course'], 0)
+        self.assertAlmostEqual(st[0]['echomap_mph'], 1.0, places=2)
+        self.assertTrue(any(s.startswith('  prop 780-799: 1.00 mph, 16 W') for s in said), said)
+
+    def test_nothing_without_the_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._log(tmp, 'trollmap_autopilot_log_2026-12-30.txt', ['10:00:00.000 HDG 200'])
+            self.assertIsNone(T.motor_summary(tmp, date(2026, 12, 30), [], [].append))
+
+
 if __name__ == '__main__':
     unittest.main()
