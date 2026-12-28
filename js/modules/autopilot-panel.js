@@ -1549,8 +1549,8 @@ async function onPanelClick(e) {
     ask({ text: 'Save where the rod is now as center?', sub: 'Best on a straight run: Hold, let it settle a minute, Stop, then this.',
           yesLabel: 'Save center', yes: () => send('Z').catch((er) => say(er.message, true)) });
   } else if (what === 'slow-test') {
-    ask({ text: 'Run the slow throttle test?', sub: 'The box gives the motor 0.25% and steps up to 4% and back down, 10 s each, '
-            + 'about 2.5 minutes, and says what the motor does on each. Your lever a little forward starts it; to off, Stop or the '
+    ask({ text: 'Run the slow throttle test?', sub: 'The box gives the motor 20% and steps it down to 0.01%, 10 s each, '
+            + 'about 3 minutes, and says the motor\'s speed and watts on each. Your lever a little forward starts it; to off, Stop or the '
             + 'pause button stops it.',
           yesLabel: 'Start', yes: () => send('Ut;').catch((er) => say(er.message, true)) });
   } else if (what === 'clear-route') {
