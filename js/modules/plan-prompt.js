@@ -1658,6 +1658,19 @@ if every leg in it is right, and a day that totals far less is wrong unless it s
  *
  * Every entry is silent when its fields are null. Nothing is inferred from an absence.
  */
+// HIS OWN TRANSDUCER (12/28). The surface where he trolled, from the ECHOMAP's readings on his newest trip on this
+// water (trip-summary.js hisWaterTemp()), with its day and its age. Beside the gauge, never in place of it: a reading
+// from days ago is not today's water, and a gauge is not the water under his boat. Null when there is none.
+function hisTempLine(h) {
+  if (!h || !isNum(h.medF)) return null;
+  const ago = !isNum(h.daysBefore) ? ''
+    : h.daysBefore === 0 ? ' (the same day as this plan)'
+      : ` (${h.daysBefore} day${h.daysBefore === 1 ? '' : 's'} before this plan)`;
+  const range = isNum(h.minF) && isNum(h.maxF) ? ` (${h.minF}-${h.maxF} \u00b0F along his track)` : '';
+  return `Ryan's own ECHOMAP on this water, his trip of ${h.day}${ago}: ${h.medF} \u00b0F at the surface where he `
+    + `trolled${range}. His own transducer, not a gauge.`;
+}
+
 const CONDITION_FACTS = [
   {
     id: 'waterTemp',
@@ -1665,7 +1678,8 @@ const CONDITION_FACTS = [
            'waterTempStation', 'waterTempUpstreamFrom', 'waterTempAgeMin', 'waterTempKm',
            'waterTempBelowDamF', 'waterTempBelowDamGauge'],
     say(c) {
-      if (!isNum(c.waterTempF)) return null;
+      const his = hisTempLine(c.waterTempHis);
+      if (!isNum(c.waterTempF)) return his;
       // WHERE IT WAS MEASURED TRAVELS WITH IT. A tailrace gauge sits below the dam and is not the
       // lake; a borrowed upstream reading is not this water at all. The card has said so since it
       // was written and a number that arrives without its provenance cannot be argued with.
@@ -1705,7 +1719,8 @@ const CONDITION_FACTS = [
           + `${c.waterTempBelowDamGauge ? ` (${c.waterTempBelowDamGauge})` : ''}: that is water `
           + 'released through the dam, not the lake\'s surface.'
         : '';
-      return `Water temperature ${c.waterTempF} °F${from}${age}.${below}`;
+      const gauge = `Water temperature ${c.waterTempF} °F${from}${age}.${below}`;
+      return his ? [gauge, his] : gauge;
     },
   },
   {

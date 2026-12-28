@@ -53,7 +53,7 @@ import { marksForPlan } from './garmin-marks.js';
 import { stepTimer, timingNote } from '../utils/step-timer.js';
 import { tiedOnNow } from '../utils/tied-on.js';
 import { boatForPlan } from './on-the-boat-ui.js';
-import { hisSonarFor } from './trip-sonar.js';
+import { hisSonarFor, hisWaterTempFor } from './trip-sonar.js';
 import { sonarFloor } from '../utils/trip-summary.js';
 
 export { depthBandFor, usableAhFrom };
@@ -255,6 +255,8 @@ export async function runSmartPlanV2(opts = {}) {
   });
   // From a cut-off pool, only what no gauge measured: the sky and the notices. See poolOnlyState().
   const waterState = cut ? poolOnlyState(lakeState) : lakeState;
+  // HIS OWN TRANSDUCER'S WATER TEMPERATURE BESIDE THE GAUGE'S (12/28, his "Sure" to #4). Null says nothing.
+  if (waterState) waterState.waterTempHis = await hisWaterTempFor({ lakeName: inp.lakeName, when: inp.dateStr });
 
   // ── THE CLARITY AT HIS LAUNCH, RESOLVED HERE AND NOT READ OFF A SELECT ──────────────────────
   //

@@ -11,7 +11,7 @@
 
 import { getAll as dbGetAll } from '../utils/db.js';
 import { loadAccessIndex, nearestLakeByAccessPoint } from '../data/access-index.js';
-import { tripRecords, tripWater, tripCard, withHisSonar, hisFishWater, fishOverHisWater } from '../utils/trip-summary.js';
+import { tripRecords, tripWater, tripCard, withHisSonar, hisFishWater, fishOverHisWater, hisWaterTemp } from '../utils/trip-summary.js';
 export { fishOverHisWater };
 
 // The rule the catch journal uses for a fish (catch-journal.js): the nearest landing within 2 miles.
@@ -56,6 +56,22 @@ export async function hisFishWaterFor({ lakeName, when } = {}) {
     return out;
   } catch (e) {
     console.warn('[plan] his fish water not read:', e && e.message);
+    return null;
+  }
+}
+
+/**
+ * His own ECHOMAP's water temperature on this water, from his newest trip here on or before the day (hisWaterTemp(),
+ * 12/28), or null. Never throws: a plan or the conditions card is never stopped by this.
+ */
+export async function hisWaterTempFor({ lakeName, when } = {}) {
+  try {
+    const trips = await loadTrips();
+    if (!trips.length) return null;
+    await loadAccessIndex();
+    return hisWaterTemp(trips, { lakeName, when, lakeOf });
+  } catch (e) {
+    console.warn('[plan] his water temperature not read:', e && e.message);
     return null;
   }
 }

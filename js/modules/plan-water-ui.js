@@ -97,7 +97,7 @@ import { esc } from '../utils/escape.js';
 import { stepTimer, timingNote } from '../utils/step-timer.js';
 import { tiedOnNow } from '../utils/tied-on.js';
 import { boatForPlan } from './on-the-boat-ui.js';
-import { hisSonarFor, loadTrips } from './trip-sonar.js';
+import { hisSonarFor, hisWaterTempFor, loadTrips } from './trip-sonar.js';
 import { sonarFloor } from '../utils/trip-summary.js';
 // THE WATER HIS OWN FISH WERE OVER (12/27): his trips' fish by the arch pick the water where they can.
 import { hisFishWaterFor, fishOverHisWater } from './trip-sonar.js';
@@ -2133,6 +2133,8 @@ export async function buildFromPicked() {
   });
   // From a cut-off pool, only what no gauge measured -- see poolOnlyState().
   const waterState = T.cutOff ? poolOnlyState(lakeState) : lakeState;
+  // HIS OWN TRANSDUCER'S WATER TEMPERATURE BESIDE THE GAUGE'S (12/28, his "Sure" to #4). Null says nothing.
+  if (waterState) waterState.waterTempHis = await hisWaterTempFor({ lakeName: T.lake, when: T.dateStr });
 
   say('Asking the model for baits and speeds…');
   let r;

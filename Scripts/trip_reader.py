@@ -270,7 +270,13 @@ def bin_recordings(folder, bins, a, say):
         log = where[:, :3].copy(); log[:, 0] = wt
         log = log[np.isfinite(log[:, 1]) & np.isfinite(log[:, 2])]
         inrec = (wt >= t[0]) & (wt <= t[-1])
-        tf = where[inrec, 4][np.isfinite(where[inrec, 4])]
+        # 12/28: the water temperature only where the ECHOMAP had a bottom, so the transducer was in the water; at the
+        # ramp out of the water it reads the air (21 Dec: 42.9 F among 53-55). Then the card path's own rule below:
+        # within 5 C (9 F) of the middle reading. The plan now shows this beside the gauge (12/28, his "Sure").
+        wet = inrec & np.isfinite(where[:, 4]) & np.isfinite(where[:, 3]) & (where[:, 3] > 0)
+        tf = where[wet, 4]
+        if tf.size:
+            tf = tf[np.abs(tf - np.median(tf)) < 9]
         yield {'name': name, 'ch': ch, 'd': d, 't': t, 'lat': lat, 'lon': lon, 'log': log, 'how': how,
                'temps': tf.tolist()}
 

@@ -743,3 +743,27 @@ export function hisFishWaterSaid(h, sp = 'fish') {
     + (restMax != null ? `, against ${ft(restMax)} at most over the rest` : '')
     + `; with the edge just shallower, ${h.waterFt[0]}-${h.waterFt[1]} ft. Every kind of fish, not ${sp} alone.`;
 }
+
+/**
+ * HIS OWN WATER TEMPERATURE (12/28). Ryan: "Making sure we are getting everything we can and using everything we get to
+ * make the plan smarter", and "Sure" to #4 of the list put to him: the ECHOMAP sends the surface temperature with its
+ * readings, the PC's trip reader keeps it as `water_f` [lowest, middle, highest] in F, and nothing in the plan read it.
+ * The plan's water temperature came only from gauges, some of them upstream or below a dam.
+ *
+ * The newest trip on this water on or before the plan's day with a reading, as {day, minF, medF, maxF, daysBefore};
+ * null when there is none. No age limit: the age goes with it, and he and the model weigh it.
+ */
+export function hisWaterTemp(trips, { lakeName, when, lakeOf } = {}) {
+  const want = waterKey(lakeName);
+  const today = dayOf(when || new Date());
+  if (!want || !today) return null;
+  for (const rec of tripRecords(trips)) {
+    const day = tripDay(rec);
+    if (!day || day > today) continue;
+    const w = rec.water_f;
+    if (!Array.isArray(w) || w.length !== 3 || !w.every(fin)) continue;
+    if (waterKey(tripWater(rec, lakeOf)) !== want) continue;
+    return { day, minF: w[0], medF: w[1], maxF: w[2], daysBefore: daysBetween(day, today) };
+  }
+  return null;
+}

@@ -27,6 +27,7 @@ import { camerasForWater, camerasOnWater, nearestSite, cameraFrame, ageLabel, MA
   from '../utils/cameras.js';
 import { primeRegulations } from '../data/regulations-live.js';
 import { esc } from '../utils/escape.js';
+import { hisWaterTempFor } from './trip-sonar.js';
 
 const CACHE_MS = 5 * 60 * 1000;
 const cache = new Map();          // slug -> { at, c }
@@ -404,6 +405,16 @@ function cardHtml(rec, c) {
         : '')));
   }
 
+  // HIS OWN ECHOMAP (12/28): his newest trip on this water, with its day and age. Beside the gauge, not instead of it.
+  if (c.waterTempHis && c.waterTempHis.medF != null) {
+    const h = c.waterTempHis;
+    const ago = h.daysBefore == null ? '' : h.daysBefore === 0 ? ' (today)'
+      : ` (${h.daysBefore} day${h.daysBefore === 1 ? '' : 's'} before)`;
+    out.push(row('Your ECHOMAP', `${h.medF} \u00b0F`
+      + `<span class="cond-sub"> \u2014 your last trip here, ${esc(h.day)}${ago}`
+      + `${h.minF != null && h.maxF != null ? `, ${h.minF}-${h.maxF} \u00b0F along your track` : ''}</span>`));
+  }
+
   if (c.windMph != null) {
     // MEASURED OR MODELLED, AND THE CARD SAYS WHICH. An anemometer on the water and a forecast
     // grid point are not the same claim, and until 2026-08-25 every wind on this card was the
@@ -748,6 +759,11 @@ export async function showConditionsFor(rec, opts = {}) {
   // problem into permission.
   if (rec.state) primeRegulations(rec.state, rec.displayName || rec.name, { worker });
   const c = await fetchWaterConditions(worker, rec, { date: opts.date, point: activeRamp });
+  // HIS OWN TRANSDUCER'S LAST READING ON THIS WATER, BESIDE THE GAUGE'S (12/28). Null is no row.
+  if (c && !c.error) {
+    const his = await hisWaterTempFor({ lakeName: rec.displayName || rec.name, when: opts.date || new Date() });
+    if (his) c.waterTempHis = his;
+  }
   // A slower answer for a lake you already moved off must not overwrite the newer one.
   if (mine !== seq || lastSlug !== rec.slug) return c;
   // A READ THAT FAILED IS NOT KEPT. Ryan, 12/24: "i switched ramps... it pulled from blacks, i switched back to short stay and
