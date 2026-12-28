@@ -275,10 +275,13 @@ def bin_recordings(folder, bins, a, say):
         # within 5 C (9 F) of the middle reading. The plan now shows this beside the gauge (12/28, his "Sure").
         wet = inrec & np.isfinite(where[:, 4]) & np.isfinite(where[:, 3]) & (where[:, 3] > 0)
         tf = where[wet, 4]
+        tp = where[wet][:, [0, 1, 2, 4]]
         if tf.size:
-            tf = tf[np.abs(tf - np.median(tf)) < 9]
+            near = np.abs(tf - np.median(tf)) < 9
+            tf, tp = tf[near], tp[near]
+        tp[:, 0] /= 1000.0
         yield {'name': name, 'ch': ch, 'd': d, 't': t, 'lat': lat, 'lon': lon, 'log': log, 'how': how,
-               'temps': tf.tolist()}
+               'temps': tf.tolist(), 'temp_pts': tp.tolist()}
 
 
 def rsd_recordings(folder, rsds, a, say):
@@ -320,13 +323,16 @@ def rsd_recordings(folder, rsds, a, say):
             first = np.unique(np.floor(t), return_index=True)[1]
             log = np.c_[t[first], lat[first], lon[first]]
             how = "the card's recording; no track, so the time is the file's name and the speed its own positions"
-        tc = d['temp'][np.isfinite(d['temp']) & (d['temp'] > 0) & (d['temp'] < 40)]
+        okt = np.isfinite(d['temp']) & (d['temp'] > 0) & (d['temp'] < 40)
+        tc = d['temp'][okt]
+        tp = np.c_[t[okt], lat[okt], lon[okt], d['temp'][okt] * 9 / 5 + 32]
         # A few pings carry a misread temperature (12/19, 30 Nov: 32 F and 97 F among 55-57); kept within 5 C of the
         # recording's own middle reading (mine).
         if tc.size:
-            tc = tc[np.abs(tc - np.median(tc)) < 5]
+            near = np.abs(tc - np.median(tc)) < 5
+            tc, tp = tc[near], tp[near]
         yield {'name': name, 'ch': ch, 'd': d, 't': t, 'lat': lat, 'lon': lon, 'log': log, 'how': how,
-               'temps': (tc[::50] * 9 / 5 + 32).tolist()}
+               'temps': (tc[::50] * 9 / 5 + 32).tolist(), 'temp_pts': tp[::10].tolist()}
 
 
 # ── WHAT WAS UNDER EACH BITE (next step 6, 12/19) ────────────────────────────────────────────────────────────────
@@ -928,6 +934,31 @@ def chop_summary(folder, day, secs, slow_mph, say):
     return out
 
 
+# HIS WATER TEMPERATURE ALONG THE ROUTE (12/28, his "I'm guessing temp along the route is next?"; #4 part 2 of
+# WHAT_WE_GET_AND_DONT_USE_YET). The trip kept only its lowest, middle and highest; now a point a minute, the minute's
+# middle reading where the boat was, from the same readings (wet, near the middle). Time of day warms the surface as
+# well as place changes it: the point's time goes with it. The minute is mine.
+TEMP_BIN_S = 60
+
+
+def water_route(pts):
+    """[[t, lat, lon, F], ...] -> a point a minute [[lon, lat, F, t]] with the warmest and coolest, or None."""
+    P = np.array([q for q in pts if len(q) == 4], float) if pts else np.zeros((0, 4))
+    P = P[np.all(np.isfinite(P), axis=1)] if len(P) else P
+    if not len(P):
+        return None
+    P = P[np.argsort(P[:, 0])]
+    b = np.floor(P[:, 0] / TEMP_BIN_S).astype(np.int64)
+    out = []
+    for k in np.unique(b):
+        q = P[b == k]
+        out.append([round(float(np.median(q[:, 2])), 6), round(float(np.median(q[:, 1])), 6),
+                    round(float(np.median(q[:, 3])), 1), int(round(float(np.median(q[:, 0]))))])
+    hot = max(out, key=lambda r: r[2])
+    cold = min(out, key=lambda r: r[2])
+    return {'cols': ['lon', 'lat', 'F', 't'], 'pts': out, 'warmest': hot, 'coolest': cold}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('folder')
@@ -957,6 +988,7 @@ def main():
     day = {'dist': np.zeros(len(S.LAYERS)), 'all': np.zeros(len(S.LAYERS)), 'big': np.zeros(len(S.LAYERS))}
     per_hour = defaultdict(lambda: {'dist': np.zeros(len(S.LAYERS)), 'all': np.zeros(len(S.LAYERS)), 'big': np.zeros(len(S.LAYERS))})
     all_marks, track, temps, bottoms, zones = [], [], [], [], set()
+    temp_pts = []                           # 12/28: the water temperature with its time and place
     bait_z, false_bottoms = [], 0           # 12/22: the bait, kept apart from the fish; the bait read as the bottom
     all_fixes = []                          # the day's track, for which way the ramp runs (ramp_ways())
     secs = []                   # one sample a second: [t, lat, lon, bottom ft, mph], for the bites and his depths
@@ -1017,6 +1049,7 @@ def main():
         t_first = float(t[0]) if t_first is None else min(t_first, float(t[0]))
         t_last = float(t[-1]) if t_last is None else max(t_last, float(t[-1]))
         temps.extend(rec['temps'])
+        temp_pts.extend(rec.get('temp_pts') or [])
         first = np.unique(np.floor(t), return_index=True)[1]
         secs.extend(np.c_[t[first], lat[first], lon[first], d['D'][first], sog[first]].tolist())
         sel = np.arange(0, len(t), 40)
@@ -1043,9 +1076,16 @@ def main():
         summary['bottom_ft'] = [round(float(x), 1) for x in np.percentile(bottoms, [10, 50, 90])]
     if temps:
         summary['water_f'] = [round(float(min(temps)), 1), round(float(np.median(temps)), 1), round(float(max(temps)), 1)]
+    wr = water_route(temp_pts)
+    if wr:
+        summary['water_route'] = wr
     say(f'Recorded {rec_s / 60:.0f} min, {slow_s / 60:.0f} min of it at trolling speed ({S.DRIFT_MPH}-{a.slow} mph).'
         + (f' Bottom {summary["bottom_ft"][0]:.0f}-{summary["bottom_ft"][2]:.0f} ft (p10-p90) at trolling speed.' if bottoms else '')
         + (f' Water {summary["water_f"][0]:.1f}-{summary["water_f"][2]:.1f} F.' if temps else ''))
+    if wr:
+        hm = lambda r: datetime.fromtimestamp(r[3], S.EASTERN).strftime('%H:%M')
+        say(f'Water along the route: a reading a minute, {len(wr["pts"])} of them; warmest {wr["warmest"][2]:g} F at '
+            f'{hm(wr["warmest"])}, coolest {wr["coolest"][2]:g} F at {hm(wr["coolest"])}.')
     # THE BAIT, APART FROM THE FISH (12/22, his "I am seeing bait at about 10-15 ft and big fish under it"): marks lit
     # deeper than S.MAX_THICK_FT a ping, which are not counted as marks. Where it sat, for him to read beside the fish.
     if bait_z:

@@ -467,5 +467,26 @@ class TestChop(unittest.TestCase):
             self.assertIsNone(T.chop_summary(tmp, date(2026, 12, 30), [], 3.0, [].append))
 
 
+class TestWaterRoute(unittest.TestCase):
+    """12/28: his water temperature along the route, a point a minute, from the readings the day's range came from."""
+
+    def test_a_point_a_minute_with_the_warmest_and_coolest(self):
+        t0 = datetime(2026, 12, 30, 10, 0, tzinfo=T.S.EASTERN).timestamp()
+        # 5 minutes, 8 readings a second, the water warming 0.5 F a minute as the boat goes north; one bad row
+        pts = [[t0 + k / 8, 33.2 + k / 8 * 1e-5, -80.0, 50.0 + 0.5 * int(k / 480)] for k in range(2400)]
+        pts.append([t0 + 3, float('nan'), -80.0, 99.0])
+        wr = T.water_route(pts)
+        self.assertEqual(len(wr['pts']), 5)
+        self.assertEqual([r[2] for r in wr['pts']], [50.0, 50.5, 51.0, 51.5, 52.0], 'the NaN row left out')
+        self.assertEqual(wr['warmest'][2], 52.0)
+        self.assertEqual(datetime.fromtimestamp(wr['coolest'][3], T.S.EASTERN).strftime('%H:%M'), '10:00')
+        self.assertEqual(wr['cols'], ['lon', 'lat', 'F', 't'])
+        self.assertAlmostEqual(wr['pts'][0][1], 33.2 + 30 * 1e-5, places=5)
+
+    def test_nothing_without_readings(self):
+        self.assertIsNone(T.water_route([]))
+        self.assertIsNone(T.water_route([[1.0, float('nan'), 2.0, 3.0]]))
+
+
 if __name__ == '__main__':
     unittest.main()
