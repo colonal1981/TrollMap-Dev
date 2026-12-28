@@ -1920,7 +1920,12 @@ export function layAreas(o) {
       const off = turnSpots.filter((sp) => !used.has(String(sp.at)));
       if (off.length) area.spotsOff = off.map((sp) => ({ id: sp.id || null, at: sp.at, waterFt: [lineA - steer, lineA + steer] }));
     }
-    area.laps = area.sweeps ? sweeps : chooseLoops(loopCandidates(area, E), E).map(loopOf).filter(Boolean);
+    // NO SWEEP, NO DAY HERE (12/28). The old loops were laid where no sweep could be, and in the 12/27 checks they crossed
+    // themselves thousands of times (Wylie Nivens Creek, Falls Ledge Rock) or ran under the floor (Jordan Farrington Point).
+    // Ryan: "if the lake doesn't have that depth of water near the ramp then the planner should just fail... Or we are
+    // asking for the wrong depth for that particular lake for that species". So the area is left, saying which water it lacked.
+    if (!area.sweeps) { left.push({ ...area, left: `too little ${lo}-${hi} ft water joined to where the lines go in for a sweep` }); return; }
+    area.laps = sweeps;
     if (!area.laps.length) { left.push({ ...area, left: `no loop on the ${lineSet.join(', ')} ft lines fits inside it` }); return; }
     area.pair = movePairFor(area);
     area.move = moverFor(area);

@@ -1590,6 +1590,15 @@ export async function trollForMe(opts = {}) {
     T.areaSaid = day && day.error ? day.error
       : day && day.left && day.left.length ? day.left.map((a) => `${a.name}: ${a.left}`).join('; ')
       : 'no area the reports name leaves time for a lap after the run there and back';
+    // NO DAY RATHER THAN ANOTHER PLANNER'S (12/28). Ryan: "if the lake doesn't have that depth of water near the ramp then the
+    // planner should just fail... Or we are asking for the wrong depth for that particular lake for that species". So where
+    // the areas could not be laid, the loop through them is not laid in their place: the day fails and says why.
+    const wf = Array.isArray(waterFt) && waterFt.length === 2 ? `${Math.round(waterFt[0])}-${Math.round(waterFt[1])} ft` : null;
+    const fromWhat = his ? 'your own sonar on your trips here' : RA ? "the reports' areas" : 'the reports';
+    const water = /ft water/.test(T.areaSaid) && wf
+      ? ` Either ${T.lake || 'this lake'} has too little ${wf} water within reach of this landing, or that depth (from ${fromWhat}) is wrong for ${T.species || 'the fish'} here.`
+      : '';
+    return fail(`No day from ${T.rampName || 'this ramp'}: ${T.areaSaid}.${water}`, true);
   }
   // WHERE HE SAID TO TURN: where he clicked the water on the main map (loop-on-map.js), exactly
   // there; or on Pick Water, a spot he ticked, or the middle of a piece he ticked. On the map the report turns are
