@@ -434,5 +434,38 @@ class TestMotorStatus(unittest.TestCase):
             self.assertIsNone(T.motor_summary(tmp, date(2026, 12, 30), [], [].append))
 
 
+class TestChop(unittest.TestCase):
+    """12/28: the chop he rode, the box's WAVE lines (firmware 12/28f on), by the hour while trolling."""
+
+    def test_minutes_by_the_hour_without_the_fish(self):
+        d = date(2026, 12, 30)
+        t0 = datetime(2026, 12, 30, 9, 50, tzinfo=T.S.EASTERN).timestamp()
+        # trolling at 1.8 mph for 30 minutes, then sitting still for 10
+        secs = [[t0 + k, 33.2 + k * 0.8 / 110540, -80.0, 30.0, 1.8 if k < 1800 else 0.0] for k in range(2400)]
+        hm = lambda s: datetime.fromtimestamp(t0 + s, T.S.EASTERN).strftime('%H:%M:%S.000')
+        lines = [f'{hm(60 * k)} WAVE rms {0.5 + k / 100:.2f} p90 {1.0 + k / 50:.2f} max 2.00 swing 2.1 n 600' for k in range(1, 41)]
+        lines += [f'{hm(60 * 20 + 5)} FISH on 33.2,-80.0', f'{hm(60 * 20 + 5)} WAVE rms 9.00 p90 9.00 max 9.00 swing x n 600',
+                  '09:00:00.000 WAVE rms bad']
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'phone'))
+            with open(os.path.join(tmp, 'phone', 'trollmap_autopilot_log_2026-12-30.txt'), 'w') as fh:
+                fh.write('\n'.join(lines) + '\n')
+            said = []
+            ch = T.chop_summary(tmp, d, secs, 3.0, said.append)
+        self.assertEqual(len(ch['minutes']), 40, 'the badly formed lines left out')
+        trolling = [r for r in ch['minutes'] if r[5]]
+        # minutes 1-30 trolling, less those ending 0-6 min after the Fish press at 20:05 (minutes 21-26)
+        self.assertEqual([int(round((r[0] - t0) / 60)) for r in trolling], [k for k in range(1, 31) if not 21 <= k <= 26])
+        self.assertEqual([h[:2] for h in ch['by_hour']], [[9, 9], [10, 15]])
+        self.assertTrue(any(s.startswith('  10:00  the boat') for s in said), said)
+
+    def test_nothing_without_the_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'phone'))
+            with open(os.path.join(tmp, 'phone', 'trollmap_autopilot_log_2026-12-30.txt'), 'w') as fh:
+                fh.write('10:00:00.000 HDG 200\n')
+            self.assertIsNone(T.chop_summary(tmp, date(2026, 12, 30), [], 3.0, [].append))
+
+
 if __name__ == '__main__':
     unittest.main()

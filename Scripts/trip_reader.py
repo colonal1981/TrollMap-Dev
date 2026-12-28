@@ -874,6 +874,60 @@ def motor_summary(folder, day, secs, say):
     return out
 
 
+# THE CHOP HE RODE (12/28, firmware 12/28f on): "WAVE rms <deg> p90 <deg> max <deg> swing <s> n <samples>" each minute,
+# how far the box's up swung from the minute's middle (wave.h). His "Ok whats next" to #3 of WHAT_WE_GET_AND_DONT_USE_YET.
+# Kept for each minute, marked trolling when the ECHOMAP's speed that minute was in the trolling range and no Fish press
+# came in the 5 minutes before (him reeling rocks the boat too). By the hour, for the planner's waves to be set beside.
+WAVE_RX = re.compile(r'^(\d\d):(\d\d):(\d\d(?:\.\d+)?) WAVE rms ([\d.]+) p90 ([\d.]+) max ([\d.]+) swing ([\d.]+) n (\d+)')
+FISH_ROCK_S = 300        # mine: the minutes up to 5 min after a Fish press are left out of the trolling ones
+
+
+def wave_lines(folder, day):
+    """The box's WAVE lines that day, each once: [{t, rms, p90, max, swing, n}]."""
+    seen = {}
+    for p in glob.glob(os.path.join(folder, 'phone', f'trollmap_autopilot_log_{day:%Y-%m-%d}*.txt')):
+        with open(p, encoding='utf-8', errors='replace') as fh:
+            for line in fh:
+                m = WAVE_RX.match(line)
+                if not m:
+                    continue
+                g = m.groups()
+                local = datetime(day.year, day.month, day.day, int(g[0]), int(g[1]),
+                                 tzinfo=S.EASTERN) + timedelta(seconds=float(g[2]))
+                t = int(round(local.timestamp()))
+                seen[t] = {'t': t, 'rms': float(g[3]), 'p90': float(g[4]), 'max': float(g[5]), 'swing': float(g[6]),
+                           'n': int(g[7])}
+    return [seen[t] for t in sorted(seen)]
+
+
+def chop_summary(folder, day, secs, slow_mph, say):
+    """The day's chop: each minute [t, rms, p90, max, swing, trolling 0/1] and, by the hour, the trolling minutes'
+    middle p90 and rms. None without WAVE lines."""
+    wl = wave_lines(folder, day)
+    if not wl:
+        return None
+    sx = np.array(sorted(secs)) if secs else np.zeros((0, 5))
+    fish = [f['t'] for f in fish_presses(folder, day)]
+    rows, hours = [], defaultdict(list)
+    for w in wl:
+        sp = sx[(sx[:, 0] > w['t'] - 60) & (sx[:, 0] <= w['t']), 4] if len(sx) else np.zeros(0)
+        sp = sp[np.isfinite(sp)]
+        trolling = bool(len(sp) >= 30 and S.DRIFT_MPH <= float(np.median(sp)) < slow_mph
+                        and not any(0 <= w['t'] - f < FISH_ROCK_S + 60 for f in fish))
+        rows.append([w['t'], w['rms'], w['p90'], w['max'], w['swing'], int(trolling)])
+        if trolling:
+            hours[datetime.fromtimestamp(w['t'], S.EASTERN).hour].append(w)
+    out = {'cols': ['t', 'rms', 'p90', 'max', 'swing', 'trolling'], 'minutes': rows,
+           'by_hour': [[h, len(v), round(float(np.median([x['p90'] for x in v])), 2),
+                        round(float(np.median([x['rms'] for x in v])), 2)] for h, v in sorted(hours.items())]}
+    say('')
+    say(f"THE CHOP (the box's compass chip, firmware 12/28f on): {len(rows)} minutes, "
+        f"{sum(r[5] for r in rows)} of them trolling with no fish on")
+    for h, n, p90, rms in out['by_hour']:
+        say(f"  {h:02d}:00  the boat's tilt swung {p90:g} degrees (90th percentile; RMS {rms:g}) over {n} minutes")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('folder')
@@ -1094,6 +1148,9 @@ def main():
         mo = motor_summary(folder, trip_day, secs, say)   # 12/28: the motor's own status, when the log has it
         if mo:
             summary['motor'] = mo
+        ch = chop_summary(folder, trip_day, secs, a.slow, say)   # 12/28: the chop he rode, when the log has it
+        if ch:
+            summary['chop'] = ch
         near = ([{'lat': b.get('lat'), 'lon': b.get('lon'), 'why': f'bite {b["time"][:5]}'} for b in bites]
                 + [{'lat': g['lat'], 'lon': g['lon'],
                     'why': f'snag {datetime.fromtimestamp(g["t"], S.EASTERN).strftime("%H:%M")}'} for g in snags])
