@@ -273,6 +273,10 @@ export function rodsAtLaunch(p) {
  * the plastics in my garage are in" -- a KastKing Hawg bag that holds twelve 3700 trays. Every soft-plastic colour names
  * its own bag (item 90), and "Soft plastics to pack" already lists each one the plan rigs, so a colour with a bag is left
  * out here and the garage bag is never a box to load.
+ *
+ * A BAIT, NOT A BOX (2026-12-28). Ryan, 12/20: "so i would load an entire box for this 1 vibe bait"; 12/28: "The baits it
+ * just needs to tell me what lure I need and I will add it to a box on the boat already". So both drawings list it one
+ * bait a line, with the tray it is kept in as where to find it (loadLines()).
  */
 export function traysToLoad(rods, loadout, snap) {
   if (!snap || !Array.isArray(snap.trays)) return [];
@@ -309,10 +313,10 @@ export function traysToLoad(rods, loadout, snap) {
   return [...by.entries()].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([, v]) => v);
 }
 
-/** "Other boxes: 3/8oz Chatterbait · white (R4)" lines, for both drawings. */
+/** One bait a line: "3/8oz Chatterbait · white", what it is for ("R4") and the tray it is kept in, for both drawings. */
 function loadLines(load) {
-  return (load || []).map((g) => ({ tray: g.tray,
-    what: g.items.map((x) => `${x.lure}${x.color ? ` · ${x.color}` : ''} (${x.uses.join(', ')})`) }));
+  return (load || []).flatMap((g) => g.items.map((x) => ({
+    bait: `${x.lure}${x.color ? ` · ${x.color}` : ''}`, uses: x.uses.join(', '), from: g.tray })));
 }
 
 /** "Sat 10:00 PM", in the phone's own time, for a saved plan's `savedAt`. Empty when it does not read as a time. */
@@ -468,10 +472,10 @@ export function rodsAtLaunchHtml(p, esc) {
     <p class="rp-small">The bags this plan rigs, the backup colours it would switch to, the A-rig trailers, and what to try if a rod is not producing. Grab these from the garage.</p>
     <table><thead><tr style="background:#eef4fa"><th>Bag</th><th>Colour</th><th>For</th></tr></thead><tbody>${
       pack.map((x) => `<tr><td><b>${esc(x.bag)}</b></td><td>${esc(x.color)}</td><td class="rp-small">${esc(x.uses.join(', '))}</td></tr>`).join('')}</tbody></table>` : ''}
-    ${load.length ? `<h3>Boxes To Load</h3>
-    <p class="rp-small">Planned the night before, from every tray. These come from trays that were not ticked as on the boat.</p>
-    <table><thead><tr style="background:#eef4fa"><th>Box</th><th>What from it</th></tr></thead><tbody>${
-      loadLines(load).map((g) => `<tr><td><b>${esc(g.tray)}</b></td><td class="rp-small">${g.what.map(esc).join('<br>')}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${load.length ? `<h3>Baits To Bring</h3>
+    <p class="rp-small">Planned the night before, from every tray. These are in trays not ticked as on the boat: put each in a box that is.</p>
+    <table><thead><tr style="background:#eef4fa"><th>Bait</th><th>For</th><th>Kept in</th></tr></thead><tbody>${
+      loadLines(load).map((x) => `<tr><td><b>${esc(x.bait)}</b></td><td class="rp-small">${esc(x.uses)}</td><td class="rp-small">${esc(x.from)}</td></tr>`).join('')}</tbody></table>` : ''}
     <h3>Lure Changes</h3>
     ${changeBlock}
     ${swapBlock}`;
@@ -515,8 +519,8 @@ export function rodsAtLaunchPanelHtml(p, esc) {
       ${rest.length ? `<div style="font-size:11px;color:var(--muted);padding-top:6px;border-top:1px dashed var(--line)">Not used today: ${esc(rest.map((r) => r.id).join(', '))}</div>` : ''}
       ${pack.length ? `<div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-top:8px">Soft plastics to pack</div>
       ${pack.map((x) => `<div style="font-size:11px;color:var(--text);padding:2px 0"><b>${esc(x.bag)}</b> · ${esc(x.color)} <span style="color:var(--muted)">— ${esc(x.uses.join(', '))}</span></div>`).join('')}` : ''}
-      ${load.length ? `<div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-top:8px">Boxes to load</div>
-      ${loadLines(load).map((g) => `<div style="font-size:11px;color:var(--text);padding:2px 0"><b>${esc(g.tray)}</b> <span style="color:var(--muted)">— ${esc(g.what.join('; '))}</span></div>`).join('')}` : ''}
+      ${load.length ? `<div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-top:8px">Baits to bring</div>
+      ${loadLines(load).map((x) => `<div style="font-size:11px;color:var(--text);padding:2px 0"><b>${esc(x.bait)}</b> <span style="color:var(--muted)">— ${esc(x.uses)} · in ${esc(x.from)}</span></div>`).join('')}` : ''}
       <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-top:8px">Lure changes</div>
       ${changeLines}
     </div>`;

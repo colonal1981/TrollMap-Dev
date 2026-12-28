@@ -197,7 +197,7 @@ function draw() {
   const visiting = (id) => Object.entries(boat.colours || {})
     .reduce((n, [lid, m]) => n + (placeOf(boat, lid) === id ? 0 : Object.values(m || {}).filter((to) => to === id).length), 0);
   const how = boat.planFrom || 'date';
-  body.innerHTML = `<p class="muted" style="font-size:12px;margin:4px 0 6px">A plan for a later day (the night before) picks from every tray and says which boxes to load; a plan for today picks only from the trays you tick. Either way it judges each rod against what you say is on it: a toss-up keeps it. A rod on "Empty: free to rig" has only its snap or leader and the plan may rig it; one on "Empty: leave it empty" gets nothing. With no rod set at all, the plan goes by your last saved plan. "At home" is never brought.</p>`
+  body.innerHTML = `<p class="muted" style="font-size:12px;margin:4px 0 6px">A plan for a later day (the night before) picks from every tray and names each bait to bring from a tray that is not ticked; a plan for today picks only from the trays you tick. Either way it judges each rod against what you say is on it: a toss-up keeps it. A rod on "Empty: free to rig" has only its snap or leader and the plan may rig it; one on "Empty: leave it empty" gets nothing. With no rod set at all, the plan goes by your last saved plan. "At home" is never brought.</p>`
     + `<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:2px 0 4px">Plans read`
     + `<select data-boat-planfrom="1" style="flex:1;min-width:0;font-size:12px">`
     + PLAN_FROM.map((o) => `<option value="${o.id}"${o.id === how ? ' selected' : ''}>${esc(o.label)}</option>`).join('')

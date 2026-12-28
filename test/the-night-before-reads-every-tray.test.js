@@ -86,11 +86,17 @@ describe('the night before, the plan reads every tray', () => {
       { type: 'troll', key: 'L1', estStartTime: '07:00', rods: [{ rod: 'R1', side: 'Port', lure: HIT }, { rod: 'R4', side: 'Stbd', lure: CHATTER }] },
     ] };
     const html = rodsAtLaunchHtml(p, (x) => String(x));
-    assert.match(html, /<h3>Boxes To Load<\/h3>/);
-    assert.match(html, /<td><b>Other boxes<\/b><\/td><td class="rp-small">3\/8oz Chatterbait \(R4\)<br>Swimbait 4" – Jighead · Pinfish \(R4 if not producing\)<\/td>/);
-    assert.match(rodsAtLaunchPanelHtml(p, (x) => String(x)), /Boxes to load<\/div>\s*<div[^>]*><b>Other boxes<\/b>/);
+    // One bait a line, not a box (12/28, his "it just needs to tell me what lure I need and I will add it to a box on the
+    // boat already"); the tray it is kept in says where to find it.
+    assert.match(html, /<h3>Baits To Bring<\/h3>/);
+    assert.doesNotMatch(html, /Boxes To Load/);
+    assert.match(html, /<tr><td><b>3\/8oz Chatterbait<\/b><\/td><td class="rp-small">R4<\/td><td class="rp-small">Other boxes<\/td><\/tr>/);
+    assert.match(html, /<tr><td><b>Swimbait 4" – Jighead · Pinfish<\/b><\/td><td class="rp-small">R4 if not producing<\/td><td class="rp-small">Other boxes<\/td><\/tr>/);
+    const panel = rodsAtLaunchPanelHtml(p, (x) => String(x));
+    assert.match(panel, /Baits to bring<\/div>\s*<div[^>]*><b>3\/8oz Chatterbait<\/b> <span[^>]*>— R4 · in Other boxes<\/span>/);
+    assert.doesNotMatch(panel, /Boxes to load/);
     const without = rodsAtLaunchHtml({ ...p, plan: { ...p.plan, onBoat: undefined } }, (x) => String(x));
-    assert.doesNotMatch(without, /Boxes To Load/);
+    assert.doesNotMatch(without, /Baits To Bring/);
   });
 
   it('both planners pass the trip date and keep the trays on the plan; the card can fix it', () => {
