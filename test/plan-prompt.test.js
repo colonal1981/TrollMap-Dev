@@ -631,7 +631,8 @@ describe('plan-prompt — a stop named the lake\'s way still lands', () => {
   it('asks the model for id, and says several stops are normal', () => {
     // The prompt half of the fix. If the shape block goes back to naming `structureId`, the
     // model goes back to copying the wrong field and only the parser leniency saves it.
-    const req = buildPlanRequest({ candidates: TWO_PASS, water: 'Wateree', tackle: TACKLE });
+    // With stops asked for: since 12/28 a day has none unless he asks (stopsSkipped()).
+    const req = buildPlanRequest({ candidates: TWO_PASS, water: 'Wateree', tackle: TACKLE, castStopsWanted: 2 });
     expect(req.user).toContain('"id": "that structure\'s `id`, copied exactly"');
     expect(req.user).not.toContain('"structureId": "copied exactly from that leg\'s structures"');
     expect(req.user).toMatch(/ONE ENTRY PER STRUCTURE WORTH STOPPING AT/);

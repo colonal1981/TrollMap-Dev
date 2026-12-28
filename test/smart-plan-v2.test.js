@@ -138,7 +138,8 @@ describe('smart-plan-v2 — the whole path with no network', () => {
       a.stops = [{ runId: runIds[0], structureId: 'Main Lake Point Alpha', rods: ['R6'] }];
       return a;
     });
-    const r = await buildSmartPlanV2({ ...OPTS, askModel: model });
+    // With a stop asked for: since 12/28 a day has none unless he asks (stopsSkipped()).
+    const r = await buildSmartPlanV2({ ...OPTS, castStopsWanted: 1, askModel: model });
     expect(r.plan.legs.every((l) => !l.stops || l.stops.length === 0)).toBe(true);
     expect(r.problems.some((p) => p.includes('no structure'))).toBe(true);
   });

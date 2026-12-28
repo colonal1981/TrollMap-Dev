@@ -37,7 +37,7 @@ import { ampHoursAlong, minutesFor, metresBetween, cumulative, worstWind, resolv
          lookupKind, RESOLVE_MARGIN_M, catchSupport, historyForModel } from './plan-candidates.js';
 import { assemblePlan, DEFAULT_STOP_MIN } from './plan-assemble.js';
 import { buildPlanRequest, parsePlanResponse, planArgsFrom, MODEL_LEG_FIELDS, modelAnswer,
-         cannotUseBreaks, correctedRequest, withRodsFrom } from './plan-prompt.js';
+         cannotUseBreaks, correctedRequest, withRodsFrom, stopsSkipped } from './plan-prompt.js';
 import { prefetchTransits, assembleSettled } from './smart-plan-v2.js';
 import { trollShape, asTrolled } from './plan-troll-day.js';
 import { launchRouteFor } from '../data/launch-reach.js';
@@ -565,6 +565,8 @@ export async function planFromWater(o) {
     dayMin: Number.isFinite(asBuilt && asBuilt.min) ? asBuilt.min : undefined,
     // The part of `dayMin` that is his stops, so the prompt can say they are already counted.
     dayStopMin: stopMin,
+    // HOW MANY STOPS HE ASKED FOR, handed in directly or in planArgs; none asked is none made (12/28).
+    castStopsWanted: o.castStopsWanted ?? pa.castStopsWanted ?? null,
     // So the prompt can say HOW each bait reaches a depth rather than leaving the model to read
     // one off the lure's name. Same resolver the assembler already gets, one line further up.
     lureByName: o.lureByName,
@@ -741,6 +743,8 @@ export async function planFromWater(o) {
   // dropped here: the one-troll Build the day, the path his 11/8 Moultrie plan was built on, seated the A-rig by the
   // model's order on a leader rod all the same.
   const args = planArgsFrom(res, legs, { tackle: o.tackle, connectionOf: o.connectionOf, snapFirstOf: o.snapFirstOf, trollMph,
+                                        // no casting stops unless he asked for them (12/28, stopsSkipped())
+                                        skipStops: stopsSkipped({ castStopsWanted: stopsAsked, chosenCastSpots: chosenSpots }),
                                         // what is tied on now (11/28), handed in with the prompt's fields
                                         tiedOn: o.tiedOn || pa.tiedOn || null });
 

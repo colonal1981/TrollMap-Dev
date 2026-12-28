@@ -24,7 +24,7 @@ import { selectCandidates, structureIndex, forModel, travelOrder, poiSpotFeature
          pointToSegmentM } from './plan-candidates.js';
 import { buildPlanRequest, parsePlanResponse, planArgsFrom,
          resolveTackleName, modelAnswer, cannotUseBreaks, correctedRequest,
-         withRodsFrom } from './plan-prompt.js';
+         withRodsFrom, stopsSkipped } from './plan-prompt.js';
 // A RIVER LEG IS A DRIFT, NOT A LANE. See river-drifts.js for what that means, what it measures
 // and why the trolling runs are the wrong object on moving water.
 import { riverDriftRuns, driftCurrentSummary, centrelineTransit, waterTest } from './river-drifts.js';
@@ -769,7 +769,8 @@ export async function buildSmartPlanV2(o) {
     }
   }
 
-  const args = planArgsFrom(res, candidates, { tackle: o.tackle, connectionOf, snapFirstOf, tiedOn: o.tiedOn || null });
+  const skipStops = stopsSkipped({ castStopsWanted: o.castStopsWanted });   // no casting stops unless asked (12/28)
+  const args = planArgsFrom(res, candidates, { tackle: o.tackle, connectionOf, snapFirstOf, skipStops, tiedOn: o.tiedOn || null });
 
   // ── THE DAY ENDS ON A LANE NEAR THE RAMP ──────────────────────────────────────────────────────
   //

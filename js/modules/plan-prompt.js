@@ -1513,7 +1513,7 @@ ${runs.length ? 'with the moves between them, and the run home (a day in two are
 `;
 }
 
-export function timeBudgetBlock(windowMin, launchTime, returnTime, dayMin, stopMin, stopCount) {
+export function timeBudgetBlock(windowMin, launchTime, returnTime, dayMin, stopMin, stopCount, noStops = false) {
   const w = Number(windowMin);
   if (!Number.isFinite(w) || w <= 0) return '';
   const hrs = (w / 60).toFixed(1).replace(/\.0$/, '');
@@ -1545,6 +1545,7 @@ the time he reaches it, and say what he gives up by turning for the ramp there i
 finishing. Put it in the plan where he will read it before he launches, not in a footnote. The
 cut is his to make; your job is to tell him which one he is making.` : has ? ` That leaves
 ${Math.round(w - est)} minutes of slack${hasStops ? ', with his stops already counted'
+  : noStops ? ' — spend it on water, not on padding the legs (he skips casting stops for now)'
   : ' — spend it on stops, not on padding the legs'}. A second pass
 on any leg comes out of it too: the app adds one only while every leg still to come, its stops and
 the run home still finish by ${returnTime || 'the time he is due back'}.` : ''}
@@ -1555,8 +1556,8 @@ end his day — it leaves him on the water with nothing written for the rest of 
 2026-09-14 on Lake Wateree: a 540 minute window came back as a 131 minute plan, two legs and one
 stop, finished before nine in the morning.
 
-Fill it with WATER, not with padding: more legs, more passes over a leg that earns them, more
-stops. Do not stretch a leg's time to make a number add up.
+Fill it with WATER, not with padding: more legs, more passes over a leg that earns them${noStops ? '' : ', more stops'}.
+Do not stretch a leg's time to make a number add up.
 
 AND NEVER BY TROLLING FASTER OR SLOWER THAN THE BAITS WANT. A leg's \`speedMph\` is the speed that holds its baits
 at the depth you want them: faster runs a weighted bait shallower, slower runs it deeper. Ryan, 2026-11-06: "we
@@ -2203,7 +2204,17 @@ export function windSourceLine(c) {
   return s;
 }
 
+// CASTING STOPS ARE OFF UNTIL HOVER GOES STRAIGHT INTO THEM. Ryan, 2026-12-27: "until we get hover and going
+// straight into casting stops i will probably keep skipping them"; 2026-12-28: "We can drop the casting spots for now".
+// So a day has no stop unless he asks for one: a number in the Stop-and-casts box, or a cast spot he ticked himself.
+// The prompt says so, and planArgsFrom() drops any stop the model writes anyway (ctx.skipStops), as on a river.
+export function stopsSkipped({ castStopsWanted = null, chosenCastSpots = null } = {}) {
+  if ((chosenCastSpots || []).length) return false;
+  return !(Number(castStopsWanted) > 0);
+}
+
 export function buildPlanRequest(o) {
+  const skipStops = !o.isRiver && stopsSkipped(o);
   const day = {
     water: o.water, ramp: o.ramp, date: o.date,
     launchTime: o.launchTime, returnTime: o.returnTime,
@@ -2749,7 +2760,7 @@ leg, and where to pause. Nothing about which water.
 Where it is above zero, say so in the leg's notes: he can turn at the end and come back deeper or
 shallower without moving the boat, and how many laps that is worth depends on the lures you put
 out — a bait that only works 12–18 ft cannot ladder past its own range.
-${(o.freeCastSpots || []).length ? `
+${!skipStops && (o.freeCastSpots || []).length ? `
 CAST SPOTS ALREADY ON HIS ROUTE — ${JSON.stringify(o.freeCastSpots)}
 These sit inside the water he picked, so working one costs only the minutes spent on it. Prefer
 them over anything that would need a detour. Every one is listed; NONE has been pre-selected for
@@ -2840,7 +2851,11 @@ RULES THAT ARE NOT NEGOTIABLE
    be READ: say which side of the channel a hole is on, which way the bend throws the current, what
    it means for the pass. Work it into the TROLL — a lead change, a speed change, a lane held wide
    of the point bar — because that is the only way this boat fishes it. Every rod on this day is a
-   trolling rod.` : `A stop is a pause ON a leg, not instead of one. Stop where the structure is
+   trolling rod.` : skipStops ? `NO STOPS TODAY. Return \`"stops": []\`. He skips casting stops until the box's hover can
+   go straight into them. Ryan, 2026-12-27: "until we get hover and going straight into casting stops i will probably
+   keep skipping them"; 2026-12-28: "We can drop the casting spots for now". The structure lists are still there to be
+   READ: work what they say into the troll (a lead or a speed change, a pass held wide of a hump), because that is how
+   this day fishes them.` : `A stop is a pause ON a leg, not instead of one. Stop where the structure is
    better cast at than trolled over — a hump crown, a dock line, a creek mouth, a laydown — and
    only ever on a
    structure carrying \`worthFishing: true\`. Judge every leg's structures on their own merits: a
@@ -2923,7 +2938,7 @@ wind direction: is it a dangerous windward launch?${windSourceLine(o.conditions)
     + `from the research is written advice with no position at all: say the ones that bear on `
     + `today out loud, and never imply an unpositioned one is marked on the chart.`
   : ''}
-${coastalPromptBlock(o.waterState)}${riverPromptBlock(o.waterState, o)}${poolPromptBlock(o.waterState)}${chartCoverageBlock(o)}${conditionsPromptBlock(o.waterState)}${lightPromptBlock(o.waterState, o.weatherByHour, o.launchTime, o.returnTime, o.lightFacts, o.isRiver, (candidates || []).some((c) => c && c.oneTroll))}${airAndFrontBlock(o.weatherByHour, o.conditions, candidates)}${movingWaterBlock(o.conditions)}${timeBudgetBlock(o.windowMin, o.launchTime, o.returnTime, o.dayMin, o.dayStopMin, o.castStopsWanted)}${thermoclineNormBlock(o.thermoclineNorm)}${inshoreSeasonBlock(o.inshoreSeason)}${seabedHabitatBlock(o.seabedHabitat)}
+${coastalPromptBlock(o.waterState)}${riverPromptBlock(o.waterState, o)}${poolPromptBlock(o.waterState)}${chartCoverageBlock(o)}${conditionsPromptBlock(o.waterState)}${lightPromptBlock(o.waterState, o.weatherByHour, o.launchTime, o.returnTime, o.lightFacts, o.isRiver, (candidates || []).some((c) => c && c.oneTroll))}${airAndFrontBlock(o.weatherByHour, o.conditions, candidates)}${movingWaterBlock(o.conditions)}${timeBudgetBlock(o.windowMin, o.launchTime, o.returnTime, o.dayMin, o.dayStopMin, o.castStopsWanted, skipStops)}${thermoclineNormBlock(o.thermoclineNorm)}${inshoreSeasonBlock(o.inshoreSeason)}${seabedHabitatBlock(o.seabedHabitat)}
 WHAT IS ALREADY KNOWN
 ${o.intel || 'NOTHING. No researched profile exists for this water, so everything else here rests '
   + 'on the chart, the gauges and general species knowledge. Say so in the plan rather than '
@@ -2978,7 +2993,7 @@ RETURN EXACTLY THIS SHAPE
     // down again. Omit it or say 1 for a single pass. See rule 3.`}
     ${FALLBACK_FIELD}`}
   ],
-  "stops": [${o.isRiver ? `],  // EMPTY, ALWAYS, ON A RIVER. See rule 4 — he cannot hold the boat.` : `
+  "stops": [${o.isRiver ? `],  // EMPTY, ALWAYS, ON A RIVER. See rule 4 — he cannot hold the boat.` : skipStops ? `],  // EMPTY TODAY: he skips casting stops until hover. See rule 4.` : `
     { "runId": "copied exactly", "id": "that structure's \`id\`, copied exactly",
       "rods": ["R6"], "durationMin": 15,
       "why": "why this is worth stopping for rather than trolling over",
@@ -4240,6 +4255,10 @@ export function planArgsFrom(res, candidates, ctx = {}) {
     if (riverDay) {
       problems.push('dropped a stop-and-cast: this is a river and the boat cannot be held on a '
                   + `spot — ${str(s && s.why) || JSON.stringify(s)}`);
+      return false;
+    }
+    if (ctx.skipStops) {
+      problems.push('dropped a stop-and-cast: he skips casting stops until hover goes straight into them');
       return false;
     }
     if (s && str(s.runId) && (str(s.id) || str(s.structureId))) return true;

@@ -213,7 +213,8 @@ test('the prompt asks a river for no stops at all, and a lake for the ones that 
                    launchTime: '06:00', returnTime: '15:00', species: ['Largemouth Bass'],
                    conditions: {}, tackle: ['MR Crankbait (6-12ft)'], usableAh: 80 };
   const river = buildPlanRequest({ ...common, candidates: RIVER_CANDS, isRiver: true });
-  const lake = buildPlanRequest({ ...common, candidates: LAKE_CANDS, water: 'Lake Wateree, SC' });
+  // A lake asked for stops (12/28: none unless he asks, casting-stops-wait-for-hover.test.js).
+  const lake = buildPlanRequest({ ...common, candidates: LAKE_CANDS, water: 'Lake Wateree, SC', castStopsWanted: 2 });
 
   assert.ok(river.user.includes('THERE ARE NO STOPS ON A RIVER'));
   assert.ok(river.user.includes('EMPTY, ALWAYS, ON A RIVER'));

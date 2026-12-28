@@ -2166,8 +2166,8 @@ export async function buildFromPicked() {
       launchTime: T.launchTime,
       returnTime: T.returnTime,
       planArgs: {
-        // Blank means "no opinion", which is NOT the same as zero. parseInt('') is NaN, so the
-        // guard has to be explicit or an empty box would silently ask for no stops at all.
+        // Blank is null and a typed 0 is 0; since 12/28 both mean no stops (stopsSkipped() in
+        // plan-prompt.js, his "We can drop the casting spots for now"). A typed number asks for them.
         castStopsWanted: (() => {
           const raw = ($('wgStops')?.value ?? '').trim();
           if (!raw) return null;

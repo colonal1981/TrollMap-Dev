@@ -91,6 +91,7 @@ describe('a mark on a picked leg is pinned where the thing is', () => {
 });
 
 describe('a cast spot on his route is a stop the plan can make', () => {
+  // Stops asked for: since 12/28 a day has none unless he asks (casting-stops-wait-for-hover.test.js).
   const P = piece(81, -80.70, 34.35, 22);
   const at = P.coords[10];
   const spot = { key: 's1', type: 'brush_pile', what: 'brush pile', at, offM: 0,
@@ -99,7 +100,7 @@ describe('a cast spot on his route is a stop the plan can make', () => {
   it('reaches the model with the leg\'s runId and an id that stops there', async () => {
     let asked = null;
     const r = await build([P], {
-      spots: [spot],
+      spots: [spot], castStopsWanted: 2,
       askModel: async (req) => { asked = req; return answer([P]); },
     });
     expect(r.plan).toBeTruthy();
@@ -111,7 +112,7 @@ describe('a cast spot on his route is a stop the plan can make', () => {
 
   it('and when the model names it, the stop is placed on the spot itself', async () => {
     const r = await build([P], {
-      spots: [spot],
+      spots: [spot], castStopsWanted: 2,
       askModel: async (req) => {
         const m = req.user.match(/"id":"(wateree_lake#\d+:s\d+)","what":"brush pile","onLeg":"([^"]+)"/);
         return answer([P], { stops: [{ runId: m[2], id: m[1], rods: ['R1'], durationMin: 15,
