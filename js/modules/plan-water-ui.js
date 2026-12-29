@@ -421,8 +421,8 @@ function water(p) {
 }
 
 /**
- * THIS SWEEP'S WATER AS THE SATELLITES LAST SAW IT (12/29, his "Sure" to "each sweep's water as seen, beside the rain
- * model"): the Secchi and the surface along its line, with the pass's day. Nothing when there is no pass a plan may use.
+ * THIS SWEEP'S SURFACE AS LANDSAT LAST SAW IT (12/29, his "Sure" to each sweep's water as seen): the warm and cold water
+ * along its line, with the pass's day. Nothing when there is no pass a plan may use.
  */
 function seenRow(p) {
   const s = T.satellite && Array.isArray(p.coords) ? sweepSeenSaid(T.satellite, p.coords) : '';
@@ -1071,8 +1071,8 @@ export async function findWater() {
     await syncClarityIntelData({ rampName: inp.rampName, payload: clarityAtRamp.payload })
       .catch((e) => console.warn('[plan] clarity briefing refresh failed:', e && e.message));
   }
-  // WHAT THE SATELLITES LAST SAW OF THIS WATER (12/29, his "Sure"): the clarity and the surface, beside the rain model, for
-  // the plan and for each sweep's row. Null says nothing. See satellite-water.js.
+  // THE SURFACE AS LANDSAT LAST SAW IT (12/29, his "Sure"), for the prompt and each sweep's row. Null says nothing. No
+  // satellite clarity: measured against the state's readings it did no better than the station's own average (satellite-water.js).
   const seenFromSpace = await satelliteSeenFor({ lakeName: inp.lakeName, when: inp.dateStr });
   if (forecast) {
     // The line goes in the form field; the HOURS go to the model. Same two writes the Smart Plan
@@ -1275,11 +1275,11 @@ export async function findWater() {
     // Solunar was not computed on this path at all; `solunarFor` is pure arithmetic on the date
     // and the ramp position, so it costs nothing and there is no reason one tab should have it.
     conditions: conditionsFrom(inp, ramp, solunarFor(inp.dateStr, ramp[1], ramp[0]), forecast,
-                               clarityAtRamp, await movingAsk, seenFromSpace),
+                               clarityAtRamp, await movingAsk),
     // Carried on the tab state so buildFromPicked() — which writes the plan and does not have
     // `clarityAtRamp` in scope — can put the resolved verdict on the plan for the card to read.
     clarityAtRamp,
-    // And the satellites' record, for each sweep's row (row()) and the surface line in the prompt (buildFromPicked()).
+    // And Landsat's surface, for each sweep's row (row()) and the surface line in the prompt (buildFromPicked()).
     satellite: seenFromSpace,
     // The windows themselves, for notifications.js. loadSessionFromPlan() arms the major/minor
     // alerts off this and the Pick Water call handed it `undefined` -- "This path computes no

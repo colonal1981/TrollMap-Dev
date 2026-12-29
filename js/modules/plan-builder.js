@@ -2092,9 +2092,6 @@ ${src}`;
         }
       }
     }
-    // AND THE WATER AS THE SATELLITE LAST SAW IT (12/29), beside the line above and never in its place: its day, its age,
-    // the lake's own Secchi average, and that rain after it is not in it (conditionsFrom(), satellite-water.js).
-    if (cond.claritySeen) addNote(String(cond.claritySeen));
 
     // If Open-Meteo failed but the weather text field has wind/storm wording, use it.
     const weatherText = String(p.meta.weather || '').toLowerCase();

@@ -1,33 +1,34 @@
 /**
- * satellite-water.js -- what the satellites last saw of a lake's water: how clear (Sentinel-2) and how warm (Landsat).
+ * satellite-water.js -- the lake's surface as Landsat last saw it: where the warm and the cold water was.
  *
  * Personal use only, not for distribution or resale; not for navigation.
  *
- * Ryan, 12/28: "What is out in the world on my boat that would make the planner better? What would help make sure that the
- * sweeps actually get to where the fish are? Is there data or sources that we haven't tapped yet?", then of which to build,
- * "Whichever makes the most sense", then "Sure" to: "Want me to wire it into the planner and set up the evening run on your
- * PC?" The PC's evening run (Scripts/satellite_water.py daily) reads the newest clear pass of each over the lake and sends one
- * record a lake; cloud-sync.js pulls it into `settings` as satellite_<slug>. This file holds the rules, with no DOM and no
- * fetch: which pass a plan may use, the water along a sweep and at the launch, and the sentences.
+ * Ryan, 12/28: "What is out in the world on my boat that would make the planner better?... Is there data or sources that we
+ * haven't tapped yet?", then "Whichever makes the most sense", then "Sure" to wiring it into the planner and an evening run on
+ * his PC. The PC (Scripts/satellite_water.py daily) reads the newest clear Landsat pass over each lake and sends one record a
+ * lake; cloud-sync.js pulls it into `settings` as satellite_<slug>. This file holds the rules, with no DOM and no fetch: which
+ * pass a plan may use, the water along a sweep, and the sentences.
  *
- * CHECKED BEFORE BUILT (claude/WHAT_ELSE_IS_OUT_THERE_FOR_THE_PLANNER_2026-12-28.md): on Wateree, 153 of the state's Secchi
- * readings against a Sentinel-2 pass within a day, r = -0.67, the Secchi it gives off by 0.48 ft median. On Wateree 11/9,
- * Landsat against his ECHOMAP within the hour, his minus the satellite -0.7 F median.
+ * CHECKED BEFORE BUILT: on Wateree 11/9, Landsat against his ECHOMAP within the hour, his minus the satellite -0.7 F median,
+ * the two rising and falling together along his route (r +0.68). Across a lake 1.1-1.4 F in winter and 4-8 F in March and
+ * April (claude/WHAT_ELSE_IS_OUT_THERE_FOR_THE_PLANNER_2026-12-28.md).
  *
- * BESIDE THE RAIN MODEL, NOT IN PLACE OF IT. The clarity the plan and the colours are built on is still /lake-clarity's (the
- * state's Secchi average and the rain since). A pass is the water as it was on the day it was seen, and rain after it is not
- * in it, so it is said with its day and its age, beside the lake's own normal. No band name goes with it: the app's bands
- * call 2 ft of Secchi Muddy, and 2 ft is an ordinary day on Wateree (Ryan, 9/15: "i just need to know what 'normal' is and
- * how far it is off from that normal... stained water means more on say lake murray than it does on wateree").
+ * ── NO SATELLITE CLARITY (12/29) ─────────────────────────────────────────────────────────────────────────────────────────
+ *
+ * The first cut also said the water's clarity from Sentinel-2, beside the app's. Ryan: "if we aren't using the satellite
+ * clarity then I don't know what it's there for... Other than to just confuse me with a different set of numbers? Which is
+ * more accurate?" Measured against every state Secchi reading since 2019 at the stations the app reads, on what the plan picks
+ * colours from (Clear / Stained / Muddy): a pass 2-10 days old, as a plan would have it, was right 69% of the time on Wateree
+ * (485 readings) and 92% on Moultrie (416), where the station's own average alone was right 75% and 91%. It adds nothing a
+ * plan can use, so it is not on the page. (The same check found the app's rain adjustment right 65% and 61%.)
  */
 
 import { dayOf, daysBetween } from './trip-summary.js';
 
 export const SAT_KIND = 'satellite_water';               // Scripts/satellite_water.py KIND
 export const satelliteKey = (slug) => `satellite_${slug}`;
-// As far back as the PC looks (satellite_water.py DAILY_DAYS, DAILY_TDAYS), from the plan's day, so a record the PC has not
-// refreshed is not read as the water a week later. Mine: two Sentinel-2 passes, and two of Landsat 8 and 9 together.
-export const CLARITY_DAYS = 10;
+// As far back as the PC looks (satellite_water.py DAILY_TDAYS), from the plan's day, so a record the PC has not refreshed is
+// not read as the water weeks later. Mine: two passes of Landsat 8 and 9 together.
 export const TEMP_DAYS = 16;
 
 const fin = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -39,36 +40,24 @@ const ago = (n, now = false) => (now
   : (n === 0 ? 'the same day as this plan' : `${n} day${n === 1 ? '' : 's'} before this plan`));
 
 /**
- * One part of the record ('clarity' or 'temperature') as a plan on `when` may use it, or null: a pass on or before the day,
- * within its window, with squares. `{ day, daysBefore, share, p, cells, lat0, cellM, rule }`, p the lake's p10/p50/p90.
+ * What a plan on `when` may use from a satellite record: `{ slug, temperature }`, the temperature
+ * `{ day, daysBefore, share, p, cells, lat0, cellM }` (p the lake's p10/p50/p90 in F), or null when the record is not one or
+ * has no pass on or before the day within TEMP_DAYS.
  */
-function part(rec, name, when, maxDays) {
-  const x = rec && rec[name];
+export function seenOn(rec, when) {
+  if (!rec || rec.kind !== SAT_KIND) return null;
+  const x = rec.temperature;
   if (!x || typeof x.pass !== 'string' || !Array.isArray(x.cells) || !x.cells.length) return null;
-  const p = name === 'clarity' ? x.secchi_ft_p10_50_90 : x.f_p10_50_90;
+  const p = x.f_p10_50_90;
   if (!Array.isArray(p) || p.length !== 3 || !p.every(fin)) return null;
   const day = x.pass.slice(0, 10);
   const today = dayOf(when || new Date());
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !today) return null;
   const n = daysBetween(day, today);
-  if (!(n >= 0 && n <= maxDays)) return null;
-  return { day, daysBefore: n, share: fin(x.clear_share) ? x.clear_share : null, p, cells: x.cells,
-           lat0: fin(rec.lat0) ? rec.lat0 : null, cellM: fin(rec.cell_m) ? rec.cell_m : 250,
-           rule: name === 'clarity' && x.rule ? x.rule : null, item: x.item || null };
-}
-
-/**
- * What a plan on `when` may use from a satellite record: `{ slug, clarity, temperature, normal }` with either part null, or
- * null when neither has a pass it may use (or the record is not one).
- */
-export function seenOn(rec, when) {
-  if (!rec || rec.kind !== SAT_KIND) return null;
-  const clarity = part(rec, 'clarity', when, CLARITY_DAYS);
-  const temperature = part(rec, 'temperature', when, TEMP_DAYS);
-  if (!clarity && !temperature) return null;
-  const nm = rec.normal;
-  const normal = nm && fin(nm.avg_ft) ? { avgFt: nm.avg_ft, n: fin(nm.n) ? nm.n : null } : null;
-  return { slug: rec.slug || null, clarity, temperature, normal };
+  if (!(n >= 0 && n <= TEMP_DAYS)) return null;
+  return { slug: rec.slug || null,
+           temperature: { day, daysBefore: n, share: fin(x.clear_share) ? x.clear_share : null, p, cells: x.cells,
+                          lat0: fin(rec.lat0) ? rec.lat0 : null, cellM: fin(rec.cell_m) ? rec.cell_m : 250 } };
 }
 
 /** The square a point is in: the PC's own (satellite_water.py cells()), at the record's latitude. */
@@ -124,47 +113,7 @@ export function alongLine(pt, coords) {
   return { lo: one(Math.min(...vals)), mid: one(median(vals)), hi: one(Math.max(...vals)), squares: hit.size, seen: vals.length };
 }
 
-/**
- * The water at a point, as seen: its own square, else the middle of the squares around it that were seen (a landing is on
- * the bank, and the PC reads a pixel off the shore). `{ v, own }` or null.
- */
-export function atPoint(pt, at) {
-  if (!pt || pt.lat0 == null || !Array.isArray(at) || !fin(at[0]) || !fin(at[1])) return null;
-  const g = grid(pt);
-  const [ix, iy] = squareOf(at[0], at[1], pt.lat0, pt.cellM);
-  const own = g.get(`${ix},${iy}`);
-  if (fin(own)) return { v: one(own), own: true };
-  const near = [];
-  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-    const v = g.get(`${ix + dx},${iy + dy}`);
-    if ((dx || dy) && fin(v)) near.push(v);
-  }
-  return near.length ? { v: one(median(near)), own: false } : null;
-}
-
-/**
- * The clarity as seen, in one sentence for the plan and the card, or null. `at` [lon, lat] of the launch and `rampName`.
- * e.g. "Seen by Sentinel-2 on 12/20, 9 days before this plan (99% of the lake clear of cloud): 1.3-3.1 ft of Secchi across
- * the lake, middle 2.0; the state's 583 readings here average 2.4 ft. Near Clearwater Cove 2.6 ft. ..."
- */
-export function claritySeenSaid(seen, { at = null, rampName = '', now = false } = {}) {
-  const c = seen && seen.clarity;
-  if (!c) return null;
-  const [p10, p50, p90] = c.p;
-  const share = c.share != null ? ` (${Math.round(c.share * 100)}% of the lake clear of cloud)` : '';
-  const nm = seen.normal;
-  const normal = nm ? `; the state's ${nm.n ? `${nm.n} ` : ''}Secchi readings here average ${nm.avgFt} ft` : '';
-  const here = atPoint(c, at);
-  const near = here ? ` ${here.own ? 'At' : 'Off'} ${rampName || 'the launch'} ${here.v} ft.` : '';
-  const r = c.rule;
-  const rule = r && fin(r.n) && fin(r.median_err_ft)
-    ? ` Read through this lake's own rule, fitted to ${r.n} of the state's readings that had a pass within a day, `
-      + `off by about ${r.median_err_ft} ft.` : '';
-  return `Seen by Sentinel-2 on ${md(c.day)}, ${ago(c.daysBefore, now)}${share}: ${p10}-${p90} ft of Secchi across the lake `
-    + `(the middle 80%), middle ${p50} ft${normal}.${near}${rule} Rain after ${md(c.day)} is not in it.`;
-}
-
-/** The surface temperature as seen, in one sentence, or null. */
+/** The surface temperature as seen, in one sentence for the plan and the card, or null. */
 export function tempSeenSaid(seen, { now = false } = {}) {
   const t = seen && seen.temperature;
   if (!t) return null;
@@ -175,20 +124,15 @@ export function tempSeenSaid(seen, { now = false } = {}) {
 }
 
 /**
- * A sweep's water as seen, for its row in the list, or ''. "Seen 12/20: 1.6-2.4 ft of Secchi along it (middle 2.0)".
- * When the pass saw under half the squares it crosses (mine), it says how many.
+ * A sweep's surface as seen, for its row in the list, or ''. "Seen from space 3/22: 57.1-59.4 °F at the surface along it
+ * (middle 58.0)". When the pass saw under half the squares it crosses (mine), it says how many.
  */
 export function sweepSeenSaid(seen, coords) {
-  if (!seen) return '';
-  const bits = [];
-  const say = (a, unit, what) => {
-    const range = a.hi - a.lo >= 0.1 ? `${a.lo}-${a.hi}${unit}` : `${a.mid}${unit}`;
-    const few = a.seen * 2 < a.squares ? `, ${a.seen} of the ${a.squares} squares it crosses seen` : '';
-    return `${range}${what}${a.hi - a.lo >= 0.1 ? ` (middle ${a.mid})` : ''}${few}`;
-  };
-  const c = seen.clarity && alongLine(seen.clarity, coords);
-  if (c) bits.push(`${md(seen.clarity.day)}: ${say(c, ' ft', ' of Secchi along it')}`);
-  const t = seen.temperature && alongLine(seen.temperature, coords);
-  if (t) bits.push(`${md(seen.temperature.day)}: ${say(t, ' \u00b0F', ' at the surface')}`);
-  return bits.length ? `Seen from space ${bits.join('; ')}` : '';
+  const t = seen && seen.temperature;
+  const a = t && alongLine(t, coords);
+  if (!a) return '';
+  const spread = a.hi - a.lo >= 0.1;
+  const few = a.seen * 2 < a.squares ? `, ${a.seen} of the ${a.squares} squares it crosses seen` : '';
+  return `Seen from space ${md(t.day)}: ${spread ? `${a.lo}-${a.hi}` : a.mid} \u00b0F at the surface along it`
+    + `${spread ? ` (middle ${a.mid})` : ''}${few}`;
 }

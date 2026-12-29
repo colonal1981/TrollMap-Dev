@@ -259,8 +259,8 @@ export async function runSmartPlanV2(opts = {}) {
   const waterState = cut ? poolOnlyState(lakeState) : lakeState;
   // HIS OWN TRANSDUCER'S WATER TEMPERATURE BESIDE THE GAUGE'S (12/28, his "Sure" to #4). Null says nothing.
   if (waterState) waterState.waterTempHis = await hisWaterTempFor({ lakeName: inp.lakeName, when: inp.dateStr });
-  // WHAT THE SATELLITES LAST SAW OF THIS WATER (12/29, his "Sure"): the clarity for the plan's conditions and the surface for
-  // the gauges' block, each with its day, beside the rain model and the gauge. Null says nothing. See satellite-water.js.
+  // AND THE SURFACE AS LANDSAT LAST SAW IT (12/29, his "Sure"), for the gauges' block beside the gauge and his ECHOMAP, with
+  // its day. Null says nothing. See satellite-water.js.
   const seenFromSpace = await satelliteSeenFor({ lakeName: inp.lakeName, when: inp.dateStr });
   if (waterState) waterState.waterTempSeen = tempSeenSaid(seenFromSpace);
 
@@ -378,7 +378,7 @@ export async function runSmartPlanV2(opts = {}) {
       // and the bench plan run on that river saw none of them. Selected here, where the profile is.
       patternFacts: patternFactsFrom(researched),
       conditions: {
-        ...conditionsFrom(inp, ramp, sol, forecast, clarityAtRamp, moving, seenFromSpace),
+        ...conditionsFrom(inp, ramp, sol, forecast, clarityAtRamp, moving),
         // The model is told where the band came from, so a generic one cannot be mistaken for a
         // lake-specific one by the thing writing the reasoning.
         //

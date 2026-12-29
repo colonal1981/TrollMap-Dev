@@ -25,7 +25,8 @@ WHAT IT DOES
         in F; each in CELL_M squares, with the lake's p10/p50/p90 and how much of the lake was clear. Writes
         registry/satellite/<slug>.seen.json and a picture in _reports.
   send  the seen record to the app (POST /sync/item/satellite/satellite_<slug>), unless it already has those passes.
-  daily the evening run (12/28, his "Sure"): seen for every fitted lake, clarity 10 days back and temperature 16, then send.
+  daily the evening run (12/28, his "Sure"): the surface (Landsat, 16 days back) of every fitted lake, then send. No clarity:
+        12/29, a pass 2-10 days old did no better than the station's own Secchi average (claude/WHICH_CLARITY_IS_RIGHT_2026-12-29.md).
         A Windows scheduled task, "TrollMap Satellite Water", runs it with pythonw; it writes _reports\\satellite_daily.log.
 
 All read only but send: Planetary Computer's STAC and its data API (Microsoft; free, no account), the Water Quality Portal, and the
@@ -169,16 +170,6 @@ def app_stations(lake):
     return app_measured(lake).get('stations') or []
 
 
-def normal_of(lake):
-    """What this water ordinarily reads, as the app has it: {avg_ft, n, min_ft, max_ft}, or None. The plan says the pass beside it,
-    because 2 ft is an ordinary day on Wateree and a muddy one on a lake that reads 8 (Ryan, 9/15: "i just need to know what
-    'normal' is and how far it is off from that normal")."""
-    m = app_measured(lake)
-    if m.get('avgSecchiDepthFt') is None:
-        return None
-    return {'avg_ft': m.get('avgSecchiDepthFt'), 'n': m.get('sampleCount'), 'min_ft': m.get('minSecchiDepthFt'),
-            'max_ft': m.get('maxSecchiDepthFt')}
-
 
 def wqp_secchi(site, since):
     q = urllib.parse.urlencode({'siteid': site, 'characteristicName': 'Depth, Secchi disk depth', 'startDateLo': since,
@@ -278,9 +269,9 @@ def summary(v):
     return [round(float(np.percentile(v, q)), 1) for q in (10, 50, 90)] if v.size else None
 
 
-def seen(slug, date=None, days=10, tdays=None, say=print, normal=None):
+def seen(slug, date=None, days=10, tdays=None, say=print, clarity=True):
     """The newest clear pass of each within `days` (clarity) and `tdays` (temperature, default the same) before `date`.
-    `normal` (normal_of()) goes in the record as it came."""
+    With clarity=False only the surface is read: the evening run (see daily())."""
     tdays = days if tdays is None else tdays
     geom, bb = boundary(slug)
     pad = 0.002
@@ -293,12 +284,14 @@ def seen(slug, date=None, days=10, tdays=None, say=print, normal=None):
     # ONE LATITUDE FOR BOTH PARTS' SQUARES, the lake's middle, so a sweep point is in the same square for each.
     lat0 = round((bbox[1] + bbox[3]) / 2, 5)
     out = {'slug': slug, 'made': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'to': t1, 'days': days,
-           'tdays': tdays, 'cell_m': CELL_M, 'lat0': lat0, 'normal': normal}
+           'tdays': tdays, 'cell_m': CELL_M, 'lat0': lat0}
     fitp = os.path.join(OUT_DIR, f'{slug}.fit.json')
     rule = (json.load(open(fitp, encoding='utf-8')).get('rule') if os.path.exists(fitp) else None)
 
     # clarity, Sentinel-2
-    if not rule:
+    if not clarity:
+        out['clarity'] = {'why': 'not read: the evening run reads the surface only (12/29)'}
+    elif not rule:
         out['clarity'] = {'why': 'no clarity rule of its own for this lake yet (fit first)' if not os.path.exists(fitp)
                           else 'too few Secchi readings with a clear pass for a rule of its own'}
     else:
@@ -391,7 +384,6 @@ def picture(slug, bbox, out):
 SYNC_TYPE = 'satellite'
 KIND = 'satellite_water'          # js/utils/satellite-water.js SAT_KIND
 MAX_BYTES = 900_000               # what a synced record can hold (trip_reader.py MAX_BYTES)
-DAILY_DAYS = 10                   # mine: Sentinel-2 passes about every 5 days, so two chances at a clear one
 DAILY_TDAYS = 16                  # mine: Landsat 8 and 9 together pass every 8 days, so two chances
 LOG = os.path.join(REPORTS, 'satellite_daily.log')
 
@@ -476,14 +468,8 @@ def daily(date=None, slugs=None, say=None):
     say(f'satellite water, evening run: {", ".join(slugs) or "no lake fitted"}')
     url, token = repo_values()
     for slug in slugs:
-        normal = None
         try:
-            lake = json.load(open(os.path.join(OUT_DIR, f'{slug}.fit.json'), encoding='utf-8')).get('lake')
-            normal = normal_of(lake) if lake else None
-        except Exception as e:
-            say(f"  {slug}: the app's own Secchi average not read ({type(e).__name__}); the record goes without it")
-        try:
-            seen(slug, date, DAILY_DAYS, DAILY_TDAYS, say=say, normal=normal)
+            seen(slug, date, DAILY_TDAYS, DAILY_TDAYS, say=say, clarity=False)
         except Exception as e:
             say(f'  {slug}: not read ({type(e).__name__}: {e}); the last record stands')
             continue

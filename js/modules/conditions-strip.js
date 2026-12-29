@@ -29,7 +29,7 @@ import { primeRegulations } from '../data/regulations-live.js';
 import { esc } from '../utils/escape.js';
 import { hisWaterTempFor } from './trip-sonar.js';
 import { satelliteSeenFor } from './satellite-seen.js';
-import { claritySeenSaid, tempSeenSaid } from '../utils/satellite-water.js';
+import { tempSeenSaid } from '../utils/satellite-water.js';
 
 const CACHE_MS = 5 * 60 * 1000;
 const cache = new Map();          // slug -> { at, c }
@@ -53,10 +53,6 @@ function selectedRamp() {
   const [lat, lon] = String(opt.dataset.coords).split(',').map(Number);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   return { name: opt.value, lat, lon };
-}
-/** The launch the card is about, as [lon, lat], or null. */
-function rampAt() {
-  return activeRamp && Number.isFinite(activeRamp.lon) && Number.isFinite(activeRamp.lat) ? [activeRamp.lon, activeRamp.lat] : null;
 }
 
 /**
@@ -511,13 +507,6 @@ function cardHtml(rec, c) {
         ? '<span class="cond-sub"> — measured Secchi baseline, adjusted for recent rain</span>'
         : `<span class="cond-sub"> — MODELLED from rainfall. ${esc(c.clarityNote || 'No clarity measurements exist for this water.')}</span>`)));
   }
-  // THE WATER AS SENTINEL-2 LAST SAW IT (12/29), beside the clarity above and never in its place: its day and age, the lake's
-  // own Secchi average, and that rain after it is not in it (satellite-water.js).
-  const seenC = c.satellite && c.satellite.clarity
-    ? claritySeenSaid(c.satellite, { at: rampAt(), rampName: activeRamp ? activeRamp.name : '', now: true }) : null;
-  if (seenC) {
-    out.push(row('Clarity seen', `${c.satellite.clarity.p[1]} ft Secchi<span class="cond-sub"> — ${esc(seenC)}</span>`));
-  }
 
   if (c.releases) {
     const r = c.releases;
@@ -781,7 +770,7 @@ export async function showConditionsFor(rec, opts = {}) {
   if (c && !c.error) {
     const his = await hisWaterTempFor({ lakeName: rec.displayName || rec.name, when: opts.date || new Date() });
     if (his) c.waterTempHis = his;
-    // AND WHAT THE SATELLITES LAST SAW OF IT (12/29): the clarity and the surface, each with its day. Null is no row.
+    // AND THE SURFACE AS LANDSAT LAST SAW IT (12/29), with its day. Null is no row.
     const seen = await satelliteSeenFor({ slug: rec.slug, when: opts.date || new Date() });
     if (seen) c.satellite = seen;
   }

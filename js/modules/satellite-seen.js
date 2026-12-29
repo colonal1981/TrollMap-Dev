@@ -18,10 +18,7 @@ export async function satelliteSeenFor({ lakeName, slug, when } = {}) {
     const s = slug || (lakeName ? (lakeRecordFor(lakeName) || lakeRecordFor(String(lakeName).split(',')[0].trim()) || {}).slug : null);
     if (!s) return null;
     const out = seenOn(await dbGet('settings', satelliteKey(s)), when);
-    if (out) {
-      console.log(`[satellite] ${s}: clarity ${out.clarity ? `${out.clarity.day}, ${out.clarity.daysBefore} d before` : 'none'}, `
-        + `temperature ${out.temperature ? `${out.temperature.day}, ${out.temperature.daysBefore} d before` : 'none'}`);
-    }
+    if (out) console.log(`[satellite] ${s}: surface seen ${out.temperature.day}, ${out.temperature.daysBefore} d before`);
     return out;
   } catch (e) {
     console.warn('[satellite] not read:', e && e.message);
