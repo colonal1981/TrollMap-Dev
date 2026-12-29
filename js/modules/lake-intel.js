@@ -238,7 +238,8 @@ export async function syncClarityIntelData(o = {}) {
     lines.push(`${d.lake} \u2014 Clarity & Runoff Forecast for ${d.tripDate}`);
     lines.push(`${d.summary}`);
     lines.push(`Confidence: ${d.confidence}. ${d.verify}`);
-    if(d.rain){ lines.push(`Rain/runoff signal: ${d.rain.weighted72_in}" weighted 72h rain \u00B7 trip-day rain ${Math.round((d.rain.precipTrip_mm||0)/25.4*100)/100}" \u00B7 wind max ${d.rain.windMax_mph||'\u2014'} mph`); }
+    // 12/29: on a lake the rain is not counted in the clarity (Worker rainCounted); it is still said, as rain.
+    if(d.rain){ lines.push(`Rain${d.rainCounted === false ? ' (not counted in a lake\'s clarity)' : '/runoff signal'}: ${d.rain.weighted72_in}" weighted 72h rain \u00B7 trip-day rain ${Math.round((d.rain.precipTrip_mm||0)/25.4*100)/100}" \u00B7 wind max ${d.rain.windMax_mph||'\u2014'} mph`); }
     // ── THE CLARITY WHERE HE IS LAUNCHING, NOT THE AVERAGE OF THE WHOLE LAKE ──────────────────
     //
     // Ryan, 2026-09-14, on a CAUTION line that said the lake was muddy: "this is probably correct
@@ -359,7 +360,7 @@ export async function syncClarityIntelData(o = {}) {
         ? `At ${esc(rampNow)}: <b>${esc(forPlan.clarity || 'Unknown')}</b>`
           + `<span class="muted"> · lake-wide ${esc(d.overall?.clarity || '?')}</span>`
         : `Predicted (lake-wide): <b>${esc(d.overall?.clarity || 'Unknown')}</b>`;
-      summary.innerHTML = `<b style="color:var(--warn)">🌦 ${esc(d.lake)}</b><br><span>${badge}</span>${d.rain?`<br><span class="muted">${esc(windSummary)}Rain signal: ${esc(d.rain.weighted72_in)}" weighted 72h \u00B7 verify at ramp</span>`:''}`;
+      summary.innerHTML = `<b style="color:var(--warn)">🌦 ${esc(d.lake)}</b><br><span>${badge}</span>${d.rain?`<br><span class="muted">${esc(windSummary)}Rain${d.rainCounted === false ? ' (not counted)' : ' signal'}: ${esc(d.rain.weighted72_in)}" weighted 72h \u00B7 verify at ramp</span>`:''}`;
     }
     say('Clarity ready', false);
     return d;

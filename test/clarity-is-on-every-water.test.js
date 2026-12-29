@@ -129,7 +129,10 @@ test('a lake with no hand profile answers with its own watershed, and says so', 
   assert.ok(Math.abs(d.sensitivity.value - own) < 0.001);
   const zs = d.zones.map((z) => z.sensitivity);
   assert.ok(Math.abs((zs[0] + zs[1]) / 2 - own) < 0.001);
-  assert.match(d.note, /rain response is its own/);
+  // 12/29: on a lake the rain is not counted, and the note says that instead of offering the watershed's rain response as a
+  // reason (Worker getLakeClarity rainCounted). The sensitivity is still its own, above.
+  assert.match(d.note, /Rain is not counted on a lake/);
+  assert.equal(d.rainCounted, false);
 });
 
 test('two lakes with different watersheds no longer get the same numbers', async () => {

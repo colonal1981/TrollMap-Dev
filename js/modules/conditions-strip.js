@@ -503,7 +503,10 @@ function cardHtml(rec, c) {
   // 14.4 FNU is not clear. The strip already suppressed the model; the card did not.
   if (c.clarity && c.turbidityFnu == null) {
     out.push(row('Clarity', `${esc(c.clarity)}`
-      + (c.clarityIsMeasured
+      + (c.clarityIsMeasured && c.clarityRainCounted === false
+        // 12/29: on a lake the rain is not counted (it did not move the state's readings).
+        ? '<span class="cond-sub"> — the state\'s measured Secchi baseline. Rain is not counted on a lake: on the state\'s readings it did not make the water muddier.</span>'
+        : c.clarityIsMeasured
         ? '<span class="cond-sub"> — measured Secchi baseline, adjusted for recent rain</span>'
         : `<span class="cond-sub"> — MODELLED from rainfall. ${esc(c.clarityNote || 'No clarity measurements exist for this water.')}</span>`)));
   }

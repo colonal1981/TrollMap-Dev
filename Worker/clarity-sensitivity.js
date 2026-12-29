@@ -9,6 +9,11 @@
  * waters... i have nothing to say about the method... i just thought it was already on all waters
  * since i had already asked for everything for one water to be on all of them"*.
  *
+ * 12/29: ON A LAKE THE RAIN IS NO LONGER COUNTED. Against 4,670 state Secchi readings on eleven lakes, the rain in the three
+ * days before did not move the readings off the station's average, and the rain term made the clarity wrong more often
+ * (Worker/worker-data.js getLakeClarity, rainCounted). The lake sensitivity below is still computed and carried in the
+ * payload; only rivers and the coast multiply rain by it now.
+ *
  * The clarity model is `score = base + rainScore * sensitivity`. Six lakes carry a hand-authored
  * sensitivity per zone in LAKE_CLARITY_PROFILES. Every other water got the same two numbers,
  * 1.2 for "creeks/upper arms" and 0.75 for "main lake", so a lake draining 250 times its own

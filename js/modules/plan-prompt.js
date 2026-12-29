@@ -1757,7 +1757,7 @@ const CONDITION_FACTS = [
     // suppressed; where there is no reading the word is labelled as modelled and says so.
     id: 'clarity',
     keys: ['turbidityFnu', 'turbidityGauge', 'clarity', 'clarityIsMeasured', 'clarityNote',
-           'clarityScore'],
+           'clarityScore', 'clarityRainCounted'],
     say(c) {
       if (isNum(c.turbidityFnu)) {
         return `Turbidity ${c.turbidityFnu} FNU — MEASURED, USGS 63680`
@@ -1767,6 +1767,15 @@ const CONDITION_FACTS = [
           + 'did.';
       }
       if (!c.clarity) return null;
+      // ON A LAKE THE RAIN IS NOT COUNTED (12/29): on the state's own readings it did not make the water muddier, so it is not
+      // said as an adjustment. See Worker getLakeClarity rainCounted.
+      if (c.clarityRainCounted === false) {
+        return `Clarity ${c.clarity} — ${c.clarityIsMeasured
+          ? 'the state\'s measured Secchi baseline for this water. Rain is not counted on a lake: on the state\'s own '
+            + 'readings it did not make the water muddier'
+          : `MODELLED, not measured: the zone model's generic guess. ${c.clarityNote
+              || 'No clarity measurements exist for this water.'} Absence of data is not clear water`}.`;
+      }
       return `Clarity ${c.clarity} — ${c.clarityIsMeasured
         ? 'a measured Secchi baseline for this water, adjusted for recent rain'
         : `MODELLED FROM RAINFALL, not measured. ${c.clarityNote

@@ -185,6 +185,8 @@ export function readConditions(j) {
     clarityScore: null,
     clarityIsMeasured: false,
     clarityNote: null,
+    // Whether the rain moved it: false on a lake since 12/29 (Worker getLakeClarity rainCounted), null when not said.
+    clarityRainCounted: null,
     releases: null,
     releasesRefused: null,
     // WHAT IS SHUT AND WHY THE WATER IS LOW. Both come off Duke's access-alerts, and the second
@@ -878,6 +880,7 @@ export function readConditions(j) {
     out.clarityScore = Number.isFinite(cl.overall.score) ? cl.overall.score : null;
     out.clarityIsMeasured = !!cl.measured;
     out.clarityNote = cl.measuredNote || null;
+    out.clarityRainCounted = typeof cl.rainCounted === 'boolean' ? cl.rainCounted : null;
   }
   return out;
 }

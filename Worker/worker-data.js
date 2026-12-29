@@ -1605,6 +1605,8 @@ async function registryWaterFor(env, lakeName, slug = null) {
  * defect found while looking at it and stays fixed; the per-water sensitivity he did want is now
  * read off each water's watershed -- see Worker/clarity-sensitivity.js.
  *
+ * (12/29: on a lake the rain term is no longer counted -- the state's readings did not move with it. See rainCounted.)
+ *
  * `score = base + rainScore * sensitivity`. `base` is a measured Secchi or turbidity baseline off
  * the WQP, cached in R2 and refreshed on a 30-day cron, and it moves on the scale of months.
  * `rainScore` is the ONLY input in here that describes today -- 72 h of weighted rainfall -- and it
@@ -1706,10 +1708,10 @@ async function getLakeClarity(lakeName, tripDate, env, point = null, opts = {}) 
               ? `Its rain response is its own: ${shed.why}.`
               : `It keeps the generic rain rates: ${shed.why}.`} Where its flow sits against its `
             + 'normal, and its own clarity at that flow, are on the card.'
-          : own
-            ? `No hand-written zones for this water. Its rain response is its own: ${shed.why}.`
-            : "No custom clarity model yet; generic creek/runoff model used.")
-        + (at ? "" : " RAINFALL IS FROM A FIXED POINT NEAR COLUMBIA, SC, not this water — no "
+          // A LAKE'S RAIN IS NOT COUNTED (12/29, rainCounted below), so its rain response is not offered as a reason.
+          : "No hand-written zones for this water; its two zones are its upper arms and its lower basin. Rain is not "
+            + "counted on a lake: on the state's own readings it did not make the water muddier.")
+        + (at || !isRiverWater ? "" : " RAINFALL IS FROM A FIXED POINT NEAR COLUMBIA, SC, not this water — no "
                    + "point was given, and on most waters that is over 200 km away."),
       zones: own
         ? zonesForSensitivity(shed.value, genericZones)
@@ -1738,6 +1740,19 @@ async function getLakeClarity(lakeName, tripDate, env, point = null, opts = {}) 
   const rain = await fetchOpenMeteoRain(lat, lon, tripDate);
   const rainIn = rain?.weighted72_in ?? 0;
   const rainScore = rain ? Math.min(100, rainIn * 35 + rain.precip24_mm / 25.4 * 25 + rain.precipTrip_mm / 25.4 * 20) : 20;
+  // ── ON A LAKE THE RAIN IS NOT COUNTED (12/29) ─────────────────────────────────────────────────
+  //
+  // Ryan, of the clarity: "Which is more accurate?", then "If it is wrong then yeah remove it". Measured against every state
+  // Secchi reading since 2019 at the stations this model reads, on the Clear / Stained / Muddy the plan picks colours from:
+  // on eleven lakes (4,670 readings: Wateree, Moultrie, Murray, Marion, Wylie, Hartwell, Keowee, Jocassee, Greenwood,
+  // Monticello, Fishing Creek) the station's own average alone was right 79%, and with this rain term added 59%; after rain
+  // (1,434 readings) 80% against 32%. It was worse on every one of the eleven. The rain in the three days before did not move
+  // the readings off the station's average (correlation -0.14 to +0.08), so the term only ever pushed clean water to Muddy
+  // (claude/WHICH_CLARITY_IS_RIGHT_2026-12-29.md).
+  // So on a lake the score is the baseline. A river (whose own readings do run murkier above normal flow, see
+  // river_clarity_by_flow.json) and the coast keep the rain term: nothing here has measured them against it.
+  const rainCounted = isRiverWater || isCoastal;
+  const rainTerm = rainCounted ? rainScore : 0;
 
   // MEASURED BASELINE. Secchi is a depth in feet -- more feet is clearer -- while this model's
   // score runs the other way, 0 clear to 100 muddy. Map across the range the classifier's own
@@ -1803,7 +1818,7 @@ async function getLakeClarity(lakeName, tripDate, env, point = null, opts = {}) 
     // the lake-wide average is clear. Keep the zone's offset from its profile's own mean.
     const profileMean = profile.zones.reduce((a, x) => a + x.base, 0) / Math.max(1, profile.zones.length);
     const base = measuredBase == null ? z.base : Math.max(0, measuredBase + (z.base - profileMean));
-    const score = Math.max(0, Math.min(100, base + rainScore * z.sensitivity));
+    const score = Math.max(0, Math.min(100, base + rainTerm * z.sensitivity));
     const cls = classifyClarity(score);
     const pack2 = clarityLurePack(cls.clarity);
     // ── AND WHAT THIS ZONE IS ON AN ORDINARY DAY ──────────────────────────────────────────────
@@ -1857,7 +1872,10 @@ async function getLakeClarity(lakeName, tripDate, env, point = null, opts = {}) 
   const bandIndex = (c) => Math.max(0, BANDS.indexOf(String(c)));
   const offNormal = bandIndex(overall.clarity) - bandIndex(overallNormal.clarity);
   const dirtier = offNormal > 0;
-  const rainPhrase = rain && rain.weighted72_in
+  // On a lake the usual IS the answer (rainCounted, above), and the sentence says why rather than naming a rainfall it ignored.
+  const rainPhrase = !rainCounted
+    ? "rain is not counted on a lake: on the state's own readings it did not make the water muddier"
+    : rain && rain.weighted72_in
     ? `${rain.weighted72_in}" of weighted rain in 72 hours`
     : "no rain worth speaking of in 72 hours";
   const normally = {
@@ -1891,7 +1909,7 @@ async function getLakeClarity(lakeName, tripDate, env, point = null, opts = {}) 
   const atLaunch = local ? (() => {
     const sens = profile.zones.reduce((a, z) => a + z.sensitivity, 0) / Math.max(1, profile.zones.length);
     const base = secchiScore(local.avgSecchiDepthFt);
-    const score = Math.max(0, Math.min(100, base + rainScore * sens));
+    const score = Math.max(0, Math.min(100, base + rainTerm * sens));
     const cls = classifyClarity(score);
     const usual = classifyClarity(base);
     const bands = bandIndex(cls.clarity) - bandIndex(usual.clarity);
@@ -2006,9 +2024,12 @@ async function getLakeClarity(lakeName, tripDate, env, point = null, opts = {}) 
     versusNormal,
     // Say which of the three this is. "Modelled" and "measured then adjusted" deserve different
     // trust, and "no measurement exists" must never render as "the water is clear".
-    confidence: measured && rain ? `good: measured ${secchiFt != null ? 'secchi' : 'turbidity'} baseline + rainfall adjustment, verify at ramp`
+    // WHETHER THE RAIN MOVED THIS ANSWER: false on a lake (12/29, see rainCounted above), so a reader can say so.
+    rainCounted,
+    confidence: measured && !rainCounted ? `good: measured ${secchiFt != null ? 'secchi' : 'turbidity'} baseline; rain is not counted on a lake, verify at ramp`
+              : measured && rain ? `good: measured ${secchiFt != null ? 'secchi' : 'turbidity'} baseline + rainfall adjustment, verify at ramp`
               : measured ? `medium: measured ${secchiFt != null ? 'secchi' : 'turbidity'} baseline, no rainfall feed`
-              : rain ? "medium: forecast/rainfall model only \u2014 no clarity measurements for this water"
+              : rain && rainCounted ? "medium: forecast/rainfall model only \u2014 no clarity measurements for this water"
               : "low: no rainfall feed, generic model",
     measured: measured ? {
       avgSecchiDepthFt: measured.avgSecchiDepthFt,
@@ -2029,11 +2050,14 @@ async function getLakeClarity(lakeName, tripDate, env, point = null, opts = {}) 
     } : null,
     measuredNote: measured
       ? null
-      : "No secchi measurements published for this water. The estimate below is a rainfall model, "
-        + "not an observation \u2014 absence of data is not clear water.",
+      : rainCounted
+        ? "No secchi measurements published for this water. The estimate below is a rainfall model, "
+          + "not an observation \u2014 absence of data is not clear water."
+        : "No secchi measurements published for this water. The estimate below is the zone model's generic "
+          + "guess, not an observation \u2014 absence of data is not clear water.",
     summary: measuredEvidence(measured, true)
-      ? `${profile.displayName || lakeName}: ${measuredEvidence(measured, true)}. ${rain ? `${rain.weighted72_in}" weighted rain signal moves it to ` : ''}${overall.clarity} for this trip${isRiverWater ? '' : '; creek arms dirtier than the main lake'}.`
-      : rain ? `${profile.displayName || lakeName}: ${rain.weighted72_in}" weighted rain/runoff signal. ${overall.clarity} overall predicted${isRiverWater ? '' : '; upper/creek arms likely dirtier than lower/main lake'}.` : `${profile.displayName || lakeName}: generic clarity estimate. Verify locally.`,
+      ? `${profile.displayName || lakeName}: ${measuredEvidence(measured, true)}. ${rain && rainCounted ? `${rain.weighted72_in}" weighted rain signal moves it to ` : ''}${overall.clarity} for this trip${isRiverWater ? '' : '; creek arms dirtier than the main lake'}.`
+      : rain && rainCounted ? `${profile.displayName || lakeName}: ${rain.weighted72_in}" weighted rain/runoff signal. ${overall.clarity} overall predicted${isRiverWater ? '' : '; upper/creek arms likely dirtier than lower/main lake'}.` : `${profile.displayName || lakeName}: generic clarity estimate. Verify locally.`,
     overall: { clarity: overall.clarity, select: overall.select, score: Math.round(avg), lureColors: pack.colors, tactics: pack.tactics },
     rain,
     zones,
@@ -2041,7 +2065,10 @@ async function getLakeClarity(lakeName, tripDate, env, point = null, opts = {}) 
     dirtyZones,
     rampRecommendations,
     note: profile.defaultNote,
-    verify: "Predicted from rainfall/forecast/wind/lake-zone rules \u2014 verify water color at the ramp before committing."
+    verify: rainCounted
+      ? "Predicted from rainfall/forecast/wind/lake-zone rules \u2014 verify water color at the ramp before committing."
+      : "From the state's Secchi readings where there are any, and the lake's zones; rain is not counted on a lake "
+        + "\u2014 verify water color at the ramp before committing."
   };
 }
 function getLakeIntelSourceRegistry(key) {
