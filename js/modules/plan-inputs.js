@@ -10,6 +10,7 @@
 
 import { thermoclineNorm } from '../data/thermocline-norms.js';
 import { SPECIES_BEHAVIOR_V2, resolveLakeKey } from '../data/species-intel.js';
+import { claritySeenSaid } from '../utils/satellite-water.js';
 
 /**
  * THE WHOLE DAY'S DEPTH BAND, not a phase's.
@@ -1373,14 +1374,21 @@ export function researchIntel(profile, species, season, now = Date.now(), packFa
  * the routes." The weather is not who picks the routes.
  *
  * @param {object} inp        readInputs() -- clarity, waterTempF, weather, poolLevel
- * @param {number[]} ramp     [lon, lat]; unused today, kept so callers pass the same four
+ * @param {number[]} ramp     [lon, lat]; the launch, where the clarity as seen is read (12/29)
  * @param {object} [sol]      solunarFor() output, or null
  * @param {object} [forecast] fetchForecast() output, or null
  * @param {object} [clarityAtRamp] fetchClarityAtRamp() output, or null
  * @param {object} [moving]   fetchMovingWater() output, or null
+ * @param {object} [seen]     satelliteSeenFor() output, or null
  */
-export function conditionsFrom(inp, ramp, sol, forecast, clarityAtRamp = null, moving = null) {
+export function conditionsFrom(inp, ramp, sol, forecast, clarityAtRamp = null, moving = null, seen = null) {
   const c = { clarity: inp.clarity };
+  // THE WATER AS THE SATELLITE LAST SAW IT (12/29, his "Sure"), beside the clarity below and never in its place: a pass is
+  // the water on its own day, rain after it is not in it, and the sentence says both and the lake's own Secchi average.
+  // `clarity` is still the rain model's, and the colours still come off it. See satellite-water.js.
+  const seenSaid = seen ? claritySeenSaid(seen, { at: ramp,
+    rampName: inp.rampName || (clarityAtRamp && clarityAtRamp.rampName) || '' }) : null;
+  if (seenSaid) c.claritySeen = seenSaid;
   // WHEN THE WATER WAS BEING PULLED, the last two days, off the gauges that show it (item 46).
   if (moving && Array.isArray(moving.lines) && moving.lines.length) c.movingWater = moving.lines;
   // ── THE CLARITY SAYS WHICH WATER IT IS ABOUT ─────────────────────────────────────────────────

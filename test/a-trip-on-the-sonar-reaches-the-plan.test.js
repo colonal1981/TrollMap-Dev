@@ -216,7 +216,7 @@ describe('a trip on the sonar reaches the plan', () => {
 
   it('is wired: the Worker takes it, the page files it, both planners read it, the card is on the tab', () => {
     const worker = readFileSync(new URL('../Worker/trollmap-worker.js', import.meta.url), 'utf8');
-    assert.match(worker, /var SYNC_STORES = \[[^\]]*"trip"\]/);
+    assert.match(worker, /var SYNC_STORES = \[[^\]]*"trip"[^\]]*\]/);
     const sync = readFileSync(new URL('../js/modules/cloud-sync.js', import.meta.url), 'utf8');
     assert.match(sync, /\n\s+trip: 'settings',/);
     for (const f of ['plan-water-ui.js', 'smart-plan-v2-wiring.js']) {

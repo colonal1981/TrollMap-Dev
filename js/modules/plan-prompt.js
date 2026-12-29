@@ -1679,7 +1679,10 @@ const CONDITION_FACTS = [
            'waterTempBelowDamF', 'waterTempBelowDamGauge'],
     say(c) {
       const his = hisTempLine(c.waterTempHis);
-      if (!isNum(c.waterTempF)) return his;
+      // AND THE SURFACE AS LANDSAT LAST SAW IT (12/29), already a sentence with its day (satellite-water.js tempSeenSaid()).
+      const sat = typeof c.waterTempSeen === 'string' && c.waterTempSeen ? c.waterTempSeen : null;
+      const lines = (...a) => { const x = a.filter(Boolean); return !x.length ? null : x.length === 1 ? x[0] : x; };
+      if (!isNum(c.waterTempF)) return lines(his, sat);
       // WHERE IT WAS MEASURED TRAVELS WITH IT. A tailrace gauge sits below the dam and is not the
       // lake; a borrowed upstream reading is not this water at all. The card has said so since it
       // was written and a number that arrives without its provenance cannot be argued with.
@@ -1720,7 +1723,7 @@ const CONDITION_FACTS = [
           + 'released through the dam, not the lake\'s surface.'
         : '';
       const gauge = `Water temperature ${c.waterTempF} °F${from}${age}.${below}`;
-      return his ? [gauge, his] : gauge;
+      return lines(gauge, his, sat);
     },
   },
   {

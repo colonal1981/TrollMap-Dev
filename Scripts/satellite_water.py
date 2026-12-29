@@ -24,14 +24,19 @@ WHAT IT DOES
         shore by a pixel) through the lake's rule to feet of Secchi, and Landsat surface temperature (pixel QA water, no cloud)
         in F; each in CELL_M squares, with the lake's p10/p50/p90 and how much of the lake was clear. Writes
         registry/satellite/<slug>.seen.json and a picture in _reports.
+  send  the seen record to the app (POST /sync/item/satellite/satellite_<slug>), unless it already has those passes.
+  daily the evening run (12/28, his "Sure"): seen for every fitted lake, clarity 10 days back and temperature 16, then send.
+        A Windows scheduled task, "TrollMap Satellite Water", runs it with pythonw; it writes _reports\\satellite_daily.log.
 
-Both read only: Planetary Computer's STAC and its data API (Microsoft; free, no account), the Water Quality Portal, and the app's
-/lake-clarity with the page's own address and token (never printed). Every number named below as mine is mine.
+All read only but send: Planetary Computer's STAC and its data API (Microsoft; free, no account), the Water Quality Portal, and the
+app's /lake-clarity with the page's own address and token (never printed). Every number named below as mine is mine.
 
     python F:\\TrollMapPipeline\\scripts\\satellite_water.py fit --slug wateree_lake --lake "Lake Wateree"
-    python F:\\TrollMapPipeline\\scripts\\satellite_water.py seen --slug wateree_lake [--date 2026-12-28] [--days 10]
+    python F:\\TrollMapPipeline\\scripts\\satellite_water.py seen --slug wateree_lake [--date 2026-12-28] [--days 10] [--tdays 16]
+    python F:\\TrollMapPipeline\\scripts\\satellite_water.py send --slug wateree_lake
+    python F:\\TrollMapPipeline\\scripts\\satellite_water.py daily [--date 2026-12-28] [--slug wateree_lake]
 """
-import argparse, csv, io, json, math, os, re, sys, time, urllib.parse, urllib.request
+import argparse, csv, hashlib, io, json, math, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
@@ -119,12 +124,16 @@ def secchi_from(red, rule):
         return np.where(red > 0, rule['a'] * np.power(np.where(red > 0, red, 1.0), rule['b']), np.nan)
 
 
-def cells(lon, lat, val, cell_m=CELL_M):
-    """Values on a pixel grid to squares of cell_m: [[lon, lat, median, n]] for the squares with any value."""
+def cells(lon, lat, val, cell_m=CELL_M, lat0=None):
+    """Values on a pixel grid to squares of cell_m: [[lon, lat, median, n]] for the squares with any value.
+
+    A square is floor(lon x kx / cell_m), floor(lat x 110540 / cell_m), kx the metres in a degree of longitude at lat0.
+    The record carries lat0 so the page (js/utils/satellite-water.js squareOf()) puts a sweep's points in the same
+    squares; with none given it is the pixels' own middle latitude."""
     ok = np.isfinite(val)
     if not ok.any():
         return []
-    lat0 = float(np.nanmean(lat[ok]))
+    lat0 = float(np.nanmean(lat[ok])) if lat0 is None else float(lat0)
     kx = 111320 * math.cos(math.radians(lat0))
     ix = np.floor(lon[ok] * kx / cell_m).astype(np.int64)
     iy = np.floor(lat[ok] * 110540 / cell_m).astype(np.int64)
@@ -132,10 +141,12 @@ def cells(lon, lat, val, cell_m=CELL_M):
     order = np.argsort(key)
     k, v, lo, la = key[order], val[ok][order], lon[ok][order], lat[ok][order]
     starts = np.r_[0, np.nonzero(np.diff(k))[0] + 1, len(k)]
+    ixs, iys = ix[order], iy[order]
     out = []
     for a, b in zip(starts[:-1], starts[1:]):
+        # The square's own numbers go with it, so a square's middle rounded across its edge cannot file it next door.
         out.append([round(float(np.mean(lo[a:b])), 5), round(float(np.mean(la[a:b])), 5), round(float(np.median(v[a:b])), 2),
-                    int(b - a)])
+                    int(b - a), int(ixs[a]), int(iys[a])])
     return out
 
 
@@ -145,12 +156,28 @@ def repo_values():
     return (url.group(1) if url else None), (tok.group(1) if tok else None)
 
 
-def app_stations(lake):
+def app_measured(lake):
+    """The app's own clarity baseline for a lake (/lake-clarity measured): its Secchi stations and their readings' average."""
     url, tok = repo_values()
     q = urllib.parse.urlencode({'lake': lake, 'n': str(time.time())})
     d = json.loads(urllib.request.urlopen(urllib.request.Request(f'{url}/lake-clarity?{q}', headers={**UA, 'X-Sync-Token': tok}),
                                           timeout=60).read().decode())
-    return ((d.get('measured') or {}).get('stations')) or []
+    return d.get('measured') or {}
+
+
+def app_stations(lake):
+    return app_measured(lake).get('stations') or []
+
+
+def normal_of(lake):
+    """What this water ordinarily reads, as the app has it: {avg_ft, n, min_ft, max_ft}, or None. The plan says the pass beside it,
+    because 2 ft is an ordinary day on Wateree and a muddy one on a lake that reads 8 (Ryan, 9/15: "i just need to know what
+    'normal' is and how far it is off from that normal")."""
+    m = app_measured(lake)
+    if m.get('avgSecchiDepthFt') is None:
+        return None
+    return {'avg_ft': m.get('avgSecchiDepthFt'), 'n': m.get('sampleCount'), 'min_ft': m.get('minSecchiDepthFt'),
+            'max_ft': m.get('maxSecchiDepthFt')}
 
 
 def wqp_secchi(site, since):
@@ -251,7 +278,10 @@ def summary(v):
     return [round(float(np.percentile(v, q)), 1) for q in (10, 50, 90)] if v.size else None
 
 
-def seen(slug, date=None, days=10, say=print):
+def seen(slug, date=None, days=10, tdays=None, say=print, normal=None):
+    """The newest clear pass of each within `days` (clarity) and `tdays` (temperature, default the same) before `date`.
+    `normal` (normal_of()) goes in the record as it came."""
+    tdays = days if tdays is None else tdays
     geom, bb = boundary(slug)
     pad = 0.002
     bbox = [bb[0] - pad, bb[1] - pad, bb[2] + pad, bb[3] + pad]
@@ -259,7 +289,11 @@ def seen(slug, date=None, days=10, say=print):
     lake = inside(geom, LON, LAT)
     end = datetime.strptime(date, '%Y-%m-%d') if date else datetime.now()
     t0, t1 = f'{end - timedelta(days=days):%Y-%m-%d}', f'{end:%Y-%m-%d}'
-    out = {'slug': slug, 'made': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'to': t1, 'days': days, 'cell_m': CELL_M}
+    tt0 = f'{end - timedelta(days=tdays):%Y-%m-%d}'
+    # ONE LATITUDE FOR BOTH PARTS' SQUARES, the lake's middle, so a sweep point is in the same square for each.
+    lat0 = round((bbox[1] + bbox[3]) / 2, 5)
+    out = {'slug': slug, 'made': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'to': t1, 'days': days,
+           'tdays': tdays, 'cell_m': CELL_M, 'lat0': lat0, 'normal': normal}
     fitp = os.path.join(OUT_DIR, f'{slug}.fit.json')
     rule = (json.load(open(fitp, encoding='utf-8')).get('rule') if os.path.exists(fitp) else None)
 
@@ -283,12 +317,13 @@ def seen(slug, date=None, days=10, say=print):
             sec = secchi_from(red, rule)
             out['clarity'] = {'pass': f['properties']['datetime'][:16] + 'Z', 'item': f['id'], 'clear_share': round(share, 2),
                               'secchi_ft_p10_50_90': summary(sec), 'rule': rule,
-                              'cells': cells(LON, LAT, np.where(w, sec, np.nan)), 'cols': ['lon', 'lat', 'secchi_ft', 'px']}
+                              'cells': cells(LON, LAT, np.where(w, sec, np.nan), lat0=lat0),
+                              'cols': ['lon', 'lat', 'secchi_ft', 'px', 'ix', 'iy']}
             out['_sec'] = sec
             break
     # temperature, Landsat
-    out['temperature'] = {'why': f'no Landsat pass from {t0} to {t1} saw {MIN_CLEAR:.0%} of the lake clear'}
-    for f in stac('landsat-c2-l2', bbox, t0, t1):
+    out['temperature'] = {'why': f'no Landsat pass from {tt0} to {t1} saw {MIN_CLEAR:.0%} of the lake clear'}
+    for f in stac('landsat-c2-l2', bbox, tt0, t1):
         if not str(f['properties'].get('platform', '')).startswith('landsat-'):
             continue
         try:
@@ -302,7 +337,8 @@ def seen(slug, date=None, days=10, say=print):
             continue
         F = np.where(w, landsat_f(st[0]), np.nan)
         out['temperature'] = {'pass': f['properties']['datetime'][:16] + 'Z', 'item': f['id'], 'clear_share': round(share, 2),
-                              'f_p10_50_90': summary(F), 'cells': cells(LON, LAT, F), 'cols': ['lon', 'lat', 'f', 'px']}
+                              'f_p10_50_90': summary(F), 'cells': cells(LON, LAT, F, lat0=lat0),
+                              'cols': ['lon', 'lat', 'f', 'px', 'ix', 'iy']}
         out['_f'] = F
         break
     pics = picture(slug, bbox, out)
@@ -347,17 +383,131 @@ def picture(slug, bbox, out):
     return p
 
 
+# ── TO THE APP ────────────────────────────────────────────────────────────────────────────────────────────────────────
+#
+# Ryan, 12/28, "Sure" to: "Want me to wire it into the planner and set up the evening run on your PC?" The record goes the
+# way the trip reader's do (trip_reader.py send_one()): POST /sync/item/satellite/satellite_<slug> with the page's own
+# token, pulled by cloud-sync.js into `settings`, read by js/modules/satellite-seen.js.
+SYNC_TYPE = 'satellite'
+KIND = 'satellite_water'          # js/utils/satellite-water.js SAT_KIND
+MAX_BYTES = 900_000               # what a synced record can hold (trip_reader.py MAX_BYTES)
+DAILY_DAYS = 10                   # mine: Sentinel-2 passes about every 5 days, so two chances at a clear one
+DAILY_TDAYS = 16                  # mine: Landsat 8 and 9 together pass every 8 days, so two chances
+LOG = os.path.join(REPORTS, 'satellite_daily.log')
+
+
+def record(seen_out):
+    """What is sent: the seen record with the keys the page files it under. (record, body bytes)"""
+    rec = {k: v for k, v in seen_out.items() if not k.startswith('_')}
+    rec['id'] = rec['key'] = f"satellite_{seen_out['slug']}"
+    rec['kind'] = KIND
+    # THE SENDING TIME IN THE PAGE'S OWN SPELLING: the Worker lists what changed by comparing these as text.
+    rec['lastModified'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
+    return rec, json.dumps(rec, separators=(',', ':'), allow_nan=False).encode('utf-8')
+
+
+def digest(rec):
+    """What the record says, without when it was made or sent: the same passes give the same digest."""
+    keep = {k: v for k, v in rec.items() if k not in ('made', 'to', 'lastModified')}
+    return hashlib.sha256(json.dumps(keep, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()
+
+
+def send(slug, url=None, token=None, say=print):
+    """Send registry/satellite/<slug>.seen.json unless what was last sent says the same. A line saying what happened."""
+    path = os.path.join(OUT_DIR, f'{slug}.seen.json')
+    if not os.path.exists(path):
+        return f'{slug}: nothing to send (no seen record)'
+    if not url or not token:
+        url, token = repo_values()
+    if not url or not token:
+        return f'{slug}: not sent -- the Worker address or the sync token was not found in the repo'
+    rec, body = record(json.load(open(path, encoding='utf-8')))
+    d = digest(rec)
+    sent = os.path.join(OUT_DIR, f'{slug}.sent')
+    if os.path.exists(sent) and open(sent, encoding='utf-8').read().split()[:1] == [d]:
+        return f'{slug}: the app already has these passes'
+    if len(body) > MAX_BYTES:
+        return f'{slug}: not sent -- {len(body):,} bytes is more than a synced record can hold'
+    req = urllib.request.Request(f'{url}/sync/item/{SYNC_TYPE}/{rec["id"]}', data=body, method='POST',
+                                 headers={'Content-Type': 'application/json', 'X-Sync-Token': token, **UA})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            r.read()
+    except urllib.error.HTTPError as e:
+        text = ' '.join(e.read().decode('utf-8', 'replace').split())[:200]
+        if e.code == 400 and 'unknown type' in text:
+            return f'{slug}: not sent -- the Worker does not take satellite records yet (it will once the page is pushed); ' \
+                   'it goes with the next run'
+        return f'{slug}: not sent -- the Worker answered {e.code}: {text}; it goes with the next run'
+    except (urllib.error.URLError, OSError) as e:
+        return f'{slug}: not sent -- no answer from the Worker ({e}); it goes with the next run'
+    open(sent, 'w', encoding='utf-8').write(f'{d}\nsent {datetime.now(timezone.utc).isoformat(timespec="seconds")} as '
+                                            f'{SYNC_TYPE}/{rec["id"]}, {len(body):,} bytes\n')
+    return f'{slug}: sent to the app as {SYNC_TYPE}/{rec["id"]} ({len(body):,} bytes)'
+
+
+def fitted():
+    """The lakes with a clarity rule fitted (registry/satellite/<slug>.fit.json): the ones the evening run reads."""
+    if not os.path.isdir(OUT_DIR):
+        return []
+    return sorted(n[:-len('.fit.json')] for n in os.listdir(OUT_DIR) if n.endswith('.fit.json'))
+
+
+def logger():
+    """Lines to _reports/satellite_daily.log, and to the console when there is one (pythonw has none)."""
+    os.makedirs(REPORTS, exist_ok=True)
+
+    def say(line):
+        stamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        with open(LOG, 'a', encoding='utf-8') as f:
+            f.write(f'{stamp} {line}\n')
+        if sys.stdout is not None:
+            try:
+                print(line, flush=True)
+            except Exception:
+                pass
+    return say
+
+
+def daily(date=None, slugs=None, say=None):
+    """THE EVENING RUN: each fitted lake's newest clear passes, then to the app. One lake failing does not stop the next."""
+    say = say or logger()
+    slugs = slugs or fitted()
+    say(f'satellite water, evening run: {", ".join(slugs) or "no lake fitted"}')
+    url, token = repo_values()
+    for slug in slugs:
+        normal = None
+        try:
+            lake = json.load(open(os.path.join(OUT_DIR, f'{slug}.fit.json'), encoding='utf-8')).get('lake')
+            normal = normal_of(lake) if lake else None
+        except Exception as e:
+            say(f"  {slug}: the app's own Secchi average not read ({type(e).__name__}); the record goes without it")
+        try:
+            seen(slug, date, DAILY_DAYS, DAILY_TDAYS, say=say, normal=normal)
+        except Exception as e:
+            say(f'  {slug}: not read ({type(e).__name__}: {e}); the last record stands')
+            continue
+        say('  ' + send(slug, url, token, say=say))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
     a = sub.add_parser('fit'); a.add_argument('--slug', required=True); a.add_argument('--lake', required=True)
     a.add_argument('--since', default='06-01-2017'); a.add_argument('--jobs', type=int, default=6)
     b = sub.add_parser('seen'); b.add_argument('--slug', required=True); b.add_argument('--date'); b.add_argument('--days', type=int, default=10)
+    b.add_argument('--tdays', type=int)
+    c = sub.add_parser('send'); c.add_argument('--slug', required=True)
+    d = sub.add_parser('daily'); d.add_argument('--date'); d.add_argument('--slug', action='append')
     o = ap.parse_args()
     if o.cmd == 'fit':
         fit(o.slug, o.lake, o.since, o.jobs)
+    elif o.cmd == 'seen':
+        seen(o.slug, o.date, o.days, o.tdays)
+    elif o.cmd == 'send':
+        print(send(o.slug))
     else:
-        seen(o.slug, o.date, o.days)
+        daily(o.date, o.slug)
 
 
 if __name__ == '__main__':

@@ -101,6 +101,8 @@ import { hisSonarFor, hisWaterTempFor, loadTrips } from './trip-sonar.js';
 import { sonarFloor } from '../utils/trip-summary.js';
 // THE WATER HIS OWN FISH WERE OVER (12/27): his trips' fish by the arch pick the water where they can.
 import { hisFishWaterFor, fishOverHisWater } from './trip-sonar.js';
+import { satelliteSeenFor } from './satellite-seen.js';
+import { tempSeenSaid, sweepSeenSaid } from '../utils/satellite-water.js';
 import { hisFishWaterSaid } from '../utils/trip-summary.js';
 import { pastTheDocks, byTheLane } from '../utils/ramp-line.js';
 
@@ -418,6 +420,15 @@ function water(p) {
                                 : ` of about ${o.fromFt} ft water`;
 }
 
+/**
+ * THIS SWEEP'S WATER AS THE SATELLITES LAST SAW IT (12/29, his "Sure" to "each sweep's water as seen, beside the rain
+ * model"): the Secchi and the surface along its line, with the pass's day. Nothing when there is no pass a plan may use.
+ */
+function seenRow(p) {
+  const s = T.satellite && Array.isArray(p.coords) ? sweepSeenSaid(T.satellite, p.coords) : '';
+  return s ? `<div class="wg-seen" style="font-size:11px;color:var(--muted);margin:2px 0">${esc(s)}</div>` : '';
+}
+
 function row(p, i) {
   const on = T.picked.has(p.key);
   const r = p.reasons || { for: [], against: [] };
@@ -432,6 +443,7 @@ function row(p, i) {
     </div>
     ${joinsHtml(p)}
     ${strip(p, T.band)}
+    ${seenRow(p)}
     <ul class="wg-for">${r.for.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>
     <ul class="wg-against">${r.against.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>
   </div>`;
@@ -1059,6 +1071,9 @@ export async function findWater() {
     await syncClarityIntelData({ rampName: inp.rampName, payload: clarityAtRamp.payload })
       .catch((e) => console.warn('[plan] clarity briefing refresh failed:', e && e.message));
   }
+  // WHAT THE SATELLITES LAST SAW OF THIS WATER (12/29, his "Sure"): the clarity and the surface, beside the rain model, for
+  // the plan and for each sweep's row. Null says nothing. See satellite-water.js.
+  const seenFromSpace = await satelliteSeenFor({ lakeName: inp.lakeName, when: inp.dateStr });
   if (forecast) {
     // The line goes in the form field; the HOURS go to the model. Same two writes the Smart Plan
     // path makes -- `inp.weather` is what conditionsFrom() reads for `conditions.forecast`, and
@@ -1260,10 +1275,12 @@ export async function findWater() {
     // Solunar was not computed on this path at all; `solunarFor` is pure arithmetic on the date
     // and the ramp position, so it costs nothing and there is no reason one tab should have it.
     conditions: conditionsFrom(inp, ramp, solunarFor(inp.dateStr, ramp[1], ramp[0]), forecast,
-                               clarityAtRamp, await movingAsk),
+                               clarityAtRamp, await movingAsk, seenFromSpace),
     // Carried on the tab state so buildFromPicked() — which writes the plan and does not have
     // `clarityAtRamp` in scope — can put the resolved verdict on the plan for the card to read.
     clarityAtRamp,
+    // And the satellites' record, for each sweep's row (row()) and the surface line in the prompt (buildFromPicked()).
+    satellite: seenFromSpace,
     // The windows themselves, for notifications.js. loadSessionFromPlan() arms the major/minor
     // alerts off this and the Pick Water call handed it `undefined` -- "This path computes no
     // solunar, so it hands over none", which was true and did not have to be.
@@ -2135,6 +2152,8 @@ export async function buildFromPicked() {
   const waterState = T.cutOff ? poolOnlyState(lakeState) : lakeState;
   // HIS OWN TRANSDUCER'S WATER TEMPERATURE BESIDE THE GAUGE'S (12/28, his "Sure" to #4). Null says nothing.
   if (waterState) waterState.waterTempHis = await hisWaterTempFor({ lakeName: T.lake, when: T.dateStr });
+  // AND THE SURFACE AS LANDSAT LAST SAW IT (12/29), said beside both: the warm and cold water then, not today's number.
+  if (waterState) waterState.waterTempSeen = tempSeenSaid(T.satellite);
 
   say('Asking the model for baits and speeds…');
   let r;

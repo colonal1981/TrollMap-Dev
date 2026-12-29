@@ -61,6 +61,38 @@ class TestCells(unittest.TestCase):
         self.assertEqual(sorted(x[3] for x in c), [63, 64, 64, 64])
         self.assertEqual(SW.cells(LON, LAT, np.full_like(val, np.nan)), [])
 
+    def test_each_square_carries_its_own_numbers_at_the_latitude_given(self):
+        # The page puts a sweep's points in squares with the record's lat0 (js/utils/satellite-water.js squareOf()), so
+        # a cell's ix, iy must be the floor of its pixels' positions at that same latitude.
+        lat0 = 34.45
+        kx = 111320 * math.cos(math.radians(lat0))
+        LON, LAT = np.meshgrid(-80.8 + np.arange(20) * 0.0003, 34.4 + np.arange(20) * 0.0003)
+        c = SW.cells(LON, LAT, np.ones_like(LON), lat0=lat0)
+        for lon, lat, v, n, ix, iy in c:
+            self.assertEqual(ix, math.floor(lon * kx / 250))
+            self.assertEqual(iy, math.floor(lat * 110540 / 250))
+        self.assertEqual(sum(x[3] for x in c), 400)
+
+
+class TestRecord(unittest.TestCase):
+    SEEN = {'slug': 'wateree_lake', 'made': '2026-12-28T23:00:00+00:00', 'to': '2026-12-28', 'days': 10, 'tdays': 16,
+            'cell_m': 250, 'lat0': 34.4, 'clarity': {'pass': '2026-12-20T16:10Z', 'item': 'S2A_x', 'cells': [[-80.8, 34.4, 2.0, 60, 1, 2]]},
+            'temperature': {'why': 'no Landsat pass'}, '_sec': 'never sent'}
+
+    def test_filed_where_the_page_reads_it_in_its_own_time_spelling(self):
+        rec, body = SW.record(self.SEEN)
+        self.assertEqual((rec['id'], rec['key'], rec['kind']), ('satellite_wateree_lake', 'satellite_wateree_lake', 'satellite_water'))
+        self.assertRegex(rec['lastModified'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$')
+        self.assertNotIn('_sec', rec)
+        self.assertIn(b'"kind":"satellite_water"', body)
+
+    def test_the_same_passes_on_another_evening_are_not_sent_again(self):
+        a, _ = SW.record(self.SEEN)
+        b, _ = SW.record({**self.SEEN, 'made': '2026-12-29T23:00:00+00:00', 'to': '2026-12-29'})
+        self.assertEqual(SW.digest(a), SW.digest(b))
+        c, _ = SW.record({**self.SEEN, 'clarity': {**self.SEEN['clarity'], 'item': 'S2B_y'}})
+        self.assertNotEqual(SW.digest(a), SW.digest(c))
+
 
 if __name__ == '__main__':
     unittest.main()

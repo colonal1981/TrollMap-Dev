@@ -28,6 +28,8 @@ import { camerasForWater, camerasOnWater, nearestSite, cameraFrame, ageLabel, MA
 import { primeRegulations } from '../data/regulations-live.js';
 import { esc } from '../utils/escape.js';
 import { hisWaterTempFor } from './trip-sonar.js';
+import { satelliteSeenFor } from './satellite-seen.js';
+import { claritySeenSaid, tempSeenSaid } from '../utils/satellite-water.js';
 
 const CACHE_MS = 5 * 60 * 1000;
 const cache = new Map();          // slug -> { at, c }
@@ -51,6 +53,10 @@ function selectedRamp() {
   const [lat, lon] = String(opt.dataset.coords).split(',').map(Number);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   return { name: opt.value, lat, lon };
+}
+/** The launch the card is about, as [lon, lat], or null. */
+function rampAt() {
+  return activeRamp && Number.isFinite(activeRamp.lon) && Number.isFinite(activeRamp.lat) ? [activeRamp.lon, activeRamp.lat] : null;
 }
 
 /**
@@ -414,6 +420,11 @@ function cardHtml(rec, c) {
       + `<span class="cond-sub"> \u2014 your last trip here, ${esc(h.day)}${ago}`
       + `${h.minF != null && h.maxF != null ? `, ${h.minF}-${h.maxF} \u00b0F along your track` : ''}</span>`));
   }
+  // AND THE SURFACE AS LANDSAT LAST SAW IT (12/29): where the warm and cold water was then, not today's number.
+  const seenT = c.satellite && c.satellite.temperature ? tempSeenSaid(c.satellite, { now: true }) : null;
+  if (seenT) {
+    out.push(row('Surface seen', `${c.satellite.temperature.p[1]} \u00b0F<span class="cond-sub"> \u2014 ${esc(seenT)}</span>`));
+  }
 
   if (c.windMph != null) {
     // MEASURED OR MODELLED, AND THE CARD SAYS WHICH. An anemometer on the water and a forecast
@@ -499,6 +510,13 @@ function cardHtml(rec, c) {
       + (c.clarityIsMeasured
         ? '<span class="cond-sub"> — measured Secchi baseline, adjusted for recent rain</span>'
         : `<span class="cond-sub"> — MODELLED from rainfall. ${esc(c.clarityNote || 'No clarity measurements exist for this water.')}</span>`)));
+  }
+  // THE WATER AS SENTINEL-2 LAST SAW IT (12/29), beside the clarity above and never in its place: its day and age, the lake's
+  // own Secchi average, and that rain after it is not in it (satellite-water.js).
+  const seenC = c.satellite && c.satellite.clarity
+    ? claritySeenSaid(c.satellite, { at: rampAt(), rampName: activeRamp ? activeRamp.name : '', now: true }) : null;
+  if (seenC) {
+    out.push(row('Clarity seen', `${c.satellite.clarity.p[1]} ft Secchi<span class="cond-sub"> — ${esc(seenC)}</span>`));
   }
 
   if (c.releases) {
@@ -763,6 +781,9 @@ export async function showConditionsFor(rec, opts = {}) {
   if (c && !c.error) {
     const his = await hisWaterTempFor({ lakeName: rec.displayName || rec.name, when: opts.date || new Date() });
     if (his) c.waterTempHis = his;
+    // AND WHAT THE SATELLITES LAST SAW OF IT (12/29): the clarity and the surface, each with its day. Null is no row.
+    const seen = await satelliteSeenFor({ slug: rec.slug, when: opts.date || new Date() });
+    if (seen) c.satellite = seen;
   }
   // A slower answer for a lake you already moved off must not overwrite the newer one.
   if (mine !== seq || lastSlug !== rec.slug) return c;

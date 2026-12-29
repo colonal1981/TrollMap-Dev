@@ -743,7 +743,10 @@ function resolveLakeKey(lakeName) {
 // 2026-12-02 (his two turn spots were refused, "unknown type: turn", and stayed on the PC).
 // "trip": what a trip's sonar showed, sent by the PC once TrollMapReceiver has the recordings (Scripts/trip_reader.py),
 // read by the planner's "Your sonar" card and the plan on that water (js/utils/trip-summary.js), 2026-12-18.
-var SYNC_STORES = ["plan", "spread", "catch", "chart", "layer", "report", "mark", "boat", "turn", "trip"];
+// "satellite": what Sentinel-2 and Landsat last saw of a lake's water, its clarity and its surface temperature, sent by
+// the PC's evening run (Scripts/satellite_water.py daily), read by the plan and the conditions card
+// (js/utils/satellite-water.js), 2026-12-29.
+var SYNC_STORES = ["plan", "spread", "catch", "chart", "layer", "report", "mark", "boat", "turn", "trip", "satellite"];
 async function ensureSyncSchema(db) {
   try {
     await db.exec("CREATE TABLE IF NOT EXISTS sync_items (id TEXT NOT NULL, type TEXT NOT NULL, payload TEXT NOT NULL, lastModified TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (type, id))");

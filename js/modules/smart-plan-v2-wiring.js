@@ -54,6 +54,8 @@ import { stepTimer, timingNote } from '../utils/step-timer.js';
 import { tiedOnNow } from '../utils/tied-on.js';
 import { boatForPlan } from './on-the-boat-ui.js';
 import { hisSonarFor, hisWaterTempFor } from './trip-sonar.js';
+import { satelliteSeenFor } from './satellite-seen.js';
+import { tempSeenSaid } from '../utils/satellite-water.js';
 import { sonarFloor } from '../utils/trip-summary.js';
 
 export { depthBandFor, usableAhFrom };
@@ -257,6 +259,10 @@ export async function runSmartPlanV2(opts = {}) {
   const waterState = cut ? poolOnlyState(lakeState) : lakeState;
   // HIS OWN TRANSDUCER'S WATER TEMPERATURE BESIDE THE GAUGE'S (12/28, his "Sure" to #4). Null says nothing.
   if (waterState) waterState.waterTempHis = await hisWaterTempFor({ lakeName: inp.lakeName, when: inp.dateStr });
+  // WHAT THE SATELLITES LAST SAW OF THIS WATER (12/29, his "Sure"): the clarity for the plan's conditions and the surface for
+  // the gauges' block, each with its day, beside the rain model and the gauge. Null says nothing. See satellite-water.js.
+  const seenFromSpace = await satelliteSeenFor({ lakeName: inp.lakeName, when: inp.dateStr });
+  if (waterState) waterState.waterTempSeen = tempSeenSaid(seenFromSpace);
 
   // ── THE CLARITY AT HIS LAUNCH, RESOLVED HERE AND NOT READ OFF A SELECT ──────────────────────
   //
@@ -372,7 +378,7 @@ export async function runSmartPlanV2(opts = {}) {
       // and the bench plan run on that river saw none of them. Selected here, where the profile is.
       patternFacts: patternFactsFrom(researched),
       conditions: {
-        ...conditionsFrom(inp, ramp, sol, forecast, clarityAtRamp, moving),
+        ...conditionsFrom(inp, ramp, sol, forecast, clarityAtRamp, moving, seenFromSpace),
         // The model is told where the band came from, so a generic one cannot be mistaken for a
         // lake-specific one by the thing writing the reasoning.
         //

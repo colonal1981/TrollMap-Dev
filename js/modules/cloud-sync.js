@@ -57,6 +57,10 @@ const STORE_BY_TYPE = {
   // What a trip's sonar showed (12/18): sent by the PC (Scripts/trip_reader.py), never by a page, one record a trip in
   // `settings`, read by the "Your sonar" card and the plan on that water (trip-summary.js).
   trip: 'settings',
+  // What the satellites last saw of a lake's water (12/29): sent by the PC's evening run (Scripts/satellite_water.py), never
+  // by a page, one record a lake in `settings` keyed satellite_<slug>, read by the plan and the conditions card
+  // (satellite-water.js).
+  satellite: 'settings',
 };
 
 // ONLY WHAT CHANGED (12/19): see js/utils/sync-since.js for why every load used to pull every record.
