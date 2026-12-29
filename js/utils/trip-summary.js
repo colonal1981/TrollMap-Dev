@@ -646,12 +646,17 @@ const quantile = (xs, p) => {
   return s[a] + (s[b] - s[a]) * (i - a);
 };
 //
-// AND THE ONES HIS OWN RULE CALLS STRIPERS. Ryan, 12/26: "any suspended fish more than 10-15ft off the bottom and fairly
-// large arches are probably stripers... But that is just Ryan's guess"; 12/27, shown that more than half the fish over
-// that water sat within 10 ft of the bottom: "i happen to think i will catch catfish with this plan", then "I want to
-// aim at stripers". Nothing published tells the two apart on his kind of sonar (checked 12/27); his one striper with the
-// sonar on it came off an edge under a few fish 17-32 ft down, his blue cat over a flat 45 ft bottom under a crowd mostly
-// within 10 ft of it. So the baits go to the fish 10 ft or more off the bottom, the low end of his 10-15.
+// AND THE BAITS 10 FT OR MORE OFF THE BOTTOM. Ryan, 12/26: "any suspended fish more than 10-15ft off the bottom and fairly
+// large arches are probably stripers... But that is just Ryan's guess"; 12/27, "I want to aim at stripers". So the baits
+// went to the fish 10 ft or more off the bottom, the low end of his 10-15.
+//
+// CHECKED ON HIS CATCHES, 12/29 (his: "It wasn't a rule it was a guess... I also told you to prove it wrong... It's just my
+// experience on Moultrie that when I jig to the bottom I get catfish not striper", and of Wateree, "I stopped jigged down
+// and caught a catfish"). The fish under the boat in the 90 s before his 21 stripers sat a median 5 ft off the bottom, the
+// same as before his 3 blue cats and 3 white perch (6 ft): where a fish sits does not tell a striper. Where the BAIT ran
+// did: a median 10 ft off the bottom when a striper bit (18 catches read, 4-24 ft, none on the bottom), and on the bottom
+// for 2 of his 3 blue cats (Scripts/baits_vs_fish.mjs's bait depths; claude/WHICH_CLARITY_IS_RIGHT_2026-12-29.md). So the
+// number stands for the bait: aimed at the fish 10 ft or more up, the baits run 10 ft or more off the bottom.
 export const STRIPER_UP_FT = 10;
 function depthStats(over, waterFt) {
   if (!over.length) return null;
@@ -695,7 +700,7 @@ export function fishOverHisWater(depth, h, { species } = {}) {
   const bites = base && base.fishDepthFrom === 'his-sonar' && base.fromBites && Array.isArray(base.band)
     ? ` His ${sp} bites came higher, on the shallower edge: ${base.sourceQuote || `${base.band[0]}-${base.band[1]} ft`}.`
     : '';
-  // The fish his rule calls stripers, 10 ft or more off the bottom, when there are any; else every fish.
+  // The fish 10 ft or more off the bottom, when there are any, so the baits run that far up (STRIPER_UP_FT); else every fish.
   const s = h.up && Array.isArray(h.up.fishFt) ? h.up : null;
   const aim = s || h;
   const byUp = s ? (s.fishByWater || []).map((b) => `over ${b.from}-${b.to} ft of water ${b.fishFt[0]}-${b.fishFt[1]} ft (${b.n})`)
@@ -705,11 +710,12 @@ export function fishOverHisWater(depth, h, { species } = {}) {
     + `middle half of the ${h.fishN} fish they showed were ${h.fishFt[0]}-${h.fishFt[1]} ft deep (median ${h.fishMidFt}), `
     + `about ${h.offBottomFt} ft off the bottom, so deeper over deeper water${by ? ` (${by})` : ''}. Every fish counted by the `
     + `arch, catfish included.`
-    + (s ? ` His own rule for stripers on his sonar: "any suspended fish more than 10-15ft off the bottom and fairly large `
-      + `arches are probably stripers". The ${s.fishN} fish ${h.upFt} ft or more off the bottom over that water were `
-      + `${s.fishFt[0]}-${s.fishFt[1]} ft deep (median ${s.fishMidFt})${byUp ? ` (${byUp})` : ''}; the rest sat within 10 ft of the `
-      + `bottom, where most of the crowd over his 12/21 blue catfish was. Aim the baits at the ${s.fishFt[0]}-${s.fishFt[1]} ft `
-      + `fish.` : '')
+    + (s ? ` Keep the baits ${h.upFt} ft or more off the bottom. On his own catches the bait ran a median 10 ft off the `
+      + `bottom when a striper bit (18 catches, none on the bottom) and on the bottom for 2 of his 3 blue catfish, his own `
+      + `"when I jig to the bottom I get catfish not striper". The fish under the boat before his stripers sat about 5 ft off `
+      + `the bottom, the same as before his catfish, so where a fish sits does not say which it is; where the bait runs did. `
+      + `The ${s.fishN} fish ${h.upFt} ft or more off the bottom over that water were ${s.fishFt[0]}-${s.fishFt[1]} ft deep `
+      + `(median ${s.fishMidFt})${byUp ? ` (${byUp})` : ''}. Aim the baits at ${s.fishFt[0]}-${s.fishFt[1]} ft.` : '')
     + `${bites} Put the baits where these fish are over the water each leg is on.`;
   return {
     ...(base || {}),

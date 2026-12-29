@@ -61,8 +61,11 @@ describe('the fish depth over the water the day is laid on', () => {
     assert.deepEqual(fishOverHisWater(d, null), BITES);
   });
 
-  // "I want to aim at stripers" (12/27), by his own rule: "suspended fish more than 10-15ft off the bottom"
-  it('with fish 10 ft or more off the bottom over that water, the baits go to those, and the rest are said', () => {
+  // "I want to aim at stripers" (12/27), by his guess: "suspended fish more than 10-15ft off the bottom". Checked on his catches
+  // 12/29: the fish sat about 5 ft up before his stripers and his cats alike, but the bait ran a median 10 ft up when a striper
+  // bit and on the bottom for 2 of 3 cats (his: "when I jig to the bottom I get catfish not striper"). So it is said as the
+  // baits' height off the bottom, with why.
+  it('with fish 10 ft or more off the bottom over that water, the baits go to those, said as the baits kept off the bottom', () => {
     const UP = [...FISH, [41, 29, 12], [46, 31, 20], [47, 34, 6]];
     const hu = hisFishWater([trip('2026-12-26', MILES, UP)], { lakeName: 'Lake Moultrie', when: '2026-12-30', lakeOf });
     assert.equal(hu.upFt, 10);
@@ -70,9 +73,11 @@ describe('the fish depth over the water the day is laid on', () => {
     assert.deepEqual(hu.up.fishFt, [29, 31]);   // 12 at 29, 20 at 31, 6 at 34
     const d = fishOverHisWater(BITES, hu, { species: 'Striped Bass' });
     assert.deepEqual(d.band, hu.up.fishFt);
-    assert.match(d.sonarNote, /any suspended fish more than 10-15ft off the bottom/);
+    assert.match(d.sonarNote, /Keep the baits 10 ft or more off the bottom\./);
+    assert.match(d.sonarNote, /when I jig to the bottom I get catfish not striper/);
+    assert.match(d.sonarNote, /where a fish sits does not say which it is; where the bait runs did/);
     assert.match(d.sonarNote, /The 38 fish 10 ft or more off the bottom over that water were 29-31 ft deep/);
-    assert.match(d.sonarNote, /the rest sat within 10 ft of the bottom/);
+    assert.doesNotMatch(d.sonarNote, /probably stripers|the rest sat within 10 ft/);
     assert.match(d.sourceQuote, /38 fish 10 ft or more off the bottom over 35-50 ft of water/);
     // none that far up: every fish, as before
     assert.equal(h.up, null);
