@@ -98,6 +98,21 @@ export function legName(leg, card) {
 const rodLine = (r) => `${r.rod} ${clean(r.lure)}${clean(r.color) ? ` (${clean(r.color)})` : ''}`
   + (Number(r.lead) > 0 ? `, ${Math.round(Number(r.lead))} ft back` : '');
 
+/**
+ * THE SHALLOWEST WATER ON THE LINE A LEG RUNS (12/29), ft, or null. Ryan, 12/22 at Wateree: "if i switch lures i just
+ * need to know what the shallowest point on the path is and then i can adjust as needed". The card's "Water 24-32 ft" is
+ * not that number (Dec 22's Sweep 1 read 24-32 and its line's shallowest was 21.3). Read off the water on the line itself
+ * (`envelopeLine`, 12/21, the shallow cards' own reading), else the wander's. Put to him 12/29, his: "1 and 2 I am good
+ * with you doing".
+ */
+export function lineShallowestFt(leg) {
+  const env = leg && Array.isArray(leg.envelopeLine) && leg.envelopeLine.length >= 3 ? leg.envelopeLine : leg && leg.envelope;
+  if (!Array.isArray(env)) return null;
+  const real = env.map(Number).filter((d) => Number.isFinite(d) && d >= 0);
+  return real.length ? Math.min(...real) : null;
+}
+const ftSaid = (v) => `${Number.isInteger(v) ? v : v.toFixed(1)} ft`;
+
 /** The day's timeline as the day's cards show it: the one read back from a saved file, else worked out from the plan. */
 const timelines = new WeakMap();
 export function timelineOf(plan) {
@@ -186,6 +201,18 @@ export function planPopups(plan) {
       const was = new Set(prevTroll && !linesIn ? prevTroll.key.split(';') : []);
       const water = Number.isFinite(c.depthMin) && Number.isFinite(c.depthMax)
         ? (c.depthMin === c.depthMax ? `Water ${c.depthMin} ft` : `Water ${c.depthMin}-${c.depthMax} ft`) : null;
+      // The shallowest on this leg's line, and, where the same baits stay in past it, the shallowest before they come up
+      // or are changed (what a bait tied on now will go over).
+      const here = lineShallowestFt(leg);
+      const keyOf = (l) => ((card.get(l.id) || {}).rods || []).filter((r) => r && r.rod && clean(r.lure)).map(tied).join(';');
+      let toUp = here;
+      for (let j = k + 1; j < legs.length && legs[j].type !== 'transit' && keyOf(legs[j]) === key; j++) {
+        const v = lineShallowestFt(legs[j]);
+        if (v != null && (toUp == null || v < toUp)) toUp = v;
+      }
+      const shallowest = here != null
+        ? `Shallowest on the line: ${ftSaid(here)}${toUp != null && toUp < here ? `; ${ftSaid(toUp)} further on with these baits` : ''}`
+        : null;
       const kind = linesIn ? 'in' : rodsChanged ? 'rods' : speedChanged ? 'speed' : 'lead';
       // The way the leg goes from its start, for the lines going in (popupsDue()).
       const ahead = along(leg.coordinates, LEAD_MIN_M);
@@ -201,6 +228,7 @@ export function planPopups(plan) {
             : leadMoves.map(leadText)),
           `Troll at ${leg.speedMph} mph`,
           ...(water ? [water] : []),
+          ...(shallowest ? [shallowest] : []),
         ],
         note: '',
       });
