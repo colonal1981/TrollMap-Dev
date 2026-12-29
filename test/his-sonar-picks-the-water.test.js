@@ -88,7 +88,7 @@ describe('the planner lays the day over it', () => {
     assert.match(ui, /const his = !clicked && !opts\.noAreas && Array\.isArray\(T\.ramp\) \? await hisFishWaterFor\(\{ lakeName: T\.lake, when: T\.dateStr \}\) : null;/);
     assert.match(ui, /if \(!clicked && !opts\.noAreas && \(RA \|\| rampWater \|\| his\)\) \{/);
     assert.match(ui, /const waterFt = his \? his\.waterFt : reportsWater;/);
-    assert.match(ui, /T\.areaDay\.hisWater = his \? \{ \.\.\.his, reportsWaterFt: reportsWater \} : null;/);
+    assert.match(ui, /T\.areaDay\.hisWater = his \? \{ \.\.\.his, reportsWaterFt: reportsWater, reportsFishFt: reportsFish \} : null;/);
     assert.match(ui, /\? `\$\{hisFishWaterSaid\(day\.hisWater, sp\)\} The loops ride \$\{lines\}, inside it`/);
     assert.match(map, /const hisW = day\.hisWater/);
     assert.match(map, /return lead \+ how \+ '<\/div>' \+ hisW/);

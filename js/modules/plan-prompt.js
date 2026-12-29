@@ -1487,7 +1487,8 @@ ${runs.length ? 'with the moves between them, and the run home (a day in two are
 - A LEG CARRYING \`theRun\` IS A RUN: the run out, across or home, or a move from one loop to the next (legs named
   \`areaN-moveK\`). It is trolled at \`theRun.mph\` with exactly the two baits it names
   (${baits.map(promptSafeTackleName).join(', ')}), which the app chose to clear the water the run holds
-  (\`theRun.floorFt\`) and to sit near the depth the reports put the fish. Rig those two on two of the six rods (they
+  (\`theRun.floorFt\`) and to sit near the fish's depth (his own sonar's where his trips here this time of year cover
+  the water, else the reports'). Rig those two on two of the six rods (they
   tie direct, so leader rods), deploy them on every run, return \`speedMph\` as \`theRun.mph\`, and stop nowhere on a
   run. The app holds that speed and that pair whatever you return. A move between loops the two baits could not
   clear has no leg: it is run with the lines up from its start, and the plan says so.` : ''}${trolls.length ? `

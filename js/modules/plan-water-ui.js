@@ -1516,6 +1516,7 @@ export async function trollForMe(opts = {}) {
   if (!clicked && !opts.noAreas && (RA || rampWater || his)) {
     const reportsWater = (RA && RA.waterFt) || (rep && rep.waterFt) || null;
     const waterFt = his ? his.waterFt : reportsWater;
+    const reportsFish = RA ? RA.fishFt : (rep && rep.fishFt) || null;
     say(`Measuring the areas the reports name from ${T.rampName || 'the ramp'}…`);
     await new Promise((res) => setTimeout(res, 0));
     let day = null;
@@ -1577,6 +1578,12 @@ export async function trollForMe(opts = {}) {
       : !need && aimBand && arigMin
         ? `the slowest his ${arig.name} is trolled, and it still runs above the ${aimBand[0]}-${aimBand[1]} ft the fish are at on his longest line`
         : '';
+    // THE RUNS' TWO DIVERS AIM AT THE SAME FISH (12/29). Ryan: "for lakes where my sonar has been are the reports even used
+    // at this point?" They were, here: with his sonar laying the water and aiming the day's baits, the two deep divers for
+    // a run to an area were still picked for the reports' fish depth (Wateree, Dec 30: the reports' 13-17 ft put 14-19 ft
+    // baits on a run; his sonar's fish 10 ft or more off the bottom over that water are 22-29 ft). Where his sonar aims the
+    // baits, it aims these too; else the reports' depth, as before.
+    const hisAim = aimDepth && aimDepth.overHisWater ? aimBand : null;
     // THE SHORE THE HOUR'S WIND IS MEASURED AGAINST (12/29, his "We can try it" to the far sweeps in the calm hours and the
     // windy hours near the ramp): the water's own outline, read once a water, the same one Build the day measures each leg on.
     // Without it the sweeps are laid as before.
@@ -1588,7 +1595,7 @@ export async function trollForMe(opts = {}) {
     const lay = (withBait) => layAreas({
       windByHour: T.windByHour, rays: T.rays,
       ramp: T.ramp, rampOut: pastTheDocks(T.ramp), daFeatures: T.daFeatures, koFeatures: T.koFeatures, shoreFeatures: T.shoreFeatures,
-      offsetFt: T.offsetFt || 0, places, waterFt, fishFt: RA ? RA.fishFt : (rep && rep.fishFt) || null,
+      offsetFt: T.offsetFt || 0, places, waterFt, fishFt: hisAim || reportsFish,
       windowMin: T.windowMin, stopMin: stopsWanted() * DEFAULT_STOP_MIN, cranks: runCrankbaits(TACKLE_INVENTORY), trollMph: T.layMph,
       marks: T.spots, launchTime: T.launchTime, landings, turnSpots, linesIn,
       // his fish of the day's species on this water, any date: a sweep going over his turn spot goes over the ones by it
@@ -1603,7 +1610,8 @@ export async function trollForMe(opts = {}) {
       T.areaDay = day;
       T.areaDay.reports = RA ? { anyFish: !!RA.anyFish, waterN: RA.waterN, fishN: RA.fishN }
         : { anyFish: false, waterN: (rep && rep.waterN) || 0, fishN: (rep && rep.fishN) || 0, fromRamp: true };
-      T.areaDay.hisWater = his ? { ...his, reportsWaterFt: reportsWater } : null;
+      T.areaDay.fishFrom = hisAim ? 'his-sonar' : 'reports';
+      T.areaDay.hisWater = his ? { ...his, reportsWaterFt: reportsWater, reportsFishFt: reportsFish } : null;
       // AND THE BAITS AIMED AT THE FISH OVER THAT WATER (12/27, fishOverHisWater()): "if we are fishing deeper water but
       // still putting the baits no where near the fish how many fish will i catch". Without his water, the band as it came.
       T.depth = fishOverHisWater(T.depth, his, { species: T.species });
@@ -1899,6 +1907,7 @@ export function areaDaySaid(day, i, { rampName = '', species = '', loop = null }
   const op = day.options[i];
   const sp = species || 'fish';
   const rep = day.reports || {};
+  const downSaid = (f) => (f[0] === f[1] ? `about ${f[0]}` : `${f[0]}–${f[1]}`);
   const areas = day.areas.map((a) => `${a.name} (${areaCountSaid(a)}; ${a.near ? 'by the ramp' : `${miles(a.run.lengthM)} by water, about ${hm(a.runMin)} at ${RUN_MPH} mph`}`
     + `${a.tooFar ? ', too far to leave a lap in this window' : ''}${a.landing ? `; ${landingSaid(a.landing)}` : ''})`).join('; ');
   const ls = day.lines.map((l) => `${l}`);
@@ -1916,7 +1925,12 @@ export function areaDaySaid(day, i, { rampName = '', species = '', loop = null }
         + `${rep.waterN ? ` (${rep.waterN} depth${rep.waterN === 1 ? '' : 's'} stated)` : ''}`)
     + ', each out one side and back the other, '
     + 'each on new water before any is gone round again; stay on one where they bite. '
-    + (day.fishFt ? `The reports put the fish ${day.fishFt[0] === day.fishFt[1] ? `about ${day.fishFt[0]}` : `${day.fishFt[0]}–${day.fishFt[1]}`} ft down. ` : '')
+    + (day.fishFt
+      ? (day.fishFrom === 'his-sonar'
+        ? `Your sonar's fish over it, the ones the baits are aimed at, were ${downSaid(day.fishFt)} ft down, and a run's two divers are picked for that`
+          + `${day.hisWater && day.hisWater.reportsFishFt ? ` (the reports put the fish ${downSaid(day.hisWater.reportsFishFt)} ft down)` : ''}. `
+        : `The reports put the fish ${downSaid(day.fishFt)} ft down. `)
+      : '')
     + `A run is trolled at ${RUN_MPH} mph with two deep divers that clear its water, lines up out of the cove; so is a move `
     + 'from one loop to the next, over water they clear, and one that cannot avoid shallower water is lines up from its start. '
     + (yours.length ? 'Your catches chose only the area named for them; the day starts on the reports\' area unless you pick yours.'

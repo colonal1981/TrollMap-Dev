@@ -86,6 +86,6 @@ describe('the fish depth over the water the day is laid on', () => {
 
   it('the Water tab aims the day with it where it lays the day over his water', () => {
     const ui = readFileSync(new URL('../js/modules/plan-water-ui.js', import.meta.url), 'utf8');
-    assert.match(ui, /T\.areaDay\.hisWater = his \? \{ \.\.\.his, reportsWaterFt: reportsWater \} : null;\s*\n(?:\s*\/\/[^\n]*\n)*\s*T\.depth = fishOverHisWater\(T\.depth, his, \{ species: T\.species \}\);/);
+    assert.match(ui, /T\.areaDay\.hisWater = his \? \{ \.\.\.his, reportsWaterFt: reportsWater, reportsFishFt: reportsFish \} : null;\s*\n(?:\s*\/\/[^\n]*\n)*\s*T\.depth = fishOverHisWater\(T\.depth, his, \{ species: T\.species \}\);/);
   });
 });

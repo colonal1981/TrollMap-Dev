@@ -514,7 +514,8 @@ export function diversStretch(depths, cum, needFt, minM = MIN_MOVE_M) {
  * @param {number}   [o.offsetFt]   the lake below its chart, ft
  * @param {object[]} o.places       [{at, name, n, why}] the places the reports name for his fish, most first
  * @param {number[]} o.waterFt      [lo, hi] the water the reports put his fish over
- * @param {number[]} [o.fishFt]     [lo, hi] how deep the reports put the fish themselves
+ * @param {number[]} [o.fishFt]     [lo, hi] how deep the fish are: his own sonar's over the water the day is laid on
+ *                                    where his trips here this time of year cover it (12/29), else the reports'
  * @param {number}   o.windowMin    launch to return
  * @param {number}   [o.stopMin]    minutes held back for his stops
  * @param {object[]} [o.cranks]     runCrankbaits(inventory)
