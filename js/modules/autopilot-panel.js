@@ -1639,7 +1639,7 @@ function setOnBox(what) {
   if (what === '[' || what === ']') { send(what).catch((er) => say(er.message, true)); return; }
   const [k, v] = what.split(':');
   // The speed's settings (12/13) go as one command with the number in it.
-  const u = { tmax: 'm', ilk: 'i', ilkf: 'f', rev: 'r' }[k];
+  const u = { ilk: 'i', ilkf: 'f', rev: 'r' }[k];
   if (u) { send(`U${u}${Number(v)};`).catch((er) => say(er.message, true)); return; }
   const set = S.status.set || {};
   const keys = k === 'p' ? pressesTo('P', nextP, set.p, Number(v))
@@ -1675,9 +1675,11 @@ const PARTS = ['ask', 'conn', 'check', 'fish', 'nums', 'batt', 'echo', 'speed', 
 const DOCK_PARTS = ['ask', 'msg', 'status', 'arch', 'check', 'nums', 'speed', 'mph', 'steer', 'fish', 'bar'];
 // His marks come first in More (12/26): the rest of it is set up on land.
 const MORE_FIRST = ['marks', 'markno'];
-// The speed's settings under Adjust (12/13): the most throttle the box uses; and his rule against full steering with full
-// throttle, the throttle above which the steering is held in, and to how much of its travel.
-const MAXES = [30, 40, 50, 60, 80, 100];
+// The speed's settings under Adjust (12/13): his rule against full steering with full throttle, the throttle above which
+// the steering is held in, and to how much of its travel. THE MOST THROTTLE THE BOX USES IS NOT A SETTING (12/29): it held
+// the plan's run speed back unseen on 12/21 (his "pretty silly to build it to follow a plan and then build in a buttons that
+// I forget about that limit it from doing shat the plan calls for lol"), and 12/29: "#3 remove it. Boat handled fine...".
+// The box uses all of it from 12/28g; before that it keeps the 100 he set.
 const LIMITS = [30, 40, 50, 60, 75];
 const HALVES = [33, 50, 67];
 // The speed it backs at (12/13q), mph: 1.0 to start, the middle of the 0.4-1.6 he backed at on 12/5.
@@ -1885,14 +1887,13 @@ function draw() {
   const num = (v, f) => (Number.isFinite(v) ? f(v) : '--');
   put('adjust', `<div class="ap-sec"><button class="ap-wide" data-ap="adjust">${S.adjustOpen ? '▾' : '▸'} Adjust`
     + `<span class="ap-muted"> · gain ${num(set.p, (v) => v.toFixed(1))} · damping ${num(set.d, (v) => v.toFixed(1))} · limit ${num(set.cap, (v) => `${v}°`)}`
-    + ` · throttle max ${num(sp.maxPct, (v) => `${v}%`)}</span></button>`
+    + `</span></button>`
     + (S.adjustOpen
       ? `<div class="ap-muted" style="margin-top:6px">Gain: how hard it steers back for each degree off</div><div class="ap-row">${seg('p', GAINS, set.p, (v) => v.toFixed(1))}</div>`
         + `<div class="ap-muted" style="margin-top:6px">Damping: how much it eases off while the bow is already swinging back</div><div class="ap-row">${seg('d', DAMPINGS, set.d, (v) => v.toFixed(1))}</div>`
         + `<div class="ap-muted" style="margin-top:6px">Turn limit: the most motor it uses</div><div class="ap-row">${seg('cap', CAPS, set.cap, (v) => `${v}°`)}</div>`
         + `<div class="ap-muted" style="margin-top:6px">Center: ${set.nudge != null ? esc(nudgeText(set.nudge)) : '--'}</div>`
         + `<div class="ap-row"><button data-ap-set="[" ${on ? '' : 'disabled'}>◀ ½° left</button><button data-ap-set="]" ${on ? '' : 'disabled'}>½° right ▶</button></div>`
-        + `<div class="ap-muted" style="margin-top:6px">Speed: the most throttle the box uses</div><div class="ap-row">${seg('tmax', MAXES, sp.maxPct, (v) => `${v}%`)}</div>`
         + `<div class="ap-muted" style="margin-top:6px">Steering held in above this much throttle (your lever or the box)</div><div class="ap-row">${seg('ilk', LIMITS, sp.limitPct, (v) => `${v}%`)}</div>`
         + `<div class="ap-muted" style="margin-top:6px">... to this much of its travel each way</div><div class="ap-row">${seg('ilkf', HALVES, sp.half, (v) => `${v}%`)}</div>`
         + `<div class="ap-muted" style="margin-top:6px">Backing straight (Hold or Follow on, your lever in reverse): the speed it backs at, mph</div><div class="ap-row">${seg('rev', BACKS, sp.revMph, (v) => v.toFixed(1))}</div>`

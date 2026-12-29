@@ -97,8 +97,9 @@ describe('the box holds a speed', () => {
     assert.match(panel, /data-ap-cmd="U-;"/);
     assert.match(panel, /data-ap-cmd="Uo;"/);
     assert.match(panel, /send\(`Us\$\{v\.toFixed\(1\)\};`\)/);
-    assert.match(panel, /\{ tmax: 'm', ilk: 'i', ilkf: 'f', rev: 'r' \}/);
-    assert.match(panel, /seg\('tmax', MAXES/);
+    assert.match(panel, /\{ ilk: 'i', ilkf: 'f', rev: 'r' \}/);
+    // the throttle max is not a setting (12/29, his "#3 remove it")
+    assert.doesNotMatch(panel, /seg\('tmax'|MAXES|throttle max/);
     assert.match(panel, /seg\('ilk', LIMITS/);
     assert.match(panel, /seg\('ilkf', HALVES/);
   });
