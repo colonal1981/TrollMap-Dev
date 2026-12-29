@@ -42,9 +42,31 @@ def depths(text):
                 else 'water' if re.search(r'\bin\s*$', before)
                 else 'fish' if re.search(r'(suspend|down\s*$|at\s*$|around\s*$|holding)', before)
                 or re.match(r'\s*down\b', after) else 'unclear')
-        out.append({'ft': [a, b] if b else [a], 'kind': kind,
+        out.append({'ft': [a, b] if b else [a], 'kind': kind, 'about': _fish_of_sentence(text, m.start()),
                     'words': text[max(0, m.start() - 50):m.end() + 30].replace('\n', ' ')})
     return out
+
+
+BAIT_FISH_WORDS = re.compile(r'\b[\w-]+\s+(?:minnows?|shiners?)\b', re.I)
+
+
+def _fish_of_sentence(text, at):
+    """THE FISH A DEPTH IS ABOUT (12/29): the fish its own sentence names, else the nearest sentence before it in the
+    same report that names one; [] when none does (the report's fish, as before). Until now every depth in a report
+    counted for every fish the report named, so a 2019-01-09 Wateree report ("in 6-11 feet of water there is a very
+    good shallow bite for catfish in creeks ... You also have a decent chance of picking up a nice striped bass on this
+    pattern") put 6-11 ft into the striper water. Put to Ryan 12/29, his: "1 and 2 I am good with you doing"."""
+    from report_column import species_in   # here, not at the top: report_column is the older module of the two
+    starts = [0] + [m.end() for m in SENT.finditer(text)]
+    k = max(i for i, s in enumerate(starts) if s <= at)
+    for j in range(k, -1, -1):
+        end = starts[j + 1] if j + 1 < len(starts) else len(text)
+        # "bass minnows", "crappie minnows" are bait, not the fish (Wateree 2020-12-20: "Down-lining live shad or bass
+        # minnows 15 to 18 feet down should bring them to the boat", after "look for striped bass action")
+        fish = species_in(BAIT_FISH_WORDS.sub(' ', text[starts[j]:end]))
+        if fish:
+            return fish
+    return []
 
 # Trolling is any trolling, every fish: "long-lining" and "spider rigs" are how crappie are trolled, and "pulling
 # crankbaits" is trolling them. "pulling" alone is not ("pulling them off the bank").

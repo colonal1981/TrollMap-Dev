@@ -37,5 +37,32 @@ class FeetDeepIsTheFish(unittest.TestCase):
         self.assertEqual(kinds('the middle of the water column in 15-30 feet'), [([15, 30], 'fish')])
 
 
+class ADepthIsAboutTheFishItsSentenceNames(unittest.TestCase):
+    """12/29: a depth counts for the fish its own sentence names, else the nearest one before it (his "1 and 2 I am
+    good with you doing")."""
+    CATFISH_CREEKS = ('The water is high and muddy, but Captain Rodger Taylor (803-517-7828) reports that in 6-11 feet '
+                      'of water there is a very good shallow bite for catfish in creeks. The creeks are full of bait, and '
+                      'numbers of blue catfish from 8-25 pounds are very good at anchor with cut bait. You also have a '
+                      'decent chance of picking up a nice striped bass on this pattern.')
+
+    def about(self, text):
+        return [(d['ft'], d['about']) for d in T.depths(text)]
+
+    def test_the_catfish_creek_depth_is_the_catfish(self):
+        self.assertEqual(self.about(self.CATFISH_CREEKS)[0], ([6, 11], ['catfish']))
+
+    def test_a_sentence_with_no_fish_takes_the_one_before(self):
+        text = 'Stripers are on the main lake points. Look for them in 25-35 feet of water. Crappie are in 12 feet.'
+        self.assertEqual(self.about(text), [([25, 35], ['striped bass']), ([12], ['crappie'])])
+
+    def test_bass_minnows_are_bait_not_the_fish(self):
+        text = ('Also, look for striped bass action in the same areas as the blue cats. Down-lining live shad or bass '
+                'minnows 15 to 18 feet down should bring them to the boat.')
+        self.assertEqual(self.about(text), [([15, 18], ['striped bass', 'catfish'])])
+
+    def test_no_fish_named_before_it_is_the_reports(self):
+        self.assertEqual(self.about('Fish the main lake in 25-40 feet of water.'), [([25, 40], [])])
+
+
 if __name__ == '__main__':
     unittest.main()

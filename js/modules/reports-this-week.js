@@ -115,7 +115,8 @@ export function trim(s) {
     who: s.who || [], lu: s.lures || [], bait: s.bait || [], tm: s.time_of_day || [],
     way: [...new Set(sent.flatMap((x) => x.his_way || []))],
     pos: [...new Set(sent.flatMap((x) => x.fish || []))],
-    dep: (s.depths || []).map((x) => ({ ft: x.ft, k: x.kind })),
+    // with the fish its own sentence names, where the pack carries it (12/29, report_text.depths() `about`)
+    dep: (s.depths || []).map((x) => ({ ft: x.ft, k: x.kind, ...(Array.isArray(x.about) && x.about.length ? { sp: x.about } : {}) })),
     pl: (s.places || []).filter((p) => !namedOnlyForBaitOrLaunch(s.text, p.as_written || p.name))
       .map((p) => ({ n: p.name, lon: p.lon, lat: p.lat, ...(p.far_apart ? { far: true } : {}),
                      ...(p.approx ? { approx: true } : {}) })),
@@ -188,12 +189,16 @@ export function summarize(tw, fishSet) {
     const e = lures.get(l) || { lure: l, n: 0, trolled: 0, times: [] };
     e.n += 1; if (s.way.includes(l)) e.trolled += 1; e.times.push(...s.tm); lures.set(l, e);
   }
+  // A DEPTH COUNTS FOR THE FISH ITS OWN SENTENCE NAMES (12/29). A report about catfish in the creeks that also says "a
+  // decent chance of picking up a nice striped bass" put its 6-11 ft into the striper water. A depth whose sentence
+  // names no fish (and none before it) counts for the report's fish, as before.
+  const deps = st.flatMap((s) => s.dep).filter((x) => !fishSet || !fishSet.size || !x.sp || x.sp.some((f) => fishSet.has(f)));
   return {
     n: st.length,
     sources: count(st.map((s) => s.src)),
     position: count(st.flatMap((s) => s.pos)),
-    fishDepth: band(st.flatMap((s) => s.dep), 'fish'),
-    waterDepth: band(st.flatMap((s) => s.dep), 'water'),
+    fishDepth: band(deps, 'fish'),
+    waterDepth: band(deps, 'water'),
     kinds: count(st.flatMap((s) => s.kw)),
     areas: count(st.flatMap((s) => s.ar)),
     places: [...places.values()].sort((a, b) => b.n - a.n),
