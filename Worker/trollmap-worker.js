@@ -16,7 +16,6 @@ import { handleConditions, handleHazards, dukeBasinFor, parseActiveRun, activeRu
 import { riverGeometry, stationAt, stretchAround, currentBetween, currentVerdict, packSlugFor, BOAT, markerStation, surgeAt } from './river-geometry.js';
 import { handleCameras } from './cameras.js';
 import { handleAlerts, runAlertSweep } from './alerts.js';
-import { handleReports } from './reports.js';
 import { handlePlaces } from './places.js';
 import { handleGuideReports } from './guide-reports.js';
 import { mergeJournals } from '../js/utils/journal-merge.js';
@@ -2022,11 +2021,6 @@ var trollmap_worker_default = {
       // screen off, which is exactly the state that freezes the in-page hazard poll.
       const alertRes = await handleAlerts(request, env, url);
       if (alertRes) return alertRes;
-      // Recent fishing reports for one water. Same null-when-not-ours contract. Nothing here
-      // goes to an LLM -- Ryan, 2026-08-15: "this doesn't need to go to the llm for anything
-      // maybe just to me in the trip html report".
-      const repRes = await handleReports(request, env, url);
-      if (repRes) return repRes;
       // What Google calls the thing at a coordinate, for the 1,600 launches OSM never named.
       // Same null-when-not-ours contract. This is the only route that SPENDS MONEY, so it is
       // token-guarded on POST and budgeted in KV; a name is cached forever and a launch's

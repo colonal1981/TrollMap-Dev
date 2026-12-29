@@ -27,7 +27,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseScdnrSection, parseSccSite, parseFacebookPost, facebookDate, parseYoutubeFeed,
+import { parseScdnrSection, parseSccSite, parseYoutubeFeed,
          pickYoutube, parseYoutubeScrape, monthsNamed, GUIDE_SOURCES, FACEBOOK_PAGES, handleGuideReports }
   from '../Worker/guide-reports.js';
 import { reportWaterFor, waterRangesIn, isCurrentReport, supersede, reportWaterForPlan }
@@ -92,71 +92,10 @@ Crappie are being caught in 20-30 ft on brush.
 #### March`;
 const SCC_SITE_META = { article: { published_time: '2022-12-09T11:10:35+00:00', modified_time: '2026-09-04T13:51:22+00:00' } };
 
-const OCT_SHARE_MD = `## New Country 105.3 The Cat's Post
-
----
-
-### **New Country 105.3 The Cat**
-
-5h
-
-#### **Santee Cooper Country**
-
-5h
-
-Striper Season is OPEN! Thanks to Captain Joe Joseph Dennis and Captain Kyle Austin Fishing
-
-for providing this monthly fishing report.
-
-OCTOBER 2026 FISHING REPORT
-
-Santee Cooper & Cooper River
-
-STRIPERS
-
-Striper season opens October 1st, and anglers should start looking for fish in 30–45 feet of water along flats and creek areas.
-
-For the best results, fish a Carolina rig with live herring or live shad. Some schooling activity has also been reported on Lake Moultrie.
-
-⸻
-
-CATFISH
-
-There are still plenty of catfish being caught on top of the 8–12 foot hills, as well as in 20–25 feet of water.
-
-⸻
-
-CAPTAIN KYLE AUSTIN — BASS REPORT
-
-GRASS BITE
-
-Look for grass lines and isolated grass clumps in 8–15 feet of water.
-
-Seen by Joseph Dennis at Wed 4:13 PM`;
-
-const APRIL_MD = `## Santee Cooper Country's Post
-
----
-
-### **Santee Cooper Country**
-
-April 3
-
-April 2026 Fishing report provided by Captain Joe Joseph Dennis and Kyle Austin.
-
-Stripers
-
-Look for Stripers in 35 to 45 foot of water mainly in the creek channels and up on the hills. Fish live blueback herring on Carolina Rigs.`;
-
-const WOLFE_MD = `## Wolfe's Guide Service LLC's Post
-
----
-
-### **Wolfe's Guide Service LLC**
-
-September 1 at 5:04 PM
-
-Lake wateree sept fishing report. Stripers are literally scattered from the state park to clear water. Perch are thick in 15ft on humps and points.`;
+// The two Santee Cooper Country posts (10/1 and April) as their text, which is what the plan reads. They were kept as
+// Facebook's page markdown and parsed until the parser went (12/29, no post read since 11/6).
+const OCT_TEXT = "Striper Season is OPEN! Thanks to Captain Joe Joseph Dennis and Captain Kyle Austin Fishing\n\nfor providing this monthly fishing report.\n\nOCTOBER 2026 FISHING REPORT\n\nSantee Cooper & Cooper River\n\nSTRIPERS\n\nStriper season opens October 1st, and anglers should start looking for fish in 30–45 feet of water along flats and creek areas.\n\nFor the best results, fish a Carolina rig with live herring or live shad. Some schooling activity has also been reported on Lake Moultrie.\n\n⸻\n\nCATFISH\n\nThere are still plenty of catfish being caught on top of the 8–12 foot hills, as well as in 20–25 feet of water.\n\n⸻\n\nCAPTAIN KYLE AUSTIN — BASS REPORT\n\nGRASS BITE\n\nLook for grass lines and isolated grass clumps in 8–15 feet of water.";
+const APRIL_TEXT = "April 2026 Fishing report provided by Captain Joe Joseph Dennis and Kyle Austin.\n\nStripers\n\nLook for Stripers in 35 to 45 foot of water mainly in the creek channels and up on the hills. Fish live blueback herring on Carolina Rigs.";
 
 const FEED_XML = `<feed><entry><yt:videoId>OdnMCXPtNVU</yt:videoId><title>Lake Murray June 2026 Fishing Report</title><published>2026-06-14T21:00:00+00:00</published></entry>
 <entry><yt:videoId>abc</yt:videoId><title>Big bass on a frog</title><published>2026-07-01T00:00:00+00:00</published></entry>
@@ -197,30 +136,6 @@ test('Santee Cooper Country\'s page: the report, dated by its own modified time,
   assert.ok(!/April|March/.test(p.text.split('\n').slice(-3).join(' ')));
 });
 
-test('Facebook: a share of the post is the author\'s report, says whose share, and is dated as shown', () => {
-  const p = parseFacebookPost(OCT_SHARE_MD, 'Santee Cooper Country', NOW);
-  assert.equal(p.via, 'shared by New Country 105.3 The Cat');
-  assert.equal(p.published, '2026-10-01');
-  assert.match(p.publishedFrom, /Facebook shows "5h", read 2026-10-01/);
-  assert.equal(p.monthNamed, 'October');
-  assert.ok(!/Seen by/.test(p.text));
-  assert.equal(parseFacebookPost(OCT_SHARE_MD, "Wolfe's Guide Service LLC", NOW), null);
-  const w = parseFacebookPost(WOLFE_MD, "Wolfe's Guide Service LLC", NOW);
-  assert.equal(w.published, '2026-09-01');
-  assert.equal(w.via, null);
-  assert.equal(w.monthNamed, 'September');           // "sept"
-});
-
-test('Facebook dates: relative, yesterday, a day with no year, a day with one', () => {
-  assert.equal(facebookDate('3d', NOW).date, '2026-09-28');
-  assert.equal(facebookDate('Yesterday at 4:13 PM', NOW).date, '2026-09-30');
-  assert.equal(facebookDate('April 3', NOW).date, '2026-04-03');
-  assert.equal(facebookDate('December 5', NOW).date, '2025-12-05');   // not in the future
-  assert.equal(facebookDate('December 5, 2024', NOW).date, '2024-12-05');
-  assert.equal(facebookDate('Sep 9', NOW).date, '2026-09-09');
-  assert.equal(facebookDate('4y', NOW), null);
-});
-
 test('YouTube: the newest report video for the water, and last year\'s for the plan\'s month', () => {
   const feed = parseYoutubeFeed(FEED_XML);
   assert.equal(feed.length, 3);
@@ -247,12 +162,12 @@ test('the depth of WATER is "N feet of water" and nothing else', () => {
 });
 
 test('which fish a sentence is about comes from the report\'s own headings', () => {
-  const oct = parseFacebookPost(OCT_SHARE_MD, 'Santee Cooper Country', NOW).text;
+  const oct = OCT_TEXT;
   assert.deepEqual(reportWaterFor(oct, 'Striped Bass').map((w) => w.ft), [[30, 45]]);
   assert.deepEqual(reportWaterFor(oct, 'Catfish').map((w) => w.ft), [[20, 25]]);
   // Under "GRASS BITE", a heading that names no fish, the sentence does not name bass either.
   assert.deepEqual(reportWaterFor(oct, 'Largemouth Bass'), []);
-  const apr = parseFacebookPost(APRIL_MD, 'Santee Cooper Country', NOW).text;
+  const apr = APRIL_TEXT;
   assert.deepEqual(reportWaterFor(apr, 'Striped Bass').map((w) => w.ft), [[35, 45]]);
   assert.deepEqual(reportWaterFor(parseYoutubeScrape(YT_MD).transcript, 'Striped Bass').map((w) => w.ft), [[35, 50]]);
 });
@@ -286,7 +201,7 @@ const lane = (id, lat, lo, hi, n) => ({
 const OPTS = { ramp: [-80.73, 34.38], slug: 'w', fishDepthFt: [0, 99], holding: 'bottom',
                usableAh: 999, windowMin: 9999, limit: 1 };
 const GUIDE = { reports: [{ label: 'Santee Cooper Country on Facebook', guides: 'G', published: '2026-10-01',
-  text: parseFacebookPost(OCT_SHARE_MD, 'Santee Cooper Country', NOW).text }], checked: [] };
+  text: OCT_TEXT }], checked: [] };
 
 test('a lane over the guide\'s water is offered past the limit when the ranking left none, and says why', () => {
   const runs = [lane('shallow', 34.38, 3, 15, 6), lane('deep', 34.40, 28, 40, 2)];

@@ -454,74 +454,9 @@ export function parseSccSite(md, meta) {
   };
 }
 
-const MON3 = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
-
-/**
- * The date Facebook shows on a post, as a calendar day in Eastern time.
- *
- * Facebook prints "5h", "Yesterday at 4:13 PM", "September 1 at 5:04 PM", or, for an older year,
- * "December 5, 2025". A day with no year is the most recent such day that is not in the future.
- * "4y" is a year, not a day, and comes back without one. `nowMs` is when the post was read.
- */
-export function facebookDate(line, nowMs = Date.now()) {
-  const t = String(line || '').trim();
-  const day = (ms) => dayEastern(new Date(ms));
-  const rel = t.match(/^(\d+)\s*(m|min|mins|h|hr|hrs|d|w)$/i);
-  if (rel) {
-    const n = Number(rel[1]);
-    const u = rel[2].toLowerCase();
-    const ms = u.startsWith('m') ? n * 60e3 : u.startsWith('h') ? n * 3600e3
-      : u === 'd' ? n * 86400e3 : n * 7 * 86400e3;
-    return { date: day(nowMs - ms), how: `Facebook shows "${t}"` };
-  }
-  if (/^(just now|today)\b/i.test(t)) return { date: day(nowMs), how: `Facebook shows "${t}"` };
-  if (/^yesterday\b/i.test(t)) return { date: day(nowMs - 86400e3), how: `Facebook shows "${t}"` };
-  const md = t.match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,\s*(\d{4}))?(?:\s+at\s+.*)?$/);
-  if (md) {
-    const mi = MON3[md[1].slice(0, 3).toLowerCase()];
-    if (mi === undefined) return null;
-    const today = day(nowMs);
-    let year = md[3] ? Number(md[3]) : Number(today.slice(0, 4));
-    const fmt = (y) => `${y}-${String(mi + 1).padStart(2, '0')}-${String(Number(md[2])).padStart(2, '0')}`;
-    if (!md[3] && fmt(year) > today) year -= 1;
-    return { date: fmt(year), how: `Facebook shows "${t}"${md[3] ? '' : ', and the year is the latest that is not in the future'}` };
-  }
-  return null;
-}
-
-const STOP_LINE = /^(All reactions:|Seen by |\d+\s+comments?$|Like$|Comment$|Share$|Most relevant$)/;
-
-/**
- * One Facebook post as TinyFish returns it. Null unless `author` wrote it -- as the poster, or as
- * the post someone else shared. A share says whose share it is in `via`.
- */
-export function parseFacebookPost(md, author, nowMs = Date.now()) {
-  const lines = String(md || '').split('\n');
-  const norm = (s) => String(s).replace(/[’`]/g, "'").trim().toLowerCase();
-  const name = (l) => { const m = l.match(/^#{3,4}\s+\*\*(.+?)\*\*\s*$/); return m ? m[1] : null; };
-  const first = lines.map(name).find(Boolean) || null;
-  const at = lines.findIndex((l) => { const n = name(l); return n && norm(n) === norm(author); });
-  if (at < 0) return null;
-  let i = at + 1;
-  while (i < lines.length && !lines[i].trim()) i++;
-  const dateLine = (lines[i] || '').trim();
-  const when = facebookDate(dateLine, nowMs);
-  const body = [];
-  for (let j = i + 1; j < lines.length; j++) {
-    if (STOP_LINE.test(lines[j].trim())) break;
-    body.push(lines[j]);
-  }
-  const text = body.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-  if (!text) return null;
-  return {
-    text,
-    published: when ? when.date : null,
-    publishedFrom: when ? `${when.how}, read ${dayEastern(new Date(nowMs))}` : null,
-    via: first && norm(first) !== norm(author) ? `shared by ${first}` : null,
-    monthNamed: monthsNamed(text.slice(0, 300))[0] || null,
-  };
-}
-
+// THE FACEBOOK POST PARSERS ARE GONE (12/29): parseFacebookPost(), facebookDate() and STOP_LINE. No post has been
+// read since 2026-11-06 (b5bae1d5, his "lets switch them"); on his "#6 is fine" they went. The pages are still listed
+// for him to read (FACEBOOK_PAGES, findPosts()).
 const ENT = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&apos;': "'" };
 const unent = (s) => String(s || '').replace(/&(amp|lt|gt|quot|#39|apos);/g, (m) => ENT[m]);
 

@@ -43,9 +43,7 @@
  * Personal use only, not for distribution or resale; not for navigation.
  */
 
-import { CORS, JSON_HEADERS } from './worker-core.js';
 
-const UA = 'TrollMap/1.0 (personal fishing app)';
 
 export const REPORT_SOURCES = {
   GA: {
@@ -521,101 +519,7 @@ export function shapeReports({ rssByState = {}, articlesByLink = {}, twraText = 
   };
 }
 
-// ── fetch ───────────────────────────────────────────────────────────────────────────────────
-
-async function text(url, ms = 8000) {
-  const c = new AbortController();
-  const t = setTimeout(() => c.abort(), ms);
-  try {
-    const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: c.signal });
-    return r.ok ? await r.text() : null;
-  } catch (_) { return null; } finally { clearTimeout(t); }
-}
-
-const _cache = new Map();
-function cached(key, ttlMs, fn) {
-  const hit = _cache.get(key);
-  if (hit && Date.now() - hit.t < ttlMs) return Promise.resolve(hit.v);
-  return fn().then((v) => { _cache.set(key, { t: Date.now(), v }); if (_cache.size > 32) _cache.delete(_cache.keys().next().value); return v; });
-}
-
-/** Reports for one water. `waterNames` is name + display_name + every legacy name. */
-export async function fetchReports(waterNames, state) {
-  const TTL = 30 * 60 * 1000;
-  // Both feeds every time regardless of the water's state: Carolina Sportsman posts SC water
-  // and the Georgia blog covers border reservoirs. The name match decides, not the state.
-  const [ga, nc, twra, hubHtml] = await Promise.all([
-    cached('rss:GA', TTL, () => text(REPORT_SOURCES.GA.url)),
-    cached('rss:NC', TTL, () => text(REPORT_SOURCES.NC.url)),
-    state === 'TN' ? cached('twra', TTL, () => text(REPORT_SOURCES.TN.url)) : Promise.resolve(null),
-    AHQ_HUBS[state] ? cached(`ahqhub:${state}`, 6 * TTL, () => text(AHQ_HUBS[state])) : Promise.resolve(null),
-  ]);
-
-  let ahqText = null; let ahqUrl = null; let ahqDate = null;
-  if (hubHtml) {
-    const best = pickAhqEntry(parseAhqHub(hubHtml), waterNames);
-    if (best) {
-      ahqUrl = best.entry.url;
-      const page = await cached(`ahq:${best.entry.slug}`, TTL, () => text(best.entry.url));
-      ahqText = page ? parseAhqPage(page) : null;
-      ahqDate = page ? parseAhqDate(page) : null;
-    }
-  }
-  const rssByState = {};
-  if (ga) rssByState.GA = ga;
-  if (nc) rssByState.NC = nc;
-
-  // The excerpt is not the post. See articleText() for the measurement.
-  const now = Date.now();
-  const links = [];
-  for (const xml of Object.values(rssByState)) links.push(...rssScanPlan(xml, waterNames, now).links);
-  const articlesByLink = {};
-  await Promise.all([...new Set(links)].map(async (link) => {
-    const html = await cached(`art:${link}`, 6 * TTL, () => text(link));
-    if (html) articlesByLink[link] = articleText(html);
-  }));
-
-  return shapeReports({ rssByState, articlesByLink, twraText: twra, ahqText, ahqUrl, ahqDate },
-                      waterNames, state);
-}
-
-// ── route ───────────────────────────────────────────────────────────────────────────────────
-
-/**
- * GET /reports/<slug>?names=A|B|C&state=SC
- *
- * -> { items: [...dated feed items], pages: [...whole pages, each with `published` and `undated`],
- *      checked: [...], ... }
- *
- * Returns null when the path is not ours, the same contract handleWaterRoute and
- * handleConditions use, so this cannot shadow an existing route.
- *
- * THE CLIENT SENDS THE NAMES, and that is deliberate: as `handleConditions` says in its own
- * 400, "the Worker has no lake registry". The client already holds the row it selected, with
- * `name`, `display_name` and every `legacy_display_names` entry -- which is the full alias set
- * the matcher needs, and the reason "Lake Russell" reaches Richard B Russell Lake at all.
- * Rebuilding that list in the Worker would be a second copy of the registry to keep in step.
- */
-export async function handleReports(request, env, url) {
-  const mm = url.pathname.match(/^\/reports\/([^/]+)$/);
-  if (!mm) return null;
-  if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
-  if (request.method !== 'GET') {
-    return new Response('{"error":"method not allowed"}', { status: 405, headers: { ...CORS, ...JSON_HEADERS } });
-  }
-  const names = (url.searchParams.get('names') || '').split('|').map((x) => x.trim()).filter(Boolean);
-  const state = (url.searchParams.get('state') || '').trim().toUpperCase() || null;
-  if (!names.length) {
-    return new Response(JSON.stringify({
-      error: 'names is required',
-      why: 'the Worker has no lake registry; the client knows the row it selected',
-      how: '/reports/<slug>?names=Wateree%20Lake|Lake%20Wateree,%20SC&state=SC',
-    }), { status: 400, headers: { ...CORS, ...JSON_HEADERS } });
-  }
-  const body = await fetchReports(names, state).catch((err) => ({
-    error: 'fetch failed', detail: err && err.message, items: [], pages: [], checked: [], none_found: true,
-  }));
-  return new Response(JSON.stringify({ slug: mm[1], sources: REPORT_SOURCES, ...body }, null, 2), {
-    headers: { ...CORS, ...JSON_HEADERS, 'Cache-Control': 'public, max-age=900' },
-  });
-}
+// THE FETCH AND THE ROUTE ARE GONE (12/29). GET /reports/<slug> and fetchReports() read the RSS feeds, TWRA and
+// AHQ's page for one water. Nothing has asked for them since 2026-11-06 (119a127c), when Ryan said of the trip report's
+// "Recent Fishing Reports" card: "this does nothing for me". On his "#6 is fine" (12/29) they went, with the Worker's
+// lake-intel latestReport. The parsers above stay: the research pipeline, conditions.js and the tests use them.

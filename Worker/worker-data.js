@@ -2,7 +2,7 @@
 // worker-data.js — Static lake/river data extracted from trollmap-worker.js
 // LAKES, LAKE_INTEL_SOURCE_REGISTRY, LAKEMONSTER_IDS, LAKE_CLARITY_PROFILES, RIVERS
 
-import { matchWaterName, reportTokens, parseAhqPage } from './reports.js';
+import { matchWaterName, reportTokens } from './reports.js';
 import { num as numOrNull } from '../js/utils/num.js';
 import { geoDistanceKm } from '../js/utils/geo.js';
 import { GENERIC_LAKE_ZONES, GENERIC_RIVER_ZONES, watershedSensitivity, riverFlowSensitivity,
@@ -1280,20 +1280,6 @@ async function fetchLakeMonsterIntel(key) {
 function stripHtml(html) {
   return String(html || "").replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 }
-// The page is read by parseAhqPage() in reports.js since 2026-09-25. This file carried its own
-// copy of the same five anchors and four water-temp searches, the one reports.js was lifted from.
-async function fetchAhqFishingReport(slug) {
-  if (!slug) return null;
-  const url = "https://www.anglersheadquarters.com/pages/" + slug + "-fishing-report";
-  try {
-    const r = await fetchText(url);
-    if (!r.ok || !r.text) return null;
-    const summary = parseAhqPage(r.text);
-    return summary ? { source: url, summary } : null;
-  } catch (_) {
-    return null;
-  }
-}
 function lakeKeyFromName(lakeName) {
   const raw = String(lakeName || "").toLowerCase();
   const normalized = raw.replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -2141,7 +2127,6 @@ async function getLakeIntel(lakeName) {
   }
 
   const lakeCfg = LAKES[key];
-  const latestReport = lakeCfg?.ahq ? await fetchAhqFishingReport(lakeCfg.ahq) : null;
   const lakeMonster = await fetchLakeMonsterIntel(key);
 
   const stateCode = (
@@ -2158,7 +2143,6 @@ async function getLakeIntel(lakeName) {
     { label: "State fisheries / regulations", url: "https://www.eregulations.com/southcarolina/fishing/freshwater-fish-size-possession-limits" }
   ];
 
-  if (latestReport?.source) sources.push({ label: "Angler's Headquarters fishing report (VERIFY: third-party scraped text)", url: latestReport.source });
   if (lakeMonster?.source) sources.push({ label: "LakeMonster lake context (VERIFY: third-party aggregate/model)", url: lakeMonster.source });
   if (lakeCfg) sources.push({ label: "TrollMap live level worker", url: `/lake?lake=${encodeURIComponent(key)}` });
   
@@ -2166,7 +2150,6 @@ async function getLakeIntel(lakeName) {
     lake: profile.displayName || lakeName,
     key,
     profile,
-    latestReport,
     lakeMonster,
     sourceRegistry,
     sources,
