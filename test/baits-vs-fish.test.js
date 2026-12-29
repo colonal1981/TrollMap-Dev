@@ -11,11 +11,13 @@
 //      the bottom;
 //   3. a bait whose depth is the line runs where the app puts it on his most line (120 ft), with the line it takes to
 //      reach the fish;
-//   4. what cannot be read says why.
+//   4. what cannot be read says why;
+//   5. every arch of a day against the day's rods: the plan's rods, one a lure at its middle lead (a 0 lead left out),
+//      the boat's speed from the track, above, among or below.
 
 import { describe, it } from './expect-shim.mjs';
 import assert from 'node:assert/strict';
-import { readBite, gapFt } from '../Scripts/baits_vs_fish.mjs';
+import { readBite, gapFt, planRods, speedAt, readDay } from '../Scripts/baits_vs_fish.mjs';
 
 const marks = (zs, arch = []) => zs.map((z, i) => [-80 + i, z, arch.includes(i)]);
 
@@ -58,5 +60,33 @@ describe('baits against the fish', () => {
     assert.equal(readBite({ lure: '', mph: 2, marks: marks([20]) }).why, 'no lure in the journal');
     assert.match(readBite({ lure: 'Berkley Deep Hit Stick 12', mph: 0.2, marks: marks([20]) }).why, /^not trolling/);
     assert.equal(readBite({ lure: 'Berkley Deep Hit Stick 12', mph: 2, marks: [] }).why, 'no marks under the boat before it');
+  });
+});
+
+describe("every arch against the day's baits", () => {
+  it("takes the plan's rods, one a lure at its middle lead", () => {
+    const rods = planRods({ spread: [
+      { lure: 'A-Rig – five 1/2oz heads (~4.1oz)', lead: 96 }, { lure: 'Berkley Deep Hit Stick 12', lead: 76 },
+      { lure: 'A-Rig – five 1/2oz heads (~4.1oz)', lead: 100 }, { lure: 'A-Rig – five 1/2oz heads (~4.1oz)', lead: 0 },
+      { lure: 'A-Rig – five 1/2oz heads (~4.1oz)', lead: 104 }] });
+    assert.deepEqual(rods.map((r) => [r.lure, r.leadFt]), [['A-Rig – five 1/2oz heads (~4.1oz)', 100], ['Berkley Deep Hit Stick 12', 76]]);
+  });
+
+  it('reads the speed off the track', () => {
+    const t0 = 1798300000;
+    const track = Array.from({ length: 13 }, (_, i) => [-80, 33.2 + (i * 5 * 0.894) / 110540, 30, t0 + i * 5]);  // 2.0 mph north
+    assert.equal(speedAt(track, t0 + 30), 2);
+    assert.equal(speedAt([], t0), null);
+  });
+
+  it('sets each arch against each rod, the bait never under the bottom', () => {
+    const t0 = 1798300000;
+    const track = Array.from({ length: 121 }, (_, i) => [-80, 33.2 + (i * 5 * 0.894) / 110540, 22, t0 + i * 5]);
+    const summary = { track, arch_spots: [[-80, 33.2, 30, t0 + 100], [-80, 33.2, 18.5, t0 + 200], [-80, 33.2, 10, t0 + 300]] };
+    const [hs] = readDay(summary, [{ lure: 'Berkley Deep Hit Stick 12', leadFt: 76, from: 'plan' }]);
+    // his 17-20 over 22 ft of water: the bait above the 30 ft arch, among the 18.5, below the 10
+    assert.deepEqual([hs.n, hs.above, hs.among, hs.below], [3, 1, 1, 1]);
+    const [x] = readDay(summary, [{ lure: 'Not A Lure', leadFt: null, from: 'catch' }]);
+    assert.equal(x.why, 'the lure is not in the box list');
   });
 });
