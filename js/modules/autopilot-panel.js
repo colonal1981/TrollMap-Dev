@@ -89,12 +89,13 @@ import { splitBoxClock, createBoxClock, LATE_MS } from '../utils/box-clock.js';
 import { GAINS, DAMPINGS, CAPS, nextP, nextD, nextCap, pressesTo, nudgeText } from '../utils/box-settings.js';
 import { planPopups, popupsDue, nextAfter, setPopupsLive } from './plan-popups.js';
 // WHERE HIS LURES ARE (12/26): "however much line i have out minus about 5 feet", for the line on past a mark.
-import { longestLeadFt } from './plan-popups.js';
+import { longestLeadFt, timelineOf } from './plan-popups.js';
+import { addArch, archLines, archLogLine, rodsFromTimeline, rodsFromSpread } from '../utils/live-fish.js';
 import { FISHING_STYLE } from '../data/fishing-style-profile.js';
 import { keepDay, keptDay } from '../utils/kept-day.js';
 import { downloadGpx, gpxFileName, tappedRouteGpx } from '../utils/gpx-download.js';
 import { pairBattery, disconnectBattery, batteryState, batteryLine, BATTERY_STALE_MS } from './ble-motor.js';
-import { echomapState, echomapLine, echomapWarn, setEchomapEnabled, echomapWantsWifi, askEchomapWifi, echomapMph, echomapMphForBox, markPlaceFrom } from './echomap-depth.js';
+import { echomapState, echomapLine, echomapWarn, setEchomapEnabled, echomapWantsWifi, askEchomapWifi, echomapMph, echomapMphForBox, markPlaceFrom, PICTURE_STALE_MS } from './echomap-depth.js';
 import { legSpeedNear } from '../utils/plan-speed.js';
 import { startGPS } from './gps.js';
 // THE RAMP'S LINE (12/22): which way the ramp he is at runs, from his own trips, for the box to back him out along.
@@ -796,6 +797,31 @@ async function backToRoute() {
 }
 
 /** A mark just made on the ECHOMAP: said, felt, and on the map. */
+/**
+ * THE FISH BY THE ARCH (12/28, app 1.12). Ryan: "Biggest thing is an exact depth for the fish and whether or not we think
+ * my baits are in range". Each fish from the app is set beside the baits he has out: the lap's rods when the box is on
+ * the day, else the plan's, else the Spread tab's; at the ECHOMAP's speed (the box's without it) when it came in, which
+ * is about a minute after the boat went over it (live-fish.js). It goes in the day's log at the time the boat went over.
+ */
+function rodsNow() {
+  const plan = (S.day && S.day.plan) || (typeof window !== 'undefined' ? window._planV2 : null);
+  const tl = timelineOf(plan);
+  if (tl.length) {
+    const cur = S.day && S.day.pieces[S.day.i];
+    const rods = rodsFromTimeline(tl, cur && Array.isArray(cur.legIds) ? new Set(cur.legIds) : null);
+    if (rods.length) return rods;
+  }
+  return rodsFromSpread(state.SPREAD);
+}
+
+function onArch(ev) {
+  const mph = echomapMph(8) ?? (Number.isFinite(S.status.mph) ? S.status.mph : null);
+  const a = addArch(ev, { mph, rods: rodsNow() });
+  if (!a) return;
+  keepLine(archLogLine(a), 'in', a.t);
+  render();
+}
+
 function onMark(m) {
   drawMarks();
   if (m && Date.now() - m.t < 60000) { say(`${markName(m)} from the ECHOMAP is in TrollMap.`); buzz(); }
@@ -1477,6 +1503,7 @@ function build() {
   document.addEventListener('trollmap-echomap-state', tellSpeed);   // 12/26: and its speed, for the box to hold
   markPlaceFrom(() => (S.linkState === 'on' && S.status.fix ? { lat: S.status.lat, lon: S.status.lon } : null));
   document.addEventListener('trollmap-echomap-mark', (e) => onMark(e.detail));   // he pressed Mark on it (12/26, app 1.11)
+  document.addEventListener('trollmap-echomap-arch', (e) => onArch(e.detail));   // a fish by the arch (12/28, app 1.12)
   drawMarks();
   // THE RAMP CHECK (12/19): the ECHOMAP's positions are what the box's GPS speed is checked against, and the check is
   // worked out every 2 s whether or not lines are coming in (a box that went quiet still has its cards up).
@@ -1643,9 +1670,9 @@ function render() {
 }
 
 const PARTS = ['ask', 'conn', 'check', 'fish', 'nums', 'batt', 'echo', 'speed', 'mph', 'btns', 'adjust', 'route', 'compass', 'bow', 'log', 'msg',
-  'status', 'steer', 'bar', 'marks', 'markno'];
+  'status', 'arch', 'steer', 'bar', 'marks', 'markno'];
 // The dock along the bottom (12/21), top to bottom; every other part is in More.
-const DOCK_PARTS = ['ask', 'msg', 'status', 'check', 'nums', 'speed', 'mph', 'steer', 'fish', 'bar'];
+const DOCK_PARTS = ['ask', 'msg', 'status', 'arch', 'check', 'nums', 'speed', 'mph', 'steer', 'fish', 'bar'];
 // His marks come first in More (12/26): the rest of it is set up on land.
 const MORE_FIRST = ['marks', 'markno'];
 // The speed's settings under Adjust (12/13): the most throttle the box uses; and his rule against full steering with full
@@ -1837,6 +1864,10 @@ function draw() {
   put('status', `<div class="ap-status"><span class="ap-chip ${chipCls}">${esc(chipText)}</span>`
     + `<span class="${bWarn ? 'ap-warn' : ''}">${esc(bShort)}</span>`
     + (eShort ? `<span class="${echomapWarn(ec) ? 'ap-warn' : ''}">${esc(eShort)}</span>` : '') + `</div>`);
+  // The fish by the arch (12/28, app 1.12) under it: the newest and the last 15 minutes', and his baits against them.
+  const reading = !!(ec.pic && ec.pic.arches && ec.pic.channels > 0 && Date.now() - ec.pic.t < PICTURE_STALE_MS);
+  const al = ec.here ? archLines(reading) : [];
+  put('arch', al.length ? `<div class="ap-muted" style="font-size:12px;margin-top:2px">${al.map(esc).join('<br>')}</div>` : '');
   // More: Speed off, Center and Park.
   put('btns', `<div class="ap-sec"><b>Speed and steering</b><div class="ap-btns">`
     + `<button class="ap-stop" data-ap-cmd="Uo;" ${on && cruise ? '' : 'disabled'} style="grid-column:1/3">Speed off (your lever drives)</button>`

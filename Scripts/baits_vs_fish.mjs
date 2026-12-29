@@ -24,6 +24,8 @@ import path from 'node:path';
 import { lureByName } from '../js/data/tackle-inventory.js';
 import { depthWindow, leadForDepth, isLeadControlled, hisRunningDepthFt, LURE_KNOWLEDGE } from '../js/data/lure-knowledge.js';
 import { FISHING_STYLE } from '../js/data/fishing-style-profile.js';
+import { gapFt } from '../js/utils/live-fish.js';   // one gap for the PC and the phone (12/28)
+export { gapFt };
 
 const MOST_LINE_FT = FISHING_STYLE.rigging?.maxLeadFt ?? 120;
 
@@ -37,13 +39,6 @@ const q = (a, p) => {
 };
 const r1 = (v) => (v == null ? null : Math.round(v * 10) / 10);
 
-/** + the bait above the fish's middle half by [least, most], - below, [0, 0] overlapping. */
-export function gapFt(bait, fish) {
-  const [b1, b2] = bait, [f1, f3] = [fish[0], fish[2]];
-  if (b2 < f1) return [r1(f1 - b2), r1(f3 - b1)];
-  if (b1 > f3) return [-r1(b1 - f3), -r1(b2 - f1)];
-  return [0, 0];
-}
 const gapSaid = ([a, b]) => (a > 0 ? `${a}-${b} ft above them` : a < 0 ? `${-a}-${-b} ft below them` : 'in among them');
 
 /** One bite read against its lure. Exported for the tests. */

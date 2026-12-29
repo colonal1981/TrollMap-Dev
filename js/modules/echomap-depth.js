@@ -33,6 +33,11 @@
  * steering panel ('trollmap-echomap-mark'), which lists it and takes the boat to it. His first one, 0077 in the garage at
  * 8:43 PM, came with no place: the ECHOMAP had stopped giving its own at 8:37 while the box had GPS. So a mark the ECHOMAP
  * has no place for takes the box's (markPlaceFrom()), if it is heard within BOX_PLACE_MS of the press.
+ *
+ * THE FISH BY THE ARCH (app 1.12, 12/28). The app counts them on the down beam as the PC does and hands each on about a
+ * minute after the boat went over it: {kind: 'fish', t, z, bottom}. Handed to the steering panel ('trollmap-echomap-arch'),
+ * which sets it beside his baits and writes it in the day's log (live-fish.js). The picture's minute summary says the app
+ * reads them ({arches: true}).
  */
 import { keepLine } from '../utils/autopilot-log.js';
 import { addMark, loadMarks, saveMarks, markLogLine } from '../utils/echomap-marks.js';
@@ -163,10 +168,13 @@ export function onEchomapEvent(ev, keep = keepLine) {
     if (r.mark) saveMarks(r.list);
     if (r.added) keep(markLogLine(r.mark), 'in', r.mark.t);
     if (r.added) try { document.dispatchEvent(new CustomEvent('trollmap-echomap-mark', { detail: r.mark })); } catch (e) { /* no DOM */ }
+  } else if (ev.kind === 'fish') {
+    try { document.dispatchEvent(new CustomEvent('trollmap-echomap-arch', { detail: ev })); } catch (e) { /* no DOM */ }
+    return;
   } else if (ev.kind === 'picture') {
     const t = Number.isFinite(ev.t) ? ev.t : Date.now();
     E.pic = { channels: Number(ev.channels) || 0, perSecond: Number(ev.perSecond) || 0, missed: Number(ev.missed) || 0,
-      mb: Number(ev.mb), file: String(ev.file || ''), note: String(ev.note || ''), t };
+      mb: Number(ev.mb), file: String(ev.file || ''), note: String(ev.note || ''), t, arches: !!ev.arches };
     const line = echoPictureLine(E.pic);
     if (line) keep(line, 'in', t);
   }

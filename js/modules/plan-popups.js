@@ -98,6 +98,18 @@ export function legName(leg, card) {
 const rodLine = (r) => `${r.rod} ${clean(r.lure)}${clean(r.color) ? ` (${clean(r.color)})` : ''}`
   + (Number(r.lead) > 0 ? `, ${Math.round(Number(r.lead))} ft back` : '');
 
+/** The day's timeline as the day's cards show it: the one read back from a saved file, else worked out from the plan. */
+const timelines = new WeakMap();
+export function timelineOf(plan) {
+  if (!plan || !Array.isArray(plan.legs)) return [];
+  if (Array.isArray(plan.savedTimeline) && plan.savedTimeline.length) return plan.savedTimeline;
+  if (timelines.has(plan)) return timelines.get(plan);
+  let tl = [];
+  try { tl = planToTimeline(plan).timeline || []; } catch { tl = []; }
+  timelines.set(plan, tl);
+  return tl;
+}
+
 const leadsKept = new WeakMap();
 /**
  * The longest line out anywhere in the day's plan, ft, as the day's cards show the rods; null when it gives none. The line
