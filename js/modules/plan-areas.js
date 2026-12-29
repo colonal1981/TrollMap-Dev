@@ -47,6 +47,7 @@ import { wideTurnsOnLegs, wideRing, sharedPoint, ringStartingAt, shallowestAlong
 import { SAME_WAY_DEG } from './turn-spots.js';
 import { corridorOf, distanceFrom, heldLine, heldLineEased, heldEaseSteps, farTurns, turnSooner, rangeAlong, lineOf, HELD_STEP_M, HELD_MAX_TURN_DEG, BESIDE_MAX_M } from './plan-held.js';
 import { distanceFromLines, heldGraph, FISHED_M } from './plan-held.js';
+import { sweepWaves, windRank, fromRamp, minuteOfDay, sweepWindSaid } from '../utils/sweep-wind.js';
 
 /**
  * An area is the water within this of the place a report names: 1.5 miles. It was 3/4 mile, and in front of Pinopolis
@@ -538,6 +539,11 @@ export function layAreas(o) {
   // actually fit the day?"
   const trollMph = fin(o.trollMph) && o.trollMph > 0 ? Number(o.trollMph) : TROLL_MPH;
   const budgetMin = Math.max(0, (Number(o.windowMin) || 0) - (Number(o.stopMin) || 0));
+  // THE HOUR'S WIND ON EACH SWEEP (12/29, sweep-wind.js): the forecast's hours and the shore to measure them against, both
+  // the caller's. With either missing the day is laid as before.
+  const windHours = Array.isArray(o.windByHour) && o.windByHour.length ? o.windByHour : null;
+  const shore = typeof o.rays === 'function' ? o.rays : null;
+  const launchMin = minuteOfDay(o.launchTime);
   const [lo, hi] = water[0] <= water[1] ? water : [water[1], water[0]];
   const lineA = Math.round((lo + hi) / 2);
   // The lines a loop may ride: the middle of the reports' water, then a steering band deeper and shallower inside it.
@@ -1949,9 +1955,20 @@ export function layAreas(o) {
    * loop that does not fit is passed for the nearest that does.
    * {laps, moves (the move before each loop, then the move home), usedMin, leftMin, distinct, hopMin, diversMin, upMin}.
    */
-  const lapsIn = (area, min) => {
+  // THE WAVES ON A SWEEP AT THE HOUR IT WOULD START (12/29): `startMin` is minutes after the launch. Null without the wind,
+  // the shore or a launch time. One cache of fetches a sweep, as the fetch depends on the wind's direction only.
+  const waveMemo = new WeakMap();
+  const wavesOf = (L, startMin) => {
+    if (!windHours || !shore || launchMin == null || !fin(startMin)) return null;
+    let cache = waveMemo.get(L);
+    if (!cache) waveMemo.set(L, cache = new Map());
+    return sweepWaves(lapLine(L), shore, windHours, launchMin + startMin, L.minutes, cache);
+  };
+  // 0 under his 1 ft for the time it is fished, else 1 (windRank()): a calm sweep before a rough one, else as laid.
+  const rankAt = (L, startMin) => windRank(wavesOf(L, startMin));
+  const lapsIn = (area, min, t0 = null) => {
     const loops = area.laps, nL = loops.length, E = area.entry;
-    const seq = [], moves = [];
+    const seq = [], moves = [], starts = [];
     let t = 0, at = -1;
     const from = (a) => (a < 0 ? E : loops[a].end);
     const hop = (a, j) => area.move(from(a), loops[j].start);
@@ -1967,6 +1984,10 @@ export function layAreas(o) {
       const arrive = brgOf(ramp, E);
       const outBrg = (L) => brgOf(L.legs[0].coords[0], L.legs[0].coords[1]);
       j0 = [...Array(nL).keys()].sort((x, y) => angDiff(outBrg(loops[x]), arrive) - angDiff(outBrg(loops[y]), arrive))[0];
+    } else if (area.sweeps && nL > 1 && t0 != null) {
+      // A DAY THAT STARTS AT THE RAMP (no run in to come round from) starts on the sweep the hour's wind allows (12/29): under
+      // his 1 ft first; as laid where they tie, so with no wind, a calm one or a wind on every sweep the day is as before.
+      j0 = [...Array(nL).keys()].sort((x, y) => rankAt(loops[x], t0 + hop(-1, x).minutes) - rankAt(loops[y], t0 + hop(-1, y).minutes) || x - y)[0];
     }
     const turnOrder = nL === 1 ? [0] : area.sweeps ? [...Array(nL).keys()].map((k) => (k + j0) % nL)
       : [...Array(nL).keys(), ...[...Array(nL).keys()].reverse()];
@@ -1980,7 +2001,11 @@ export function layAreas(o) {
         const ways = [...Array(nL).keys()].filter((x) => loops[x].sweep && loops[x].sweep.arm !== lastArm);
         if (ways.length) {
           const fishedN = (x) => seq.filter((L) => L === loops[x] || (L.cand && L.cand === loops[x].cand)).length;
-          j = ways.slice().sort((x, y) => fishedN(x) - fishedN(y) || x - y)[0];
+          // AND THE HOUR'S WIND FIRST (12/29, his "We can try it" to the far sweeps in the calm hours and the windy hours near
+          // the ramp): of that way's sweeps, one whose waves stay under his 1 ft for the time it is fished before one over it
+          // (windRank()). New water first after that, as before. Without the wind, as before.
+          const rank = (x) => (t0 == null ? 0 : rankAt(loops[x], t0 + t + hop(at, x).minutes));
+          j = ways.slice().sort((x, y) => rank(x) - rank(y) || fishedN(x) - fishedN(y) || x - y)[0];
         }
       }
       // A SWEEP TO NEW WATER NOT YET FISHED, TURNED SOONER TO FIT, before any sweep is gone round again (12/27: his "it makes
@@ -2031,7 +2056,11 @@ export function layAreas(o) {
     // home from where the day's last sweep actually ends (a sweep turned sooner ends short of its whole one's end)
     if (seq.length) { const mv = area.move(seq[seq.length - 1].end, E); t += mv.minutes; moves.push(mv); }
     const sum = (f) => Math.round(moves.reduce((a, x) => a + (f(x) || 0), 0));
-    return { laps: seq, moves, usedMin: Math.round(t), leftMin: Math.round(min - t), distinct: new Set(seq).size,
+    // when each sweep starts, minutes into the area: the moves and the sweeps before it, and its own move (moves[k] is the
+    // move before seq[k]; the last move is the one home)
+    let clockIn = 0;
+    seq.forEach((L, k) => { clockIn += (moves[k] ? moves[k].minutes : 0); starts.push(Math.round(clockIn)); clockIn += L.minutes; });
+    return { laps: seq, moves, starts, usedMin: Math.round(t), leftMin: Math.round(min - t), distinct: new Set(seq).size,
              hopMin: sum((x) => x.minutes), diversMin: sum((x) => x.kind === 'divers' && x.trolledMin),
              upMin: sum((x) => (x.kind === 'up' ? x.minutes : x.kind === 'divers' ? x.upMin : 0)),
              joinMin: sum((x) => x.kind === 'join' && x.minutes) };
@@ -2082,7 +2111,7 @@ export function layAreas(o) {
    * into and out of the moves too. lapsIn() counts each loop with its own far end turned; the turns between them give
    * back more (seamGain()), so the laps are laid again in the time they leave, and kept while they fit.
    */
-  const lapsFor = (area, min) => {
+  const lapsFor = (area, min, t0 = null) => {
     const realOf = (L) => {
       let back = 0, diversBack = 0;
       for (let x = 1; x < L.laps.length; x++) {
@@ -2093,7 +2122,7 @@ export function layAreas(o) {
     };
     let budget = min, best = null;
     for (let it = 0; it < 4; it++) {
-      const L = lapsIn(area, budget);
+      const L = lapsIn(area, budget, t0);
       if (!L.laps.length) return best || L;
       const real = realOf(L);
       if (real.used > min + 0.5) break;
@@ -2103,7 +2132,7 @@ export function layAreas(o) {
       if (slack < 1 || budget >= min + slack - 0.5) break;
       budget = min + slack;
     }
-    return best || lapsIn(area, min);
+    return best || lapsIn(area, min, t0);
   };
   const options = [];
   const optionOf = (parts, label) => {
@@ -2127,11 +2156,17 @@ export function layAreas(o) {
           t += tr;
         }
       } else {
-        const L = lapsFor(p.area, p.min);
+        // started at 	 minutes after the launch, so each sweep's hour is known (the wind on it, sweep-wind.js)
+        const L = lapsFor(p.area, p.min, t);
         if (!L.laps.length) ok = false;
         steps.push({ kind: 'area', at: clock(t), min: L.usedMin, area: p.area.key, laps: L.laps.length, distinct: L.distinct,
                      hopMin: L.hopMin, diversMin: L.diversMin, upMin: L.upMin, rods: p.area.pair ? p.area.pair.rods : [],
                      leftMin: L.leftMin, lapList: L.laps, moveList: L.moves,
+                     // each sweep's hour, its waves then and how far it takes him from the ramp (12/29, sweep-wind.js)
+                     lapWind: L.laps.map((lap, k) => {
+                       const s0 = t + ((L.starts && L.starts[k]) || 0);
+                       return { at: clock(s0), waves: wavesOf(lap, s0), ramp: fromRamp(lapLine(lap), ramp) };
+                     }),
                      givenBackMin: L.estMin != null ? Math.max(0, L.estMin - L.usedMin) : 0 });
         t += L.usedMin + L.leftMin;
       }
@@ -2170,7 +2205,8 @@ export function layAreas(o) {
       const inAreas = budgetMin - minutesFor(a1.run.upM, TRANSIT_MPH) - minutesFor(a1.run.trolledM, RUN_MPH)
         - acrossMin - a2.runMin;
       const half = inAreas / 2;
-      const first = lapsFor(a1, half);
+      // a1's sweeps start after the run out, so their hours are known (sweep-wind.js)
+      const first = lapsFor(a1, half, minutesFor(a1.run.upM, TRANSIT_MPH) + minutesFor(a1.run.trolledM, RUN_MPH));
       if (first.laps.length && inAreas - first.usedMin >= Math.min(...a2.laps.map((l) => l.minutes))) {
         const op = optionOf([{ kind: 'run', run: a1.run, to: a1.key }, { kind: 'area', area: a1, min: first.usedMin },
                              { kind: 'run', run: across, between: true, to: a2.key },
@@ -2405,7 +2441,11 @@ export function optionLines(day, op) {
           + `${spots ? `turning at your turn spot${spots === 1 ? '' : 's'}, ` : ''}${short ? 'the last one turned sooner to be in on time, ' : ''}`
           + `${hm(s.min - (s.diversMin || 0) - (s.upMin || 0))} on them; at each far end: same side, across, or farther; `
           + `passing where the lines went in: another pass, ${both ? 'the other way, ' : ''}or head in`
-          + (s.leftMin >= 5 ? `; ${hm(s.leftMin)} more is yours (less than a sweep)` : '');
+          + (s.leftMin >= 5 ? `; ${hm(s.leftMin)} more is yours (less than a sweep)` : '')
+          // EACH SWEEP AT ITS HOUR (12/29): how far out, how long back at his 4.7 mph, and the waves then. Only with a forecast.
+          + ((s.lapWind || []).some((w) => w && w.waves)
+            ? `. By the hour: ${s.lapWind.map((w, k) => sweepWindSaid(k + 1, w.at, w.waves, w.ramp)).join('; ')}`
+            : '');
       }
       return `${at}${a.name}: ${s.laps} loop${s.laps === 1 ? '' : 's'}`
         + `${s.distinct && s.distinct < s.laps ? ` (${s.distinct} different, then round again)` : s.laps > 1 ? ', each a different one' : ''}, `

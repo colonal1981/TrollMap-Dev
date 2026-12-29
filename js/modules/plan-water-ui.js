@@ -1577,7 +1577,16 @@ export async function trollForMe(opts = {}) {
       : !need && aimBand && arigMin
         ? `the slowest his ${arig.name} is trolled, and it still runs above the ${aimBand[0]}-${aimBand[1]} ft the fish are at on his longest line`
         : '';
+    // THE SHORE THE HOUR'S WIND IS MEASURED AGAINST (12/29, his "We can try it" to the far sweeps in the calm hours and the
+    // windy hours near the ramp): the water's own outline, read once a water, the same one Build the day measures each leg on.
+    // Without it the sweeps are laid as before.
+    if (T.raysKey !== T.r2Key) {
+      const bd = await packFetcher(CF_WORKER_URL)(`/${T.r2Key}/boundary.geojson`).catch(() => null);
+      T.rays = bd ? shoreRays(bd) : null;
+      if (bd) T.raysKey = T.r2Key;
+    }
     const lay = (withBait) => layAreas({
+      windByHour: T.windByHour, rays: T.rays,
       ramp: T.ramp, rampOut: pastTheDocks(T.ramp), daFeatures: T.daFeatures, koFeatures: T.koFeatures, shoreFeatures: T.shoreFeatures,
       offsetFt: T.offsetFt || 0, places, waterFt, fishFt: RA ? RA.fishFt : (rep && rep.fishFt) || null,
       windowMin: T.windowMin, stopMin: stopsWanted() * DEFAULT_STOP_MIN, cranks: runCrankbaits(TACKLE_INVENTORY), trollMph: T.layMph,
