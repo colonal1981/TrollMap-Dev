@@ -8,7 +8,7 @@ Checked end to end on 12/19: 18Dec26_Trip (TrollMap's recordings) gave the same 
 
     python -m unittest Scripts\\test_trip_reader.py
 """
-import json, os, sys, tempfile, unittest
+import json, math, os, sys, tempfile, unittest
 from datetime import date, datetime
 
 import numpy as np
@@ -465,6 +465,65 @@ class TestChop(unittest.TestCase):
             with open(os.path.join(tmp, 'phone', 'trollmap_autopilot_log_2026-12-30.txt'), 'w') as fh:
                 fh.write('10:00:00.000 HDG 200\n')
             self.assertIsNone(T.chop_summary(tmp, date(2026, 12, 30), [], 3.0, [].append))
+
+
+class TestPush(unittest.TestCase):
+    """12/29: the push the boat felt, from the throttle the speed hold needed against the way the boat went."""
+
+    @staticmethod
+    def day(legs, push=6.0, frm=240.0, t0=None):
+        """A pretend day: each leg (course, mph, seconds) straight, the hold's throttle 30 + 20 x mph + push x cos(course - frm)."""
+        t0 = t0 or datetime(2026, 12, 30, 10, 0, tzinfo=T.S.EASTERN).timestamp()
+        lat, lon, t, secs, lines = 33.2, -80.0, t0, [], []
+        for crs, mph, n in legs:
+            thr = 30 + 20 * mph + push * math.cos(math.radians(crs - frm))
+            for _ in range(n):
+                hm = datetime.fromtimestamp(t, T.S.EASTERN).strftime('%H:%M:%S.000')
+                lines.append(f'{hm} CRUISE {mph:.1f} gps {mph:.1f} thr {int(round(thr))}% go running moved {mph:.2f}')
+                secs.append([t, lat, lon, 30.0, mph])
+                m = mph / 2.23694
+                lat += m * math.cos(math.radians(crs)) / 110540
+                lon += m * math.sin(math.radians(crs)) / (111320 * math.cos(math.radians(lat)))
+                t += 1
+        return secs, lines
+
+    def run_day(self, secs, lines, wind=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'phone'))
+            with open(os.path.join(tmp, 'phone', 'trollmap_autopilot_log_2026-12-30.txt'), 'w') as fh:
+                fh.write('\n'.join(lines) + '\n')
+            said = []
+            return T.push_summary(tmp, date(2026, 12, 30), secs, 3.0, said.append, wind), said
+
+    def test_the_way_it_came_from_and_how_hard(self):
+        legs = [(c, 2.0, 240) for c in range(0, 360, 45)] + [(c, 1.7, 240) for c in range(0, 360, 45)]
+        secs, lines = self.day(legs)
+        wind = {'name': 'plan', 'model': 'NBM', 'by_hour': {10: [5.0, 240.0, 11.0]}, 'other': None}
+        pu, said = self.run_day(secs, lines, wind)
+        self.assertAlmostEqual(pu['throttle_per_mph'], 20, delta=2)
+        self.assertEqual([r[0] for r in pu['hours']], [10])
+        h = pu['hours'][0]
+        self.assertLess(abs(h[2] - 240), 10, h)
+        self.assertAlmostEqual(h[3], 12, delta=1.5)     # twice the 6: straight into it against straight with it
+        self.assertEqual(h[7:], [5.0, 240.0, 11.0])
+        self.assertTrue(any('pushed from the WSW' in s and "forecast WSW 5 mph, gusts 11" in s for s in said), said)
+
+    def test_no_read_going_one_way_or_turning(self):
+        secs, lines = self.day([(90, 2.0, 1800)])
+        pu, said = self.run_day(secs, lines)
+        self.assertEqual(pu['hours'], [])
+        self.assertEqual(pu['one_way_hours'], [10])
+        # the turns: legs of 20 s, every half-minute has a corner in it
+        secs, lines = self.day([(c, 2.0, 20) for c in list(range(0, 360, 45)) * 12])
+        pu, said = self.run_day(secs, lines)
+        self.assertLess(pu['stretches'], 20)
+
+    def test_nothing_without_the_hold(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'phone'))
+            with open(os.path.join(tmp, 'phone', 'trollmap_autopilot_log_2026-12-30.txt'), 'w') as fh:
+                fh.write('10:00:00.000 THR lever +4% motor ready\n')
+            self.assertIsNone(T.push_summary(tmp, date(2026, 12, 30), [], 3.0, [].append))
 
 
 class TestWaterRoute(unittest.TestCase):

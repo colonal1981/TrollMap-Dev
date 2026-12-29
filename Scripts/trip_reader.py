@@ -959,6 +959,178 @@ def water_route(pts):
     return {'cols': ['lon', 'lat', 'F', 't'], 'pts': out, 'warmest': hot, 'coolest': cold}
 
 
+# THE PUSH THE BOAT FELT (12/29, #2 of WHAT_WE_GET_AND_DONT_USE_YET). His 12/28: "Wind on the lakes has been higher than
+# forecast", and of reading it from the logs: "You can work on the wind push". With the speed held, the box gives the
+# motor what it takes to keep the boat at the set speed over the ground (CRUISE lines, about once a second), so into the
+# wind (or a current) it gives more and with it less. Over straight stretches at trolling speed, the throttle against the
+# way the boat went is a wave: thr = a0 + a1 x speed + b cos(course) + d sin(course). Its size is half the gap between
+# straight into it and straight with it, its peak the way it came from. Each hour needs the boat to have gone more than
+# one way. Set beside the wind the day's saved plan was laid with (its windByHour, the NBM). Not a wind meter: the
+# throttle says how hard the boat was pushed, not how fast the air moved, and it cannot tell wind from current.
+CRUISE_RX = re.compile(r'^(\d\d):(\d\d):(\d\d(?:\.\d+)?) CRUISE ([\d.]+) gps \S+ thr (\d+)% (go|wait) (\S+)')
+PUSH_WIN_S = 30          # mine: a stretch of 30 s; the box says its throttle about once a second
+PUSH_STRAIGHT = 0.95     # mine: the stretch's straight distance against its path; a turn is left out
+PUSH_HELD_MPH = 0.3      # mine: the boat within this of the set speed, so the hold was holding
+PUSH_THR_SPREAD = 20     # mine: the throttle within 20 points over the stretch (a gust or a weed tolerated)
+PUSH_MIN_HOUR = 8        # mine: stretches an hour
+PUSH_ONE_WAY_R = 0.85    # mine: an hour whose ways average to more than this (1 = all one way) is one way only
+
+
+def cruise_lines(folder, day):
+    """The box's speed hold that day, each once: [(t, set mph, throttle %, holding)], holding = 'go' and the motor running."""
+    seen = {}
+    for p in glob.glob(os.path.join(folder, 'phone', f'trollmap_autopilot_log_{day:%Y-%m-%d}*.txt')):
+        with open(p, encoding='utf-8', errors='replace') as fh:
+            for line in fh:
+                m = CRUISE_RX.match(line)
+                if not m:
+                    continue
+                g = m.groups()
+                local = datetime(day.year, day.month, day.day, int(g[0]), int(g[1]),
+                                 tzinfo=S.EASTERN) + timedelta(seconds=float(g[2]))
+                tt = round(local.timestamp(), 1)
+                seen[tt] = (tt, float(g[3]), float(g[4]), g[5] == 'go' and g[6] == 'running')
+    return [seen[k] for k in sorted(seen)]
+
+
+def push_stretches(cruise, secs, fish, slow_mph):
+    """The straight stretches at trolling speed with the hold holding: [(t, set, mph, throttle, course)]."""
+    if not cruise or not secs:
+        return []
+    C = np.array(cruise, float)
+    sx = np.array(sorted(secs), float)
+    out = []
+    b = np.floor(C[:, 0] / PUSH_WIN_S)
+    for k in np.unique(b):
+        c = C[b == k]
+        t0, t1 = k * PUSH_WIN_S, (k + 1) * PUSH_WIN_S
+        if len(c) < 15 or not np.all(c[:, 3] == 1) or len(np.unique(c[:, 1])) != 1:
+            continue
+        if not (S.DRIFT_MPH <= c[0, 1] < slow_mph) or c[:, 2].min() <= 1 or np.ptp(c[:, 2]) > PUSH_THR_SPREAD:
+            continue
+        if any(-60 <= t0 - f <= FISH_ROCK_S for f in fish):
+            continue
+        e = sx[(sx[:, 0] >= t0) & (sx[:, 0] < t1)]
+        e = e[np.isfinite(e[:, 1]) & np.isfinite(e[:, 2])]
+        if len(e) < 15 or e[-1, 0] - e[0, 0] < 10:
+            continue
+        x, y = S.metres(e[:, 1], e[:, 2], float(e[0, 1]))
+        path = float(np.hypot(np.diff(x), np.diff(y)).sum())
+        dx, dy = float(x[-1] - x[0]), float(y[-1] - y[0])
+        straight = float(np.hypot(dx, dy))
+        if path <= 0 or straight / path < PUSH_STRAIGHT:
+            continue
+        mph = straight / float(e[-1, 0] - e[0, 0]) * 2.23694
+        if abs(mph - c[0, 1]) > PUSH_HELD_MPH:
+            continue
+        out.append((float(t0), float(c[0, 1]), round(mph, 2), float(np.median(c[:, 2])),
+                    round(float(np.degrees(np.arctan2(dx, dy)) % 360), 1)))
+    return out
+
+
+def push_fit(W, a1=None):
+    """thr = a0 + a1 x mph + b cos + d sin over stretches W; with a1 given, only a0, b, d. {a1, push, pm, from, rms, n}."""
+    W = np.asarray(W, float)
+    v, T, c = W[:, 2], W[:, 3], np.radians(W[:, 4])
+    cols = [np.ones(len(W))] + ([v] if a1 is None else []) + [np.cos(c), np.sin(c)]
+    A = np.column_stack(cols)
+    y = T if a1 is None else T - a1 * v
+    co, *_ = np.linalg.lstsq(A, y, rcond=None)
+    res = y - A @ co
+    s2 = float(res @ res) / max(len(y) - A.shape[1], 1)
+    cov = s2 * np.linalg.pinv(A.T @ A)
+    ib = 2 if a1 is None else 1
+    bb, dd = float(co[ib]), float(co[ib + 1])
+    amp = float(np.hypot(bb, dd))
+    u = np.array([bb, dd]) / amp if amp > 0 else np.array([1.0, 0.0])
+    pm = float(np.sqrt(max(float(u @ cov[ib:ib + 2, ib:ib + 2] @ u), 0.0)))
+    return {'a1': float(co[1]) if a1 is None else float(a1), 'push': amp, 'pm': pm,
+            'from': float(np.degrees(np.arctan2(dd, bb)) % 360), 'rms': float(np.sqrt(s2)), 'n': len(y)}
+
+
+def plan_wind(day):
+    """The wind the day's saved plan was laid with: {name, model, by_hour {h: [mph, deg, gust]}, other} from the newest plan
+    saved for that date in the app's sync store, or None."""
+    lst = app_get('/sync/list-updates')
+    best = None
+    for item in (lst or {}).get('items') or []:
+        key = str(item.get('key') or '')
+        if not key.startswith('plan/') or item.get('deleted'):
+            continue
+        pl = app_get('/sync/item/' + key)
+        meta = (pl or {}).get('meta') or {}
+        if str(meta.get('date')) != day.isoformat():
+            continue
+        cond = ((pl.get('plan') or {}).get('conditions') or {})
+        wb = cond.get('windByHour') or []
+        if not wb:
+            continue
+        saved = str(pl.get('savedAt') or item.get('lastModified') or '')
+        if best is None or saved > best[0]:
+            best = (saved, {'name': str(meta.get('name') or key), 'model': str(cond.get('windModel') or ''),
+                            'by_hour': {int(w['hour']): [num(w.get('mph')), num(w.get('deg')), num(w.get('gustMph'))]
+                                        for w in wb if isinstance(w, dict) and w.get('hour') is not None},
+                            'other': cond.get('windOther') or None})
+    return best[1] if best else None
+
+
+COMPASS16 = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW']
+
+
+def compass(deg):
+    return COMPASS16[int(((deg % 360) + 11.25) // 22.5) % 16]
+
+
+def push_summary(folder, day, secs, slow_mph, say, wind=None):
+    """The push the boat felt, by the hour, beside the plan's wind. None without the speed hold's lines."""
+    cr = cruise_lines(folder, day)
+    if not cr:
+        return None
+    fish = [f['t'] for f in fish_presses(folder, day)]
+    W = push_stretches(cr, secs, fish, slow_mph)
+    say('')
+    say(f"THE PUSH THE BOAT FELT (the box's speed hold): {len(W)} straight half-minutes at trolling speed")
+    if len(W) < 20:
+        say('  too few to read.')
+        return {'stretches': len(W)}
+    day_fit = push_fit(W)
+    a1 = day_fit['a1']
+    out = {'stretches': len(W), 'throttle_per_mph': round(a1, 1),
+           'cols': ['hour', 'stretches', 'from_deg', 'more_into_pct', 'pm_pct', 'water_mph', 'set_mph', 'fc_mph', 'fc_deg', 'fc_gust'],
+           'hours': [], 'one_way_hours': []}
+    if wind:
+        out['plan'] = {'name': wind['name'], 'model': wind['model'], 'other': wind['other']}
+    hours = defaultdict(list)
+    for w in W:
+        hours[datetime.fromtimestamp(w[0], S.EASTERN).hour].append(w)
+    say(f"  the throttle it took: {a1:.0f}% more for each mph more (that day, at trolling speed)")
+    for h in sorted(hours):
+        q = np.array(hours[h], float)
+        cs = np.radians(q[:, 4])
+        R = float(np.hypot(np.cos(cs).mean(), np.sin(cs).mean()))
+        if len(q) < PUSH_MIN_HOUR or R > PUSH_ONE_WAY_R:
+            out['one_way_hours'].append(h)
+            continue
+        f = push_fit(q, a1)
+        fc = (wind or {}).get('by_hour', {}).get(h) if wind else None
+        row = [h, f['n'], int(round(f['from'])), round(2 * f['push'], 1), round(2 * f['pm'], 1),
+               round(f['push'] / a1, 2) if a1 > 0 else None, round(float(q[:, 1].mean()), 1),
+               fc[0] if fc else None, fc[1] if fc else None, fc[2] if fc else None]
+        out['hours'].append(row)
+        said = (f"; the plan's forecast {compass(fc[1])} {fc[0]:g} mph" + (f', gusts {fc[2]:g}' if fc[2] is not None else '')
+                if fc and fc[0] is not None and fc[1] is not None else '')
+        unclear = ' (not clear: the +- is half of it or more)' if row[4] >= row[3] / 2 else ''
+        say(f"  {h:02d}:00  pushed from the {compass(f['from'])} ({row[2]} deg): {row[3]:g}% more throttle straight into it "
+            f"than straight with it (+-{row[4]:g}){unclear}, {f['n']} stretches at {row[6]:g} mph{said}")
+    if out['one_way_hours']:
+        say('  one way only (no read): ' + ', '.join(f'{h:02d}:00' for h in out['one_way_hours']))
+    if wind and wind.get('other'):
+        o = wind['other']
+        say(f"  the plan also had {o.get('model', 'another model')}: {o.get('otherMph')} mph at {o.get('hour')}:00 where "
+            f"its own said {o.get('mph')}")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('folder')
@@ -1191,6 +1363,9 @@ def main():
         ch = chop_summary(folder, trip_day, secs, a.slow, say)   # 12/28: the chop he rode, when the log has it
         if ch:
             summary['chop'] = ch
+        pu = push_summary(folder, trip_day, secs, a.slow, say, plan_wind(trip_day))   # 12/29: the push the boat felt
+        if pu:
+            summary['push'] = pu
         near = ([{'lat': b.get('lat'), 'lon': b.get('lon'), 'why': f'bite {b["time"][:5]}'} for b in bites]
                 + [{'lat': g['lat'], 'lon': g['lon'],
                     'why': f'snag {datetime.fromtimestamp(g["t"], S.EASTERN).strftime("%H:%M")}'} for g in snags])
