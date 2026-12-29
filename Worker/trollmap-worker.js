@@ -6,7 +6,7 @@ import { CORS, JSON_HEADERS, TEXT_HEADERS, callLLM, isAuthorized, chartpackKey, 
 // Bump on every edit to this file. See ARCGIS_BUILD in core/arcgis.js.
 const WORKER_BUILD = 'worker-2026-08-07a';
 
-import { fetchDukeFlowArrivals, fetchDukeRivers, fetchDukeActiveRun, dukeRowForNames, LAKES, LAKEMONSTER_IDS, LAKE_CLARITY_PROFILES, RIVERS, lakeKeyFromName, fetchText, fetchUsgs, fetchLakeMonsterIntel, getLakeIntel, getLakeClarity } from './worker-data.js';
+import { fetchDukeFlowArrivals, fetchDukeRivers, fetchDukeActiveRun, LAKES, RIVERS, lakeKeyFromName, fetchUsgs, getLakeIntel, getLakeClarity } from './worker-data.js';
 import { SPECIES_MIDLANDS_SANTEE, SPECIES_UPSTATE, SPECIES_COASTAL_SALTWATER, SPECIES_ALL_TROLLMAP, MAX_BIOLOGICAL_LENGTH, PURE_SALTWATER, PURE_FRESHWATER, getSpeciesListForGps, checkBiologicalLength, checkEcologicalReality } from './worker-species.js';
 import { handleGisRoute, flagIsYes, hasText, ARCGIS_BUILD } from './core/arcgis.js';
 import { RAMP_SOURCES } from './core/ramp-sources.js';
@@ -2044,8 +2044,8 @@ var trollmap_worker_default = {
         if (!lakeName) return new Response(JSON.stringify({ error: "missing lake param" }), { status: 400, headers: JSON_HEADERS });
         const safeId = sanitizeLakeId(lakeName);
         const shortKey = lakeKeyFromName(lakeName);
-        // New clean structure: {slug}/boundary.geojson
-        // Fallback to old boundaries/ prefix for any files not yet migrated
+        // {slug}/boundary.geojson, under the three names a lake's pack may be filed by (the old boundaries/ prefix
+        // is gone; DELETION_TAB, 12/29)
         const candidates = [
           `${safeId}/boundary.geojson`,
           `${shortKey}/boundary.geojson`,

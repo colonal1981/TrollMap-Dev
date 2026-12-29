@@ -13,7 +13,6 @@ var CORS = {
 };
 var JSON_HEADERS = { ...CORS, "Content-Type": "application/json" };
 var TEXT_HEADERS = { ...CORS, "Content-Type": "text/plain; charset=utf-8" };
-var SYNC_TOKEN = "";
 
 // ─── LLM Provider Abstraction (Groq → OpenRouter → Cerebras fallback) ──────────────────
 // Updated 2026-07-11: Fix deprecation fallout.
@@ -679,7 +678,8 @@ function stopOnRefusal(e, provider, modelId, opts, busy) {
   return !!(kind === "minute" && opts && opts.waitOnRateRefusal);
 }
 async function isAuthorized(request, env) {
-  const want = env && env.SYNC_TOKEN || typeof SYNC_TOKEN !== "undefined" && SYNC_TOKEN || null;
+  // the Worker's secret only (a module-level SYNC_TOKEN, always "", was dropped 12/29: DELETION_TAB)
+  const want = env && env.SYNC_TOKEN || null;
   if (!want) return false;
   const got = request.headers.get("X-Sync-Token");
   return got === want;
