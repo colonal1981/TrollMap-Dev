@@ -47,7 +47,7 @@ import { wideTurnsOnLegs, wideRing, sharedPoint, ringStartingAt, shallowestAlong
 import { SAME_WAY_DEG } from './turn-spots.js';
 import { corridorOf, distanceFrom, heldLine, heldLineEased, heldEaseSteps, farTurns, turnSooner, rangeAlong, lineOf, HELD_STEP_M, HELD_MAX_TURN_DEG, BESIDE_MAX_M } from './plan-held.js';
 import { distanceFromLines, heldGraph, FISHED_M } from './plan-held.js';
-import { sweepWaves, windRank, fromRamp, minuteOfDay, sweepWindSaid } from '../utils/sweep-wind.js';
+import { sweepWaves, windRank, fromRamp, minuteOfDay, sweepWindSaid, quitSaid, windEndSaid } from '../utils/sweep-wind.js';
 
 /**
  * An area is the water within this of the place a report names: 1.5 miles. It was 3/4 mile, and in front of Pinopolis
@@ -1991,6 +1991,22 @@ export function layAreas(o) {
     }
     const turnOrder = nL === 1 ? [0] : area.sweeps ? [...Array(nL).keys()].map((k) => (k + j0) % nL)
       : [...Array(nL).keys(), ...[...Array(nL).keys()].reverse()];
+    // the day's end for the wind, and the sweeps turned sooner for it (12/29, quitsOn())
+    let windEnd = null;
+    const forWind = new Set();
+    // true when loop j, started now, runs into the hour he would have quit: then, where a sweep turned sooner fits before
+    // that hour (and inside the time left), it is the day's last; the end is kept either way.
+    const quitsOn = (j) => {
+      const mv = hop(at, j), s0 = t0 + t + mv.minutes, w = wavesOf(loops[j], s0);
+      if (!w || !w.quit) return false;
+      const room = Math.min((w.quitHour * 60 - launchMin) - s0, min - t - mv.minutes - home(j).minutes);
+      // a minute short of the hour, so the sweep is in before that hour's wind (the forecast's hours run :00 to :59)
+      const sh = room > 1 && loops[j].cand ? shortSweep(loops[j], room - 1) : null;
+      const shW = sh ? wavesOf(sh, s0) : null;
+      if (sh && !(shW && shW.quit)) { t += mv.minutes + sh.minutes; moves.push(mv); seq.push(sh); at = j; forWind.add(sh); }
+      windEnd = { atRel: t, waves: w };
+      return true;
+    };
     for (let k = 0; k < 400; k++) {
       let j = turnOrder[k % turnOrder.length];
       // ONE WAY, THEN THE OTHER, ALWAYS (11/30; since 12/27 a way may have more than one sweep): the next sweep goes the
@@ -2007,6 +2023,20 @@ export function layAreas(o) {
           const rank = (x) => (t0 == null ? 0 : rankAt(loops[x], t0 + t + hop(at, x).minutes));
           j = ways.slice().sort((x, y) => rank(x) - rank(y) || fishedN(x) - fishedN(y) || x - y)[0];
         }
+      }
+      // HE HAS QUIT BY THEN (12/29): "If the waves are over 1 ft I have already called it quits and started back to the
+      // ramp", and "If I see steady white caps I have already quit and am trying to get off the water. I'm not fishing
+      // anymore lol". A sweep that runs into the hour the waves on it reach his 1 ft (quitFor()) is
+      // turned sooner to be back before it where one fits; either way the day ends there. Not while another sweep he may
+      // fish next (the other way from the last; after a run in, the first the way it came in) stays under it and fits.
+      if (t0 != null && rankAt(loops[j], t0 + t + hop(at, j).minutes)) {
+        const lastArm = seq.length && seq[seq.length - 1].sweep ? seq[seq.length - 1].sweep.arm : null;
+        const armOk = (x) => !area.sweeps || !loops[x].sweep || (seq.length ? loops[x].sweep.arm !== lastArm
+          : !ranIn || (loops[j].sweep && loops[x].sweep.arm === loops[j].sweep.arm));
+        const timesIn = (x) => seq.filter((L) => L === loops[x] || (L.cand && L.cand === loops[x].cand)).length;
+        const calm = [...Array(nL).keys()].filter((x) => x !== j && armOk(x) && fits(x) && !rankAt(loops[x], t0 + t + hop(at, x).minutes));
+        if (calm.length) j = calm.sort((x, y) => timesIn(x) - timesIn(y) || hop(at, x).minutes - hop(at, y).minutes)[0];
+        else if (quitsOn(j)) break;
       }
       // A SWEEP TO NEW WATER NOT YET FISHED, TURNED SOONER TO FIT, before any sweep is gone round again (12/27: his "it makes
       // 0 sense to repeat water"); the day's other sweeps are tried after it as before
@@ -2027,7 +2057,10 @@ export function layAreas(o) {
           if (sh) { t += mv.minutes + sh.minutes; moves.push(mv); seq.push(sh); at = j; }
           break;
         }
-        j = ok.sort((x, y) => hop(at, x).minutes - hop(at, y).minutes)[0];
+        // nearest first, one under his 1 ft before one over it (12/29)
+        const calmFirst = (x) => (t0 == null ? 0 : rankAt(loops[x], t0 + t + hop(at, x).minutes));
+        j = ok.sort((x, y) => calmFirst(x) - calmFirst(y) || hop(at, x).minutes - hop(at, y).minutes)[0];
+        if (t0 != null && quitsOn(j)) break;
       }
       const mv = hop(at, j);
       t += mv.minutes + loops[j].minutes;
@@ -2046,7 +2079,9 @@ export function layAreas(o) {
         const j = loops.findIndex((L) => L.sweep && L.sweep.arm !== lastArm && endsHome(L));
         const mv = j >= 0 ? hop(at, j) : null;
         const sh = mv ? (fits(j) ? loops[j] : shortSweep(loops[j], min - t - mv.minutes - home(j).minutes)) : null;
-        if (sh) { t += mv.minutes + sh.minutes; moves.push(mv); seq.push(sh); at = j; break; }
+        // after the day has ended for the wind, never one more into it (12/29): the last comes off instead
+        const intoWind = sh && windEnd && (wavesOf(sh, t0 + t + mv.minutes) || {}).quit;
+        if (sh && !intoWind) { t += mv.minutes + sh.minutes; moves.push(mv); seq.push(sh); at = j; break; }
         const gone = seq.pop(), mvGone = moves.pop();
         t -= gone.minutes + mvGone.minutes;
         at = seq.length ? loops.indexOf(seq[seq.length - 1]) : -1;
@@ -2060,7 +2095,8 @@ export function layAreas(o) {
     // move before seq[k]; the last move is the one home)
     let clockIn = 0;
     seq.forEach((L, k) => { clockIn += (moves[k] ? moves[k].minutes : 0); starts.push(Math.round(clockIn)); clockIn += L.minutes; });
-    return { laps: seq, moves, starts, usedMin: Math.round(t), leftMin: Math.round(min - t), distinct: new Set(seq).size,
+    return { laps: seq, moves, starts, windEnd, forWind: seq.map((L) => forWind.has(L)),
+             usedMin: Math.round(t), leftMin: Math.round(min - t), distinct: new Set(seq).size,
              hopMin: sum((x) => x.minutes), diversMin: sum((x) => x.kind === 'divers' && x.trolledMin),
              upMin: sum((x) => (x.kind === 'up' ? x.minutes : x.kind === 'divers' ? x.upMin : 0)),
              joinMin: sum((x) => x.kind === 'join' && x.minutes) };
@@ -2114,11 +2150,14 @@ export function layAreas(o) {
   const lapsFor = (area, min, t0 = null) => {
     const realOf = (L) => {
       let back = 0, diversBack = 0;
+      // each sweep starts the sooner by what the turns onto it and before it give back (12/29: its hour, sweep-wind.js)
+      const starts = L.starts ? [L.starts[0]] : null;
       for (let x = 1; x < L.laps.length; x++) {
         const g = seamGain(L.laps[x - 1], L.moves[x], L.laps[x]);
         back += g.min; diversBack += g.diversMin;
+        if (starts) starts.push(L.starts[x] - back);
       }
-      return { used: L.usedMin - back, diversMin: Math.max(0, L.diversMin - diversBack), upMin: L.upMin };
+      return { used: L.usedMin - back, diversMin: Math.max(0, L.diversMin - diversBack), upMin: L.upMin, starts };
     };
     let budget = min, best = null;
     for (let it = 0; it < 4; it++) {
@@ -2126,7 +2165,7 @@ export function layAreas(o) {
       if (!L.laps.length) return best || L;
       const real = realOf(L);
       if (real.used > min + 0.5) break;
-      best = { ...L, usedMin: Math.round(real.used), leftMin: Math.round(min - real.used),
+      best = { ...L, starts: real.starts, usedMin: Math.round(real.used), leftMin: Math.round(min - real.used),
                diversMin: Math.round(real.diversMin), upMin: Math.round(real.upMin), estMin: L.usedMin };
       const slack = L.usedMin - real.used;
       if (slack < 1 || budget >= min + slack - 0.5) break;
@@ -2135,6 +2174,7 @@ export function layAreas(o) {
     return best || lapsIn(area, min, t0);
   };
   const options = [];
+  let windAtStart = null;
   const optionOf = (parts, label) => {
     // parts: [{kind:'run', run, reversed?, from, to}, {kind:'area', area, min}]
     let t = 0;
@@ -2158,17 +2198,27 @@ export function layAreas(o) {
       } else {
         // started at 	 minutes after the launch, so each sweep's hour is known (the wind on it, sweep-wind.js)
         const L = lapsFor(p.area, p.min, t);
-        if (!L.laps.length) ok = false;
+        if (!L.laps.length) {
+          ok = false;
+          // nothing laid because he would have quit before the first sweep (12/29): kept to say why, if no day is laid
+          if (L.windEnd && !windAtStart) windAtStart = { area: p.area, waves: L.windEnd.waves, at: clock(t), rel: t };
+        }
         steps.push({ kind: 'area', at: clock(t), min: L.usedMin, area: p.area.key, laps: L.laps.length, distinct: L.distinct,
                      hopMin: L.hopMin, diversMin: L.diversMin, upMin: L.upMin, rods: p.area.pair ? p.area.pair.rods : [],
                      leftMin: L.leftMin, lapList: L.laps, moveList: L.moves,
                      // each sweep's hour, its waves then and how far it takes him from the ramp (12/29, sweep-wind.js)
                      lapWind: L.laps.map((lap, k) => {
                        const s0 = t + ((L.starts && L.starts[k]) || 0);
-                       return { at: clock(s0), waves: wavesOf(lap, s0), ramp: fromRamp(lapLine(lap), ramp) };
+                       return { at: clock(s0), waves: wavesOf(lap, s0), ramp: fromRamp(lapLine(lap), ramp),
+                                ...(L.forWind && L.forWind[k] ? { forWind: true } : {}) };
                      }),
+                     // where the day ends for the wind (12/29, lapsIn() quitsOn()): when, and what he would be quitting on
+                     windEnd: L.windEnd ? { at: clock(t + L.usedMin), waves: L.windEnd.waves } : null,
                      givenBackMin: L.estMin != null ? Math.max(0, L.estMin - L.usedMin) : 0 });
-        t += L.usedMin + L.leftMin;
+        // ENDED FOR THE WIND, he heads in then: the time it leaves is not spent out there (12/29)
+        t += L.usedMin + (L.windEnd ? 0 : L.leftMin);
+        // and a second area after it is not fished (the day of two is laid only where the first fishes through)
+        if (L.windEnd && parts.slice(parts.indexOf(p) + 1).some((q) => q.kind === 'area')) ok = false;
       }
     }
     if (!ok) return null;
@@ -2207,7 +2257,8 @@ export function layAreas(o) {
       const half = inAreas / 2;
       // a1's sweeps start after the run out, so their hours are known (sweep-wind.js)
       const first = lapsFor(a1, half, minutesFor(a1.run.upM, TRANSIT_MPH) + minutesFor(a1.run.trolledM, RUN_MPH));
-      if (first.laps.length && inAreas - first.usedMin >= Math.min(...a2.laps.map((l) => l.minutes))) {
+      // a day that ends for the wind in the first area is not a day of two (12/29): he heads in from there, as its own day does
+      if (first.laps.length && !first.windEnd && inAreas - first.usedMin >= Math.min(...a2.laps.map((l) => l.minutes))) {
         const op = optionOf([{ kind: 'run', run: a1.run, to: a1.key }, { kind: 'area', area: a1, min: first.usedMin },
                              { kind: 'run', run: across, between: true, to: a2.key },
                              { kind: 'area', area: a2, min: inAreas - first.usedMin },
@@ -2216,7 +2267,21 @@ export function layAreas(o) {
       }
     }
   }
+  // NO DAY, BECAUSE HE WOULD NOT BE FISHING (12/29): the water within reach already rough when the first sweep would start.
+  // Said, with the first hour the forecast has it calm enough on the same water, rather than a day he would not fish.
+  let windError = null;
+  if (!options.length && windAtStart) {
+    const a = windAtStart.area;
+    let calmAt = null;
+    for (let rel = Math.ceil((launchMin + windAtStart.rel) / 60) * 60 - launchMin; rel < budgetMin && !calmAt; rel += 60) {
+      if (a.laps.some((L) => { const w = wavesOf(L, rel); return w && !w.quit; })) calmAt = clock(rel);
+    }
+    windError = `at ${windAtStart.at} the water within reach would already have ${quitSaid(windAtStart.waves)}, and by your `
+      + `word you would not be fishing ("If the waves are over 1 ft I have already called it quits and started back to the ramp")`
+      + (calmAt ? `; the forecast has the waves there under 1 ft from ${calmAt}` : '; the forecast has them no lower in your hours');
+  }
   const day = {
+    ...(windError ? { error: windError } : {}),
     areas: areas.map(({ E, move, ...a }) => a), left, options, lineFt: lineA, lines: [...new Set(areas.flatMap((a) => a.laps.map((l) => l.lineFt)))].sort((a, b) => a - b),
     waterFt: [lo, hi], fishFt, radiusM: R, budgetMin: Math.round(budgetMin), coveCrossesShore, ramp, steerFt: steer,
   };
@@ -2430,22 +2495,26 @@ export function optionLines(day, op) {
           + `${sw.backRangeFt[0]}-${sw.backRangeFt[1]} ft, never over water under ${sw.floorFt} ft${overSpotSaid(a.laps)}`
           + (sw.floorBait ? ` (your ${sw.floorBait} runs to ${sw.floorFt} ft)` : '') : '';
         const spots = (a.laps || []).filter((l) => l.sweep && l.sweep.turnSpot).length;
-        const short = (s.lapList || []).some((l) => l.sweep && l.sweep.short);
+        // turned sooner for the time left, not the one turned sooner for the wind (said in its own words below)
+        const short = (s.lapList || []).some((l, k) => l.sweep && l.sweep.short && !(s.lapWind && s.lapWind[k] && s.lapWind[k].forWind));
         // where no sweep could be laid the other way, it says so rather than "one way then the other"
         const both = new Set((a.laps || []).map((l) => l.sweep && l.sweep.arm).filter(Boolean)).size > 1;
         // how many of the day's sweeps go to water the first ones did not troll (sweepsFrom(), 12/27)
         const freshN = new Set((s.lapList || []).filter((l) => l.sweep && l.sweep.fresh).map((l) => `${l.sweep.arm}${l.sweep.fresh}`)).size;
         return `${at}${a.name}: ${s.laps} sweep${s.laps === 1 ? '' : 's'} from where ${a.linesIn ? 'you put the lines in' : 'the lines go in'}, `
-          + `${both ? 'one way then the other' : 'the same way each time (none could be laid the other way from there)'}`
+          // (one sweep alone, the day ended for the wind after it, goes one way: nothing to say of the other)
+          + `${s.windEnd && s.laps === 1 ? 'out and back' : both ? 'one way then the other' : 'the same way each time (none could be laid the other way from there)'}`
           + `${freshN ? `, ${freshN} of them to new water` : ''}${held}, `
           + `${spots ? `turning at your turn spot${spots === 1 ? '' : 's'}, ` : ''}${short ? 'the last one turned sooner to be in on time, ' : ''}`
           + `${hm(s.min - (s.diversMin || 0) - (s.upMin || 0))} on them; at each far end: same side, across, or farther; `
           + `passing where the lines went in: another pass, ${both ? 'the other way, ' : ''}or head in`
-          + (s.leftMin >= 5 ? `; ${hm(s.leftMin)} more is yours (less than a sweep)` : '')
+          + (s.windEnd ? '' : s.leftMin >= 5 ? `; ${hm(s.leftMin)} more is yours (less than a sweep)` : '')
           // EACH SWEEP AT ITS HOUR (12/29): how far out, how long back at his 4.7 mph, and the waves then. Only with a forecast.
           + ((s.lapWind || []).some((w) => w && w.waves)
-            ? `. By the hour: ${s.lapWind.map((w, k) => sweepWindSaid(k + 1, w.at, w.waves, w.ramp)).join('; ')}`
-            : '');
+            ? `. By the hour: ${s.lapWind.map((w, k) => sweepWindSaid(k + 1, w.at, w.waves, w.ramp, { forWind: !!w.forWind })).join('; ')}`
+            : '')
+          // THE DAY ENDS FOR THE WIND (12/29): when, and why, in his words
+          + (s.windEnd ? `. ${windEndSaid(s.windEnd)}` : '');
       }
       return `${at}${a.name}: ${s.laps} loop${s.laps === 1 ? '' : 's'}`
         + `${s.distinct && s.distinct < s.laps ? ` (${s.distinct} different, then round again)` : s.laps > 1 ? ', each a different one' : ''}, `
