@@ -1386,7 +1386,15 @@ export function layAreas(o) {
     // by his spot the floor was let down: what is really under each way, the turn with it
     if (pre.over) for (const l of legs) l.held.shallowestFt = rangeAlong(l.coords, { rangeFt: heldRange, depthAt: C.depthAt }).shallowestFt;
     const m = out.lengthM + backLeg.lengthM;
-    const wideM = Math.round(wideTurns(legs).legs.reduce((a, l) => a + l.lengthM, 0));
+    const wide = wideTurns(legs);
+    // NO WIDE TURN AT THE FAR END IS NO FAR END (12/30, lap 2 on Moultrie): no half circle of his held there (`ft`), the way
+    // back was laid from the far end itself, and no wide turn fitted there either, so the box turned about 193 degrees
+    // with the lines out. His 11/28: "180 degree turns are a lost or tangled bait... the only time i would turn that sharp
+    // is if the rods are reeled in... otherwise big wide turns always"; 12/24: "i would rather drop that second sweep then
+    // turn where it tried to turn me". So that far end is not laid (within 100 m of it along the line: mine, a turn's
+    // own width and then some).
+    if (!ft && (wide.linesIn || []).some((t) => Math.abs(Number(t.atM) - out.lengthM) <= 100)) return null;
+    const wideM = Math.round(wide.legs.reduce((a, l) => a + l.lengthM, 0));
     return { lineFt: c.lineFt, legs, m: wideM, laidM: m, start: out.coords[0], end: back.coords[back.coords.length - 1],
              minutes: Math.round(minutesFor(wideM, trollMph)), structure: 0, held: true, ...(overFish ? { overFish } : {}) };
   };
