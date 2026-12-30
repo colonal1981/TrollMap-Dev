@@ -18,7 +18,8 @@
  * (lure-knowledge.js, the same the plan and the PC's baits_vs_fish.mjs use) at the boat's speed when the fish came in:
  * a crankbait at its depth (his own reading where he gave one), a bait whose depth is the line out on the plan's line
  * out, or his most (120 ft) where the plan gives none. Never under the bottom. The line out is what the plan said, not a
- * measurement: his line out is his guess.
+ * measurement: his line out is his guess. Since 12/30 each bait as the plan rigged it (asRigged()): on the spreader with
+ * its weight, behind an inline weight, behind his diver.
  *
  * THE GAP is in feet, above or below, not graded: the newest fish, and the middle half of the last 15 minutes' fish.
  * Under 0.75 mph (the PC's line for not trolling: a drift, a fish on) the baits are not where they run, so it gives the
@@ -27,6 +28,8 @@
 import { lureByName } from '../data/tackle-inventory.js';
 import { depthWindow, isLeadControlled } from '../data/lure-knowledge.js';
 import { FISHING_STYLE } from '../data/fishing-style-profile.js';
+import { asRigged } from './as-rigged.js';
+import { ozFromLabel } from './oz.js';
 
 export const MOST_LINE_FT = FISHING_STYLE.rigging?.maxLeadFt ?? 120;
 export const TROLLING_MPH = 0.75;     // the PC's drift line (trip_reader.py DRIFT_MPH, baits_vs_fish.mjs)
@@ -64,22 +67,39 @@ export function rodsFromSpread(spread) {
   return oneALure(Array.isArray(spread) ? spread : [], 'spread');
 }
 
+/**
+ * What pulls a row's bait (12/30): his diver, his spreader, an inline weight, the head on a paddle tail. A plan's own rows
+ * carry the weights as numbers; one saved to a file has them as the card prints them ("1oz"), read back by ozFromLabel().
+ */
+function rigOf(r) {
+  const n = (v, label) => (Number(v) > 0 ? Number(v) : ozFromLabel(label));
+  const inline = n(r.inlineWeightOz, r.inlineWeight), head = n(r.jigheadOz, r.jigWeight);
+  return { ...(r.diver ? { diver: true } : {}), ...(r.spreader ? { spreader: true } : {}),
+           ...(inline != null ? { inlineWeightOz: inline } : {}), ...(head != null ? { jigheadOz: head } : {}) };
+}
+
 function oneALure(rows, from) {
   const by = new Map();
   for (const r of rows) {
     if (!r || !r.lure) continue;
-    if (!by.has(r.lure)) by.set(r.lure, []);
-    if (Number(r.lead) > 0) by.get(r.lure).push(Number(r.lead));   // a lead of 0 is a plan that could not place it
+    const rig = rigOf(r), key = `${r.lure}|${JSON.stringify(rig)}`;   // the same bait on another rig is another bait
+    if (!by.has(key)) by.set(key, { lure: r.lure, rig, leads: [] });
+    if (Number(r.lead) > 0) by.get(key).leads.push(Number(r.lead));   // a lead of 0 is a plan that could not place it
   }
-  return [...by].map(([lure, leads]) => ({ lure, leadFt: leads.length ? Math.round(q(leads, 0.5)) : null, from }));
+  return [...by.values()].map(({ lure, rig, leads }) => ({ lure, leadFt: leads.length ? Math.round(q(leads, 0.5)) : null, ...rig, from }));
 }
 
-/** Where a rod's bait runs at mph over this bottom: {lure, leadFt (a bait whose depth is the line), lo, hi, onBottom}. */
+/**
+ * Where a rod's bait runs at mph over this bottom: {lure, leadFt (a bait whose depth is the line), lo, hi, onBottom}. The
+ * bait as rigged (asRigged()): behind the diver, on the spreader with its weight, behind an inline weight.
+ */
 export function baitAt(rod, mph, bottomFt) {
   const lure = lureByName(rod && rod.lure);
   if (!lure || !(mph >= TROLLING_MPH)) return null;
-  const lead = isLeadControlled(lure) ? (rod.leadFt ?? MOST_LINE_FT) : null;
-  const w = depthWindow(lure, lead != null ? { speedMph: mph, leadFt: lead } : { speedMph: mph });
+  const rigged = asRigged(lure, rod);
+  const byLine = isLeadControlled(lure) || !!(rigged.diver && typeof rigged.diver === 'object');
+  const lead = byLine ? (rod.leadFt ?? MOST_LINE_FT) : null;
+  const w = depthWindow(rigged, lead != null ? { speedMph: mph, leadFt: lead } : { speedMph: mph });
   if (!(fin(w.min) && fin(w.max))) return null;
   const floor = fin(bottomFt) && bottomFt > 0 ? bottomFt : Infinity;
   return { lure: rod.lure, leadFt: lead, lo: r1(Math.min(w.min, floor)), hi: r1(Math.min(w.max, floor)), onBottom: w.max >= floor };
@@ -110,23 +130,40 @@ export function addArch(ev, { mph = null, rods = [] } = {}, now = Date.now()) {
 export function arches() { return F.list.slice(); }
 export function _resetArchesForTest() { F.list = []; }
 
-const ftSay = (v) => `${Math.abs(v) < 10 ? r1(Math.abs(v)) : Math.round(Math.abs(v))} ft`;
+// The dock says whole feet (12/30); a gap there is at least 1 ft, as 0 would read as "in them". The day log keeps tenths.
+const whole = (v) => Math.max(1, Math.round(Math.abs(v)));
+const ftSay = (v, dock) => `${dock ? whole(v) : Math.abs(v) < 10 ? r1(Math.abs(v)) : Math.round(Math.abs(v))} ft`;
 const range = (lo, hi) => (lo === hi ? `${lo}` : `${lo}-${hi}`);
 const baitName = (b) => `${b.lure}${b.leadFt != null ? ` on ${b.leadFt} ft` : ''}`;
 
-/** A bait against one fish: "4.5 ft above it", "3 ft below it", "at its depth". */
-export function againstOne(b, z) {
-  if (z > b.hi) return `${ftSay(z - b.hi)} above it`;
-  if (z < b.lo) return `${ftSay(b.lo - z)} below it`;
+/** A bait against one fish: "4.5 ft above it" (the dock's "5 ft above it"), "3 ft below it", "at its depth". */
+export function againstOne(b, z, { dock = false } = {}) {
+  if (z > b.hi) return `${ftSay(z - b.hi, dock)} above it`;
+  if (z < b.lo) return `${ftSay(b.lo - z, dock)} below it`;
   return 'at its depth';
 }
 
-/** A bait against the middle half of the fish: "4-9 ft above them", "2-6 ft below them", "in among them". */
+/** A bait against the middle half of the fish, in whole feet: "4-9 ft above them", "2-6 ft below them", "in them". */
 export function againstHalf(b, half) {
   const [a, c] = gapFt([b.lo, b.hi], half);
-  if (a > 0) return `${range(a, c)} ft above them`;
-  if (a < 0) return `${range(-a, -c)} ft below them`;
-  return 'in among them';
+  if (a > 0) return `${range(whole(a), whole(c))} ft above them`;
+  if (a < 0) return `${range(whole(a), whole(c))} ft below them`;
+  return 'in them';
+}
+
+/**
+ * A bait as the dock says it (12/30, his "Not sure this is easy enough to read"): "A-rig", "Bucktail", "Spoon"; else its
+ * name without the maker, the weight or what is in brackets ("Ultra Diver Shad 80", "Deep Hit Stick 12", "Super Pogy").
+ * The makers are the ones on his own baits' names (tackle-inventory.js).
+ */
+const SAID_AS = Object.freeze({ umbrella_rig: 'A-rig', bucktail: 'Bucktail', flutter_spoon: 'Spoon' });
+const MAKERS = /^(?:Berkley|Bomber|Freedom Tackle|Rapala|Bandit|Bass Pro|Googan Squad|Salmo|Cotton Cordell|Yo-Zuri|Nichols|L\.B\. Huntington|Strike King|PROBEROS|P-Line|SPRO|XFISHMAN|Offshore Angler|Worden's|Luhr-Jensen)\s+/;
+export function baitShort(name) {
+  const l = lureByName(name);
+  if (l && SAID_AS[l.type]) return SAID_AS[l.type];
+  const s = String(name || '').split(/ \u2013 | \(/)[0]
+    .replace(/\s*\b\d+(?:-\d+\/\d+|\/\d+|\.\d+)?oz\b/gi, '').replace(MAKERS, '').trim();
+  return s || String(name || '');
 }
 
 /** The day log's line for one fish: "ARCH 24.5 ft over 31.2 ft at 2.1 mph: Hit Stick 12 17-20 ft, 4.5 ft above it; ...". */
@@ -141,20 +178,31 @@ const clock = (t) => { const d = new Date(t); return `${d.getHours()}:${String(d
 const ago = (ms) => (ms < 90000 ? `${Math.max(1, Math.round(ms / 1000))} s ago` : `${Math.round(ms / 60000)} min ago`);
 
 /**
- * The dock's two lines: the newest fish and the last 15 minutes'; then where each bait was against them. [] when there
- * is nothing to say and the app is not reading them (an app before 1.12, or no picture coming in).
+ * The dock's lines (12/30, his "Not sure this is easy enough to read", and "Yeah" to the layout put to him): the fish
+ * first, then a line a bait, each with its depth first and the rest after " · ", in whole feet.
+ *   Fish 29-36 ft · 7 in 15 min · last one 32 ft over 57 ft, 1 min ago     (the middle half of the last 15 minutes')
+ *   A-rig 26-30 ft · in them · 120 ft back
+ * With fewer than 3 fish the newest is what the baits are set against: "Fish 32 ft · 2 in 15 min · over 57 ft, 1 min
+ * ago". [] when there is nothing to say and the app is not reading them (an app before 1.12, or no picture coming in).
  */
 export function archLines(reading, now = Date.now(), list = F.list) {
   const last = list[list.length - 1];
-  if (!last) return reading ? ['🐟 Fish by the arch: none yet (each comes about a minute after the boat goes over it)'] : [];
+  if (!last) return reading ? ['Fish: none yet · each shows about a minute after the boat goes over it'] : [];
   const recent = list.filter((a) => now - a.t <= RECENT_MIN * 60000);
-  if (!recent.length) return [`🐟 No arch in the last ${RECENT_MIN} min (the last at ${last.z} ft, ${clock(last.t)})`];
+  if (!recent.length) return [`No fish in ${RECENT_MIN} min · the last ${Math.round(last.z)} ft at ${clock(last.t)}`];
   const zs = recent.map((a) => a.z);
   const half = recent.length >= MIN_FOR_HALF ? [r1(q(zs, 0.25)), r1(q(zs, 0.5)), r1(q(zs, 0.75))] : null;
-  const head = `🐟 Fish at ${last.z} ft${last.bottom != null ? ` over ${Math.round(last.bottom)} ft` : ''}, ${ago(now - last.t)}`
-    + ` · ${RECENT_MIN} min: ${recent.length}${half ? `, middle half ${range(half[0], half[2])} ft` : ''}`;
+  const over = last.bottom != null ? `over ${Math.round(last.bottom)} ft, ` : '';
+  const head = half
+    ? `Fish ${range(Math.round(half[0]), Math.round(half[2]))} ft · ${recent.length} in ${RECENT_MIN} min · last one ${Math.round(last.z)} ft ${over}${ago(now - last.t)}`
+    : `Fish ${Math.round(last.z)} ft · ${recent.length} in ${RECENT_MIN} min · ${over}${ago(now - last.t)}`;
   const newest = [...recent].reverse().find((a) => a.baits.length);
   if (!newest) return [head];
-  const baits = newest.baits.map((b) => `${baitName(b)} ${range(b.lo, b.hi)} ft: ${half ? againstHalf(b, half) : againstOne(b, last.z)}`);
-  return [head, `Your baits: ${baits.join(' · ')}`];
+  const baits = newest.baits.map((b) => [
+    `${baitShort(b.lure)} ${range(Math.round(b.lo), Math.round(b.hi))} ft`,
+    half ? againstHalf(b, half) : againstOne(b, last.z, { dock: true }),
+    ...(b.onBottom ? ['on the bottom'] : []),
+    ...(b.leadFt != null ? [`${b.leadFt} ft back`] : []),
+  ].join(' · '));
+  return [head, ...baits];
 }

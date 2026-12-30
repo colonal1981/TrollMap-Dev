@@ -29,7 +29,7 @@ import { depthWindow, lightWindowFor, leadForDepth, jigheadForSwimbait, diverSpe
          requiresInlineWeight, changeCostFor, presentationDelta,
          LURE_KNOWLEDGE, ratedDepthOf, gpsWindowFor, sharedSpeedWindow, CRANK_MAX_MPH,
          hisLine, diverSaid } from '../data/lure-knowledge.js';
-import { castHeadOz } from '../utils/cast-head.js';
+import { asRigged } from '../utils/as-rigged.js';
 import { JIGHEADS_OWNED_OZ, TROLLING_WEIGHTS_OWNED_OZ,
          RIGGED_TROLLING_WEIGHT_OZ, DIVER, withDiver } from '../data/tackle-inventory.js';
 import { FISHING_STYLE } from '../data/fishing-style-profile.js';
@@ -1057,17 +1057,12 @@ export function depthLadder(rods, deploy, rodPlan, legMph, lureByName, ceilingFt
     // Behind the diver a crankbait is not rated: the diver and the line set its depth (12/10).
     const rated = !onDiver && k.depthMode !== 'lead';
     if (!rated && !(lead > 0)) continue;
-    let rigged = onDiver ? withDiver(lure) : lure;
-    if (!rated && !onDiver) {
-      const head = planned && planned.jigheadOz != null ? planned.jigheadOz
-        : (k.jigheadOzByLengthIn && lure.weightOz == null ? castHeadOz(lure.name) : null);
-      if (head != null) rigged = { ...rigged, weightOz: head };
-      const inline = planned && planned.inlineWeightOz != null ? planned.inlineWeightOz
-        : rod.spreader && Number(rod.inlineWeightOz) > 0 ? Number(rod.inlineWeightOz)     // the spreader's weight
-        : (requiresInlineWeight(lure.type) && !(Number(lure.inlineWeightOz) > 0) ? RIGGED_TROLLING_WEIGHT_OZ : null);
-      if (inline != null) rigged = { ...rigged, inlineWeightOz: inline };
-    }
-    if (onDiver && planned && planned.jigheadOz != null) rigged = { ...rigged, weightOz: planned.jigheadOz };
+    const rigged = asRigged(lure, {
+      diver: onDiver,
+      jigheadOz: planned && planned.jigheadOz != null ? planned.jigheadOz : null,
+      inlineWeightOz: planned && planned.inlineWeightOz != null ? planned.inlineWeightOz
+        : rod.spreader && Number(rod.inlineWeightOz) > 0 ? Number(rod.inlineWeightOz) : null,   // the spreader's weight
+    });
     // A bait behind the diver is not one of his four slowed for 25 ft and down; it fishes the diver's own speeds.
     const deep = !onDiver && DEEP_TYPES.includes(lure.type);
     const spMin = onDiver ? Math.max(MOTOR_MIN_MPH, Number(DIVER.mph && DIVER.mph[0]) || MOTOR_MIN_MPH)

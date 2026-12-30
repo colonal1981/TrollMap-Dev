@@ -1866,10 +1866,16 @@ function draw() {
   put('status', `<div class="ap-status"><span class="ap-chip ${chipCls}">${esc(chipText)}</span>`
     + `<span class="${bWarn ? 'ap-warn' : ''}">${esc(bShort)}</span>`
     + (eShort ? `<span class="${echomapWarn(ec) ? 'ap-warn' : ''}">${esc(eShort)}</span>` : '') + `</div>`);
-  // The fish by the arch (12/28, app 1.12) under it: the newest and the last 15 minutes', and his baits against them.
+  // The fish by the arch (12/28, app 1.12) under it: the last 15 minutes', and a line a bait against them. 12/30, his "Not
+  // sure this is easy enough to read": each line's depth first and big, the rest after it (archLines(), live-fish.js).
   const reading = !!(ec.pic && ec.pic.arches && ec.pic.channels > 0 && Date.now() - ec.pic.t < PICTURE_STALE_MS);
   const al = ec.here ? archLines(reading) : [];
-  put('arch', al.length ? `<div class="ap-muted" style="font-size:12px;margin-top:2px">${al.map(esc).join('<br>')}</div>` : '');
+  const archRow = (l) => {
+    const i = l.indexOf(' · ');
+    return `<div><b style="font-size:16px">${esc(i < 0 ? l : l.slice(0, i))}</b>`
+      + `${i < 0 ? '' : esc(l.slice(i))}</div>`;
+  };
+  put('arch', al.length ? `<div style="font-size:14px;margin-top:4px;line-height:1.35">${al.map(archRow).join('')}</div>` : '');
   // More: Speed off, Center and Park.
   put('btns', `<div class="ap-sec"><b>Speed and steering</b><div class="ap-btns">`
     + `<button class="ap-stop" data-ap-cmd="Uo;" ${on && cruise ? '' : 'disabled'} style="grid-column:1/3">Speed off (your lever drives)</button>`

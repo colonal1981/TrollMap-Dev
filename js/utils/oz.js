@@ -21,3 +21,15 @@ export function ozLabel(oz) {
   const frac = `${rem / d}/${8 / d}`;
   return whole ? `${whole}-${frac}oz` : `${frac}oz`;
 }
+
+/**
+ * ozLabel() read back: "1-1/4oz" 1.25, "1/2oz" 0.5, "2oz" 2, "0.6oz" 0.6; null for anything else ("", "1/2oz × 5").
+ * A plan saved to a file keeps its rods' weights as the card prints them (plan-to-timeline.js), and the dock reads the
+ * day's rods from that (live-fish.js, 12/30).
+ */
+export function ozFromLabel(s) {
+  const m = /^\s*(?:(\d+(?:\.\d+)?)|(?:(\d+)-)?(\d+)\/(\d+))\s*oz\s*$/i.exec(String(s ?? ''));
+  if (!m) return null;
+  const v = m[1] != null ? Number(m[1]) : (m[2] ? Number(m[2]) : 0) + Number(m[3]) / Number(m[4]);
+  return Number.isFinite(v) && v > 0 ? v : null;
+}

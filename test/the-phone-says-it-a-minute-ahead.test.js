@@ -22,7 +22,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { assemblePlan } from '../js/modules/plan-assemble.js';
-import { planPopups, popupsDue, nextAfter, leadM, metres, REARM_M } from '../js/modules/plan-popups.js';
+import { planPopups, popupsDue, nextAfter, leadM, metres, REARM_M, rigSaid } from '../js/modules/plan-popups.js';
 
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
 const exists = (p) => fs.existsSync(new URL(p, import.meta.url));
@@ -108,6 +108,28 @@ test('1. the same lure let out or wound in is a lead, not a change of rods', () 
   assert.ok(legs[1].lines.includes('R5 out to 100 ft back (was 96)'));
   assert.ok(legs[2].lines.some((l) => /^R3 Bucktail, 90 ft back \(new\)$/.test(l)));
   assert.ok(legs[2].lines.some((l) => /^R5 A-Rig, 100 ft back$/.test(l)), 'the A-rig stays on: not new');
+});
+
+// Ryan, 12/30 on Moultrie: "Omg the plan has changed from 3 then 2 then 1 how am I supposed to know that it doesn't say it
+// on the screen or the popup unless I am missing it". The weight goes beside the line out, and a new weight is a change.
+test('1. a rod says what pulls its bait beside its line out, and a new weight is a change of rods', () => {
+  const line = (a, b) => [[a, 34.38], [(a + b) / 2, 34.38], [b, 34.38]];
+  const bucktail = (oz) => ({ rod: 'R3', lure: 'Bucktail', lead: 117, inlineWeight: oz, jigWeight: '', spreader: true });
+  const plan = { legs: [
+    { id: 'L1', type: 'troll', startM: 0, lengthM: 1800, speedMph: 1.6, coordinates: line(-80.72, -80.70) },
+    { id: 'L2', type: 'troll', startM: 1800, lengthM: 1800, speedMph: 1.6, coordinates: line(-80.70, -80.68) },
+  ], savedTimeline: [
+    { type: 'troll', legId: 'L1', rods: [bucktail('1oz'), { rod: 'R5', lure: 'Frittside', lead: 110, diver: 'Jet Diver 20' }] },
+    { type: 'troll', legId: 'L2', rods: [bucktail('2oz'), { rod: 'R5', lure: 'Frittside', lead: 110, diver: 'Jet Diver 20' }] },
+  ] };
+  const legs = planPopups(plan).filter((p) => p.id.startsWith('leg:'));
+  assert.deepEqual(legs.map((p) => [p.legId, p.kind]), [['L1', 'in'], ['L2', 'rods']]);
+  assert.ok(legs[0].lines.includes('R3 Bucktail, on the spreader with the 1oz weight, 117 ft back'), legs[0].lines.join(' | '));
+  assert.ok(legs[0].lines.includes('R5 Frittside, behind the Jet Diver 20, 110 ft back'));
+  assert.ok(legs[1].lines.includes('R3 Bucktail, on the spreader with the 2oz weight, 117 ft back (new)'));
+  assert.equal(rigSaid({ inlineWeight: '2oz' }), 'behind the 2oz inline weight');
+  assert.equal(rigSaid({ jigWeight: '1/2oz', diver: 'Jet Diver 20' }), 'on the 1/2oz head behind the Jet Diver 20');
+  assert.equal(rigSaid({ lure: 'A-Rig' }), '');
 });
 
 test('2. a casting stop, a lure change and the shallowest water come up at their own places', () => {

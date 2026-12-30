@@ -12,12 +12,16 @@
 //      on the plan's line, or his most (120 ft) where it gives none; no bait under 0.75 mph;
 //   3. the gap in feet: above, below or at the newest fish's depth; above, below or among the middle half of 15 minutes';
 //   4. the day log's ARCH line, and the dock's lines (nothing from an app that does not read them);
-//   5. the same gap as the PC's baits_vs_fish.mjs.
+//   5. the same gap as the PC's baits_vs_fish.mjs;
+//   6. (12/30) the dock's lines short, his "Not sure this is easy enough to read": the depth first, a line a bait, whole
+//      feet, the bait by what he calls it; and each bait as rigged (on the spreader with its weight, behind the diver),
+//      read off a plan saved to a file too.
 
 import { describe, it, beforeEach } from './expect-shim.mjs';
 import assert from 'node:assert/strict';
 import { gapFt, rodsFromTimeline, rodsFromSpread, baitAt, addArch, arches, archLogLine, archLines, againstOne, againstHalf,
-         _resetArchesForTest, MOST_LINE_FT } from '../js/utils/live-fish.js';
+         baitShort, _resetArchesForTest, MOST_LINE_FT } from '../js/utils/live-fish.js';
+import { ozLabel, ozFromLabel } from '../js/utils/oz.js';
 import { gapFt as pcGap } from '../Scripts/baits_vs_fish.mjs';
 
 const HS = 'Berkley Deep Hit Stick 12', AR = 'A-Rig – five 1/2oz heads (~4.1oz)';
@@ -70,7 +74,8 @@ describe('the gap', () => {
   it("against the middle half of the last 15 minutes'", () => {
     assert.equal(againstHalf(b, [24, 26, 29]), '4-12 ft above them');
     assert.equal(againstHalf(b, [10, 12, 14]), '3-10 ft below them');
-    assert.equal(againstHalf(b, [18, 21, 25]), 'in among them');
+    assert.equal(againstHalf(b, [18, 21, 25]), 'in them');
+    assert.equal(againstHalf(b, [20.3, 22, 24]), '1-7 ft above them', 'a gap under a foot is said as 1 ft, not 0');
   });
   it("is the PC's", () => {
     for (const [x, f] of [[[17, 20], [24, 26, 28]], [[30, 34], [20, 22, 25]], [[20, 24], [22, 25, 28]]]) assert.deepEqual(gapFt(x, f), pcGap(x, f));
@@ -106,13 +111,63 @@ describe('as they come', () => {
 
   it("gives the newest fish, the last 15 minutes' and his baits against their middle half", () => {
     for (const [s, z] of [[600, 22], [400, 25], [200, 27], [50, 24.5]]) addArch({ t: now - s * 1000, z, bottom: 31 }, { mph: 2.0, rods }, now);
-    const [head, baits] = archLines(true, now);
-    assert.match(head, /^🐟 Fish at 24\.5 ft over 31 ft, 50 s ago · 15 min: 4, middle half 23\.9-25\.5 ft$/);
-    assert.match(baits, /^Your baits: Berkley Deep Hit Stick 12 17-20 ft: 3\.9-8\.5 ft above them · A-Rig/);
+    const lines = archLines(true, now);
+    assert.equal(lines.length, 3, 'the fish, then a line a bait');
+    assert.equal(lines[0], 'Fish 24-26 ft · 4 in 15 min · last one 25 ft over 31 ft, 50 s ago');
+    assert.equal(lines[1], 'Deep Hit Stick 12 17-20 ft · 4-9 ft above them', 'a crankbait: its depth, no line out');
+    assert.match(lines[2], /^A-rig \d+-\d+ ft · .+ · 80 ft back$/);
+  });
+
+  it('sets the baits against the newest fish when there are fewer than 3', () => {
+    addArch({ t: now - 70000, z: 26.4, bottom: 40 }, { mph: 2.0, rods }, now);
+    const lines = archLines(true, now);
+    assert.equal(lines[0], 'Fish 26 ft · 1 in 15 min · over 40 ft, 70 s ago');
+    assert.equal(lines[1], 'Deep Hit Stick 12 17-20 ft · 6 ft above it');
   });
 
   it('says when there has been none for 15 minutes', () => {
     addArch({ t: now - 20 * 60000, z: 22 }, { mph: 2, rods }, now);
-    assert.match(archLines(true, now)[0], /^🐟 No arch in the last 15 min \(the last at 22 ft, /);
+    assert.match(archLines(true, now)[0], /^No fish in 15 min · the last 22 ft at /);
+  });
+});
+
+// 12/30 on Moultrie: the dock had his bucktail bare, 16-20 ft on 117 ft, when it was on the spreader with the 1oz weight.
+describe('a bait as it is rigged', () => {
+  const BT = 'SPRO Prime Bucktail Jig 1oz (SBTJ-1)', FR = 'Berkley Frittside 5';
+  it("reads the rig off a plan saved to a file, whose rows say the weight as the card prints it", () => {
+    const tl = [{ type: 'troll', legId: 'L1', rods: [{ rod: 'R3', lure: BT, lead: 117, inlineWeight: '1oz', jigWeight: '', spreader: true }] }];
+    const [r] = rodsFromTimeline(tl);
+    assert.deepEqual([r.leadFt, r.spreader, r.inlineWeightOz], [117, true, 1]);
+    const rigged = baitAt(r, 1.6, 57), bare = baitAt({ lure: BT, leadFt: 117 }, 1.6, 57);
+    assert.deepEqual([rigged.lo, rigged.hi], [25, 29], "the plan's own 25-29 for it at 1.6 mph");
+    assert.ok(rigged.lo > bare.hi, `with the weight it runs deeper than bare: ${bare.lo}-${bare.hi}`);
+  });
+  it('keeps a bait on another rig apart', () => {
+    const tl = [{ type: 'troll', legId: 'L1', rods: [{ lure: BT, lead: 117, inlineWeight: '1oz', spreader: true }, { lure: BT, lead: 60 }] }];
+    assert.equal(rodsFromTimeline(tl).length, 2);
+  });
+  it('runs a bait behind his diver on the line out, as the plan does', () => {
+    const d = baitAt({ lure: FR, leadFt: 110, diver: true }, 1.6, 60), alone = baitAt({ lure: FR, leadFt: 110 }, 1.6, 60);
+    assert.ok(d.lo > alone.hi, `behind the diver ${d.lo}-${d.hi}, on its own ${alone.lo}-${alone.hi}`);
+    assert.equal(d.leadFt, 110);
+  });
+});
+
+describe('a bait as the dock says it', () => {
+  it('by what he calls it, without the maker or the weight', () => {
+    assert.equal(baitShort(AR), 'A-rig');
+    assert.equal(baitShort('SPRO Prime Bucktail Jig 1oz (SBTJ-1)'), 'Bucktail');
+    assert.equal(baitShort('PROBEROS Scale Spoon 4.7" 1.9oz (tinsel treble)'), 'Spoon');
+    assert.equal(baitShort('Freedom Tackle Ultra Diver Shad 80'), 'Ultra Diver Shad 80');
+    assert.equal(baitShort(HS), 'Deep Hit Stick 12');
+    assert.equal(baitShort('Bomber Super Pogy 1-1/4oz (hi p mullet)'), 'Super Pogy');
+  });
+});
+
+describe('a weight as the card prints it, read back', () => {
+  it('gives back every weight ozLabel() writes, and nothing for anything else', () => {
+    for (const oz of [0.125, 0.25, 0.375, 0.5, 0.75, 1, 1.125, 1.25, 1.5, 2, 3, 0.6]) assert.equal(ozFromLabel(ozLabel(oz)), oz);
+    assert.equal(ozFromLabel(''), null);
+    assert.equal(ozFromLabel('1/2oz × 5'), null, "the Spread tab's A-rig heads are not a weight ahead of the bait");
   });
 });

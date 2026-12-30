@@ -95,7 +95,20 @@ export function legName(leg, card) {
   return clean(card && card.label) || (leg && leg.id) || '';
 }
 
+/**
+ * WHAT PULLS THE BAIT, beside its line out (12/30). Ryan on Moultrie, of his bucktail's weight on the spreader: "Omg the
+ * plan has changed from 3 then 2 then 1 how am I supposed to know that it doesn't say it on the screen or the popup unless
+ * I am missing it". The words are stopRodLine()'s (plan-to-timeline.js): behind the diver, on a head, on the spreader with
+ * a weight, behind an inline weight. A row has its weights as the card prints them.
+ */
+export function rigSaid(r) {
+  const head = clean(r && r.jigWeight) ? `on the ${clean(r.jigWeight)} head` : '';
+  if (r && r.diver) return [head, `behind the ${r.diver === true ? 'diver' : clean(r.diver)}`].filter(Boolean).join(' ');
+  const w = clean(r && r.inlineWeight);
+  return head || (w ? (r.spreader ? `on the spreader with the ${w} weight` : `behind the ${w} inline weight`) : '');
+}
 const rodLine = (r) => `${r.rod} ${clean(r.lure)}${clean(r.color) ? ` (${clean(r.color)})` : ''}`
+  + (rigSaid(r) ? `, ${rigSaid(r)}` : '')
   + (Number(r.lead) > 0 ? `, ${Math.round(Number(r.lead))} ft back` : '');
 
 /**
@@ -184,8 +197,9 @@ export function planPopups(plan) {
     const rods = (c.rods || []).filter((r) => r && r.rod && clean(r.lure));
     // WHAT IS TIED ON, AND HOW FAR BACK, ARE TWO CHANGES. A rod with a new lure is a change of rods; the same lure let
     // out or wound in is a lead, and says so: on 11/30's day an A-rig went 96 ft back on a lap's way out and 100 ft on
-    // its way home, which is not a new rod.
-    const tied = (r) => `${r.rod}|${clean(r.lure)}`;
+    // its way home, which is not a new rod. The same lure on another weight is a change of rods (12/30): it comes in to
+    // be changed, and the popup says the new weight.
+    const tied = (r) => `${r.rod}|${clean(r.lure)}|${rigSaid(r)}`;
     const key = rods.map(tied).join(';');
     const leads = new Map(rods.map((r) => [tied(r), Number(r.lead) > 0 ? Math.round(Number(r.lead)) : null]));
     const linesIn = !prev || prev.type === 'transit';
