@@ -208,11 +208,13 @@ describe('the panel takes him to it', () => {
     assert.match(body('resumeDay'), /if \(k\.away\) \{[\s\S]*S\.goTo = \{ name: k\.away \};[\s\S]*return;/);
   });
 
-  it('6e. the line goes on until his lures have been over the mark, on the plan\'s longest line or his 120 ft', () => {
-    assert.match(body('leadForMark'), /longestLeadFt\(plan\) \|\| FISHING_STYLE\.rigging\.maxLeadFt/);
+  it('6e. the line goes on until his lures have been over the mark, on the plan\'s longest line and never under 5 colours', () => {
+    assert.match(body('leadForMark'), /Math\.max\(longestLeadFt\(plan\) \|\| FISHING_STYLE\.rigging\.maxLeadFt, FIVE_COLOURS_FT\)/);
+    assert.match(panel, /const FIVE_COLOURS_FT = Math\.round\(5 \* 10 \* 3\.28084\);/);
     assert.match(body('wayToMark'), /pastM: pastForLures\(leadForMark\(\), FISHING_STYLE\.rigging\.rodsForwardFt\)/);
     assert.match(body('goToMark'), /leadFt: leadForMark\(\)/);
-    assert.match(body('pastMark'), /Lures on \$\{Math\.round\(g\.leadFt\)\} ft of line are over it now\. /);
+    assert.match(body('pastMark'), /Your lures should be over it now\. /);
+    assert.doesNotMatch(body('pastMark'), /ft of line/, 'his line out is his guess: the card names no length');
     const plan = { legs: [{ id: 'L1', coordinates: [[-80, 33], [-80, 33.1]] }], savedTimeline: [
       { type: 'troll', legId: 'L1', rods: [{ rod: 'R1', lure: 'A', lead: 96 }, { rod: 'R5', lure: 'B', lead: 100 }] },
       { type: 'troll', legId: 'L2', rods: [{ rod: 'R1', lure: 'A', lead: 88 }] }, { type: 'transit', legId: 'L3' }] };

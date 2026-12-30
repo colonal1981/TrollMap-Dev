@@ -718,10 +718,17 @@ async function chartUnder(coords) {
   } catch (e) { console.warn('[autopilot] the chart on the way to a mark:', e.message); return null; }
 }
 
-/** His line out for a mark: the longest in the day's plan, his most (120 ft) when there is no plan or it gives none. */
+/**
+ * HIS LINE OUT FOR A MARK: the longest in the day's plan (his most, 120 ft, with none), and never less than five colours
+ * (12/30). On Moultrie he ran the A-rig on 4-5 colours (his "Yep it's out on 5 colors right now"; about 10 m a colour),
+ * and the card said his lures were over 0081 on the plan's 120 ft while they were still up to about 40 ft short. Put to
+ * him: the line runs on past far enough for 5 colours and the card names no length. His: "That works.... But the fish
+ * were actually before the mark so it works out... Which makes sense because it takes me a few seconds to press mark".
+ */
+const FIVE_COLOURS_FT = Math.round(5 * 10 * 3.28084);
 function leadForMark() {
   const plan = (S.day && S.day.plan) || window._planV2;
-  return longestLeadFt(plan) || FISHING_STYLE.rigging.maxLeadFt;
+  return Math.max(longestLeadFt(plan) || FISHING_STYLE.rigging.maxLeadFt, FIVE_COLOURS_FT);
 }
 
 /** The way there from where the boat is now, the way it is going now, on past it until his lures have been over it. */
@@ -776,7 +783,7 @@ function pastMark() {
   const g = S.goTo, b = S.before;
   S.goTo = null;
   const near = Number.isFinite(g.near) ? `Closest ${Math.round(g.near * 3.28084)} ft. ` : '';
-  const lures = Number(g.leadFt) > 0 ? `Lures on ${Math.round(g.leadFt)} ft of line are over it now. ` : '';
+  const lures = 'Your lures should be over it now. ';   // no length: his line out is his guess (12/30)
   say(`Past ${g.name}. ${near}${lures}Holding this heading.`);
   popNow({ kind: b ? 'ask' : 'note', title: `Past ${g.name}`, sub: `${near}${lures}Holding this heading`,
            ...(b ? { yesLabel: `Back on ${b.name}`, yes: () => backToRoute() } : {}) });
