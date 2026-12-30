@@ -8,13 +8,13 @@
 //   2. The re-seat moved the rod ids the app reads and not the ones the model wrote: 28 rod
 //      numbers in the text pointed at a different lure on the card.
 //   3. Every "if they are not producing" line was built into `longDesc`, which nothing draws.
-//   4. "point -4ft" on the Garmin, for a point the lake has dropped off.
+//   4. "point -4ft" on the Garmin, for a point the lake has dropped off (no charted marks go to the unit since
+//      12/30, his "Clutter", so that test went with them).
 import { describe, it, expect } from './expect-shim.mjs';
 import { planFromWater } from '../js/modules/plan-from-water.js';
 import { dayCost, dayOrder, searchOrder } from '../js/modules/plan-water.js';
 import { planArgsFrom } from '../js/modules/plan-prompt.js';
 import { planToTimeline } from '../js/modules/plan-to-timeline.js';
-import { stopName, stopUnit, planWaypoints } from '../js/modules/plan-tracks.js';
 // The box with the four DD band baits, test-only since Ryan retired the placeholders (band-cranks.mjs).
 import { BOX as TACKLE_INVENTORY } from './band-cranks.mjs';
 import { connectionFor } from '../js/data/lure-knowledge.js';
@@ -149,29 +149,5 @@ describe('the "if they are not producing" line reaches what is drawn', () => {
       expect(e.why.startsWith('the ledge here')).toBe(true);
       expect(e.why).toMatch(/If they are not producing: put R\d \(Swimbait/);
     }
-  });
-});
-
-describe('a mark the lake has dropped off reads as dry', () => {
-  const leg = {
-    id: 'L1', type: 'troll', depthFt: 11, depthMinFt: 7, depthMaxFt: 27, drawdownFt: 5.56,
-    runId: 'lake_murray#10210', startM: 0, lengthM: 1000,
-    coordinates: [[-81.3279, 34.0878], [-81.3279, 34.0968]],
-    marks: [{ id: 'p5', type: 'point', depthFt: 1.4, at: [-81.32748, 34.09559], atM: 778, charted: true }],
-    stops: [],
-  };
-  it('names it dry and says so in the note, with the chart\'s figure kept', () => {
-    const w = planWaypoints({ legs: [leg] }, [-81.3289, 34.0943], 'r', { marks: true })
-      .find((x) => x.chartMark);
-    expect(w.name).toBe('point dry');
-    expect(w.chartDepth).toBe(1.4);
-    expect(w.tacticalNote).toMatch(/1\.4 ft on the chart, out of the water today with the lake 5\.56 ft below the level its chart was made at/);
-  });
-  it('a stop on one says dry too, and with no level published the chart stands', () => {
-    // Ten characters on his unit (2026-09-28): the id and the kind in the name, the depth in the
-    // comment.
-    expect(stopName({ id: 'S1.1', structureType: 'point', depthFt: 1.4 }, 5.56)).toBe('S1.1 point');
-    expect(stopUnit({ id: 'S1.1', structureType: 'point', depthFt: 1.4 }, 5.56).cmt).toBe('point dry');
-    expect(stopUnit({ id: 'S1.1', structureType: 'point', depthFt: 1.4 }).cmt).toBe('point 1ft');
   });
 });

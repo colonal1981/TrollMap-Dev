@@ -2459,8 +2459,6 @@ export async function buildFromPicked() {
   // own earlier self: `"gpx": { "tracks": 0, "trackPoints": 0 }` on a day describing miles of
   // trolling.
   //
-  // `marks: true` because this is the path that was built for the Echomap comparison: charted
-  // structure goes out as waypoints so the sounder can be held against the chart.
   // PUBLISH THE PLAN THIS DAY WAS BUILT FROM.
   //
   // window._planV2 was written by smart-plan-v2-wiring and by nothing else, and plan-builder's
@@ -2480,7 +2478,7 @@ export async function buildFromPicked() {
   window._planV2Result = r;
   // Kept on the phone, so a reload on the water still has the plan to send the box (kept-day.js).
   keepPlan(r.plan);
-  const gpx = materialisePlan(r.plan, { launch: T.ramp, win: window, marks: true, options: laid });
+  const gpx = materialisePlan(r.plan, { launch: T.ramp, win: window, options: laid });
   window._planV2Gpx = gpx;
   renderAll();
 

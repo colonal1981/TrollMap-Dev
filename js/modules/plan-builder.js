@@ -29,7 +29,7 @@ import { launchReach, listingAt, shallowAt, reachLabel, samePlace, offMainAt }
          from "../data/launch-reach.js";
 import { advisoryRows } from "../data/fish-advisories.js";
 // The band is defined once, where the cue line that carries it is built.
-import { HAND_STEER_BAND_FT, optionOfTrack, optionColor } from "./plan-tracks.js";
+import { HAND_STEER_BAND_FT, optionOfTrack, optionColor, OPTION_SYMBOL } from "./plan-tracks.js";
 import { loopColor, loopOf } from "./plan-to-timeline.js";
 import { ampsAtMph, AMPS_REF_A, AMPS_EXP, TOP_SPEED_MPH, MEASURED_DRAW } from "./plan-candidates.js";
 import { TROLL_MPH, TRANSIT_MPH } from "./plan-water.js";
@@ -932,8 +932,12 @@ function restorePlanView(p) {
                color: c ? c.color : undefined, dashed: !!c && c.legType === 'transit',
                loopHome: (loopOf(legOf.get(legId)) || {}).half === 'back' };
     });
+  // ONLY THE LAUNCH, THE CASTING STOPS AND THE OPTIONS' FLAGS COME BACK (12/30): what planWaypoints() writes now. A file
+  // saved before then carries the charted structure and a pin per lure change, his "Clutter" (plan-tracks.js), and
+  // reloading it would put them on the map and the unit again.
   const waypoints = ((p.gpx && p.gpx.waypointList) || [])
-    .filter((w) => Number.isFinite(w.lat) && Number.isFinite(w.lon))
+    .filter((w) => Number.isFinite(w.lat) && Number.isFinite(w.lon)
+      && (w.castingStop || w.sym === 'Boat Ramp' || w.sym === OPTION_SYMBOL))
     .map((w) => ({ ...w, scoutWaypoint: true }));
   if (tracks.length) {
     state.DATA.tracks = [...(state.DATA.tracks || []).filter((t) => !t.scoutRoute && !t.smartPlan),

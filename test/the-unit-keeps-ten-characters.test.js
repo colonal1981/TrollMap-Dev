@@ -10,7 +10,7 @@
 // line, a boundary in its leg's colour, and two files to test re-import by ID, Ryan: "sure".
 //
 // What these hold:
-//   1. fitUnit() takes the first candidate that fits, and unitLabel() keeps the depth whole;
+//   1. fitUnit() takes the first candidate that fits;
 //   2. every waypoint a plan writes fits 10, every comment 20, every track 20;
 //   3. the GPX carries the comment.
 // The cue lines (15 characters, a route each) and the ADM boundaries in their legs' colours went on 2026-11-28: Ryan,
@@ -18,7 +18,7 @@
 
 import { describe, it } from './expect-shim.mjs';
 import assert from 'node:assert/strict';
-import { fitUnit, unitLabel, UNIT_CHARS, planWaypoints, planTracks }
+import { fitUnit, UNIT_CHARS, planWaypoints, planTracks }
   from '../js/modules/plan-tracks.js';
 import { buildGPX } from '../js/utils/parsers.js';
 
@@ -29,15 +29,6 @@ describe('a name is fitted, not cut', () => {
     assert.equal(fitUnit([null, '', 'L1 end'], 10), 'L1 end');
   });
 
-  it('keeps the depth whole and shortens the word', () => {
-    assert.deepEqual(unitLabel('point', 'dry-33'), { name: 'pt dry-33', cmt: 'point dry-33ft' });
-    assert.deepEqual(unitLabel('hole', '48'), { name: 'hole 48ft', cmt: 'hole 48ft' });
-    assert.deepEqual(unitLabel('dock cluster', null), { name: 'docks', cmt: 'dock cluster' });
-    assert.deepEqual(unitLabel('obstruction', null), { name: 'obstr', cmt: 'obstruction' });
-    assert.deepEqual(unitLabel('outside bend hole', '12'), { name: 'hole 12ft', cmt: 'out bend hole 12ft' });
-    assert.equal(unitLabel('cove', 'dry-12').name, 'cov dry-12', 'no shorter word, so the word is cut, not the depth');
-    assert.equal(unitLabel('hump', 'dry').name, 'hump dry');
-  });
 });
 
 // Wateree, 3.5 ft down on 9/28, with a leg at every length of id the plans use.
@@ -63,11 +54,11 @@ const plan = { legs, changes: [
   { id: 'C1', atM: 2500, rodId: 'R3', to: 'DD2 Crankbait' },
   { id: 'C2', atM: 10500, rodId: 'R12', to: 'Carolina rig, 3/4 oz' },
 ] };
-const wps = planWaypoints(plan, [-80.7288, 34.3793], 'run', { marks: true });
+const wps = planWaypoints(plan, [-80.7288, 34.3793], 'run');
 
 describe('everything a plan writes fits what his unit keeps', () => {
   it('every waypoint name fits ten and every comment twenty', () => {
-    assert.ok(wps.length > 100);
+    assert.equal(wps.length, 13, 'the launch and the twelve stops: no charted structure, no lure-change pins (12/30)');
     const long = wps.filter((w) => w.name.length > UNIT_CHARS.name);
     assert.deepEqual(long.map((w) => w.name), []);
     const longCmt = wps.filter((w) => w.cmt && w.cmt.length > UNIT_CHARS.comment);
@@ -78,17 +69,18 @@ describe('everything a plan writes fits what his unit keeps', () => {
     assert.deepEqual(planTracks(plan).filter((t) => t.name.length > UNIT_CHARS.track).map((t) => t.name), []);
   });
 
-  it('a stop names its id and kind, and each comment carries the rest', () => {
-    const stop = wps.find((w) => w.stopId === 'S1.1');
-    assert.equal(stop.name, 'S1.1 point');
-    assert.equal(stop.cmt, 'point 19ft', '20 charted, 1.15 ft down');
-    const change = wps.find((w) => w.changeId === 'C1');
-    assert.equal(change.name, 'R3 DD2 Cra');
-    assert.equal(change.cmt, 'R3 DD2 Crankbait', 'the whole lure, dropping "tie on" to fit');
+  // 12/30, his: "Casting stops could be a waypoint but it just needs to say casting stop lol the phone can tell me
+  // what is and how to fish it".
+  it('a stop says casting stop, numbered in the order the boat meets them, and nothing else', () => {
+    assert.equal(wps.find((w) => w.stopId === 'S1.1').name, 'Cast stop1');
+    assert.equal(wps.find((w) => w.stopId === 'S1.1').cmt, 'Casting stop 1');
+    assert.equal(wps.find((w) => w.stopId === 'S10.1').name, 'Cast 10', 'ten characters: the number stays whole');
+    assert.equal(wps.find((w) => w.stopId === 'S10.1').cmt, 'Casting stop 10');
+    assert.equal(wps.some((w) => w.changeId || w.chartMark), false);
   });
 
   it('writes the comment into the GPX, where the unit shows it as the second line', () => {
     const gpx = buildGPX({ waypoints: wps, tracks: [], routes: [] });
-    assert.match(gpx, /<name>S1\.1 point<\/name>[\s\S]*?<cmt>point 19ft<\/cmt>/);
+    assert.match(gpx, /<name>Cast stop1<\/name>[\s\S]*?<cmt>Casting stop 1<\/cmt>/);
   });
 });

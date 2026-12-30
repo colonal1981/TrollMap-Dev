@@ -14,7 +14,7 @@
 import { describe, it, expect } from './expect-shim.mjs';
 import { planFromWater } from '../js/modules/plan-from-water.js';
 import { planToTimeline } from '../js/modules/plan-to-timeline.js';
-import { trackName, stopName, stopUnit, planWaypoints } from '../js/modules/plan-tracks.js';
+import { trackName, planWaypoints } from '../js/modules/plan-tracks.js';
 import { buildGPX } from '../js/utils/parsers.js';
 import { TACKLE_INVENTORY } from '../js/data/tackle-inventory.js';
 
@@ -35,32 +35,13 @@ describe('the GPX carries the depth the sounder will read', () => {
     expect(trackName(legOf(undefined))).toBe('L1 · 34 ft');
   });
 
-  it('names a stop by today\'s depth of the thing it stops on', () => {
-    // His unit keeps ten characters of a name (2026-09-28), so the depth is in the comment.
-    expect(stopName(legOf(DD).stops[0], DD)).toBe('S1.1 hump');
-    expect(stopUnit(legOf(DD).stops[0], DD).cmt).toBe('hump 36ft');
-    expect(stopUnit(legOf(DD).stops[0]).cmt).toBe('hump 42ft');
-  });
-
-  it('names a charted mark by today\'s depth and keeps the chart\'s in the note', () => {
-    const w = planWaypoints(planOf(DD), LAUNCH, 'r', { marks: true }).find((x) => x.chartMark);
-    expect(w.name).toBe('ledge 41ft');
-    expect(w.depth).toBe(41.3);
-    expect(w.chartDepth).toBe(46.9);
-    expect(w.tacticalNote).toMatch(/46\.9 ft on the chart, 41\.3 ft today with the lake 5\.56 ft below the level its chart was made at/);
-  });
-
-  it('and with no level published the chart stands, unannotated', () => {
-    const w = planWaypoints(planOf(undefined), LAUNCH, 'r', { marks: true }).find((x) => x.chartMark);
-    expect(w.name).toBe('ledge 47ft');
-    expect(w.tacticalNote).toBe('charted position — compare with the sounder');
-  });
-
-  it('the stop waypoint\'s depth is today\'s too, so the GPX comment matches its name', () => {
+  // Since 12/30 a stop on the unit says only "Cast stop1" / "Casting stop 1" (his: "it just needs to say casting stop");
+  // the depth it carries is still today's.
+  it('the stop waypoint\'s depth is today\'s too', () => {
     const w = planWaypoints(planOf(DD), LAUNCH, 'r').find((x) => x.castingStop);
-    expect(w.name).toBe('S1.1 hump');
-    expect(w.cmt).toBe('hump 36ft');
-    expect(buildGPX({ waypoints: [w], tracks: [], routes: [] })).toMatch(/<cmt>hump 36ft<\/cmt>/);
+    expect(w.name).toBe('Cast stop1');
+    expect(w.cmt).toBe('Casting stop 1');
+    expect(buildGPX({ waypoints: [w], tracks: [], routes: [] })).toMatch(/<cmt>Casting stop 1<\/cmt>/);
     expect(w.depth).toBe(36.4);
     expect(w.chartDepth).toBe(42);
   });

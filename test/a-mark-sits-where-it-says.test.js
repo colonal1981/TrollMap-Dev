@@ -12,9 +12,8 @@
 //
 // What these hold:
 //   1. the structure index carries a point's or a cove's tip depth and how far off the deep side is;
-//   2. a point mark is named tip-to-drop in today's water, and its note says how far off the drop is;
-//   3. a tip the lake has dropped off is "dry", and a feature with no tip depth keeps one number;
-//   4. a dock cluster or a dock line is looked up as a dock, and lands on the nearest one.
+//   2. (12/30) the marks themselves no longer go to his unit (his "Clutter"), so their names are not held here;
+//   3. a dock cluster or a dock line is looked up as a dock, and lands on the nearest one.
 //
 // The same evening: his unit keeps ten characters of a waypoint name, so `point dry-33ft` would
 // read `point dry-`. The name keeps the depths whole and shortens the word -- `pt dry-33` -- and
@@ -23,7 +22,6 @@
 import { describe, it } from './expect-shim.mjs';
 import assert from 'node:assert/strict';
 import { structureIndex, resolveStructure, lookupKind, RESOLVE_MARGIN_M } from '../js/modules/plan-candidates.js';
-import { planWaypoints } from '../js/modules/plan-tracks.js';
 
 const TIP = [-80.72916, 34.37479];
 const POINT = { type: 'Feature', geometry: { type: 'Point', coordinates: TIP },
@@ -46,42 +44,6 @@ describe('the index keeps both depths of a point', () => {
     const hump = { ...POINT, properties: { kind: 'hump', depth_ft: 14, shallow_side_ft: 3 } };
     assert.equal(resolveStructure(TIP, 'hump', 5, structureIndex([hump])).shallowFt, null,
       'only a point or a cove is placed at its shallow side');
-  });
-});
-
-const legWith = (mark, extra = {}) => ({ legs: [{
-  id: 'L1', type: 'troll', depthFt: 20, runId: 'wateree_lake#1', startM: 0, lengthM: 900,
-  coordinates: [[-80.7300, 34.3740], [-80.7280, 34.3740]], stops: [],
-  marks: [{ id: 'p0', type: 'point', at: TIP, atM: 300, charted: true, ...mark }], ...extra }] });
-const markOf = (plan) => planWaypoints(plan, null, 'r', { marks: true }).find((w) => w.chartMark);
-
-describe('a point mark names the tip and the drop', () => {
-  it('on Wateree 9/28: the tip is dry and the drop is 33 ft, 39 m off', () => {
-    // 1.15 ft is Wateree 3.5 ft down against its chart's measured level (js/data/chart-levels.js).
-    const w = markOf(legWith({ depthFt: 34.3, shallowFt: 0.4, deepWithinM: 39 }, { drawdownFt: 1.15 }));
-    assert.equal(w.name, 'pt dry-33');
-    assert.equal(w.cmt, 'point dry-33ft');
-    assert.match(w.tacticalNote, /the mark is the tip, 0\.4 ft on the chart, out of the water today/);
-    assert.match(w.tacticalNote, /the deep side is 34\.3 ft on the chart, 33\.2 ft today/);
-    assert.match(w.tacticalNote, /within 39 m of the tip/);
-    assert.equal(w.depth, 33.2, 'the waypoint depth is still the drop, which is what is fished');
-  });
-
-  it('where no level applies the chart stands, tip and drop both', () => {
-    const w = markOf(legWith({ depthFt: 34.3, shallowFt: 0.4, deepWithinM: 39 }));
-    assert.equal(w.name, 'pt 0-34ft');
-    assert.equal(w.cmt, 'point 0-34ft');
-    assert.match(w.tacticalNote, /the mark is the tip, 0\.4 ft on the chart; the deep side is 34\.3 ft on the chart, within 39 m/);
-  });
-
-  it('a tip still under water gives its depth', () => {
-    const w = markOf(legWith({ depthFt: 18, shallowFt: 6, deepWithinM: 25 }, { drawdownFt: 1.15 }));
-    assert.equal(w.name, 'pt 5-17ft');
-  });
-
-  it('a feature with no tip depth keeps the one number it has', () => {
-    const w = markOf(legWith({ depthFt: 12 }));
-    assert.equal(w.name, 'point 12ft');
   });
 });
 

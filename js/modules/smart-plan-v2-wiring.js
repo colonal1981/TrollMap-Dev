@@ -692,11 +692,9 @@ export async function runSmartPlanV2(opts = {}) {
   // own `at`, so the export carries the plan's positions rather than a second set derived from
   // them. Last writer wins, and the plan should be the last writer.
   // SAME OUTPUT AS THE WATER TAB, because there is no reason for a plan to carry less just for
-  // having been chosen by the model. Pick Water gained charted-structure waypoints and Echomap
-  // alerts on 2026-08-11 and this path did not, which would have meant two plans behaving
-  // differently on the same boat on the same lake -- the sort of divergence you only discover in
-  // the garage with the Echomap in your hand.
-  const gpx = materialisePlan(r.plan, { launch: ramp, win: window, marks: true });
+  // having been chosen by the model: the tracks, the launch and the casting stops (no charted
+  // structure since 12/30, his "Clutter"; planWaypoints() in plan-tracks.js).
+  const gpx = materialisePlan(r.plan, { launch: ramp, win: window });
   // planCues() and weatherCues() go to the thing that can actually reach him. The phone is not the
   // interface; the Echomap is.
   // THE NWS HAZARDS RIDE THE SAME /conditions RESPONSE `waterState` ALREADY CAME FROM, so this

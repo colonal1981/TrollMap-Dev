@@ -200,7 +200,6 @@ export function buildGPX(data) {
   for (const w of data.waypoints) {
     const sym = w.castingStop ? 'Fishing Area' : (w.sym || 'Waypoint');
     const typeVal = w.castingStop ? 'CAST'
-                  : w.lureChange ? 'CHANGE'
                   : (w.role === 'launch_ramp' ? 'LAUNCH' : 'TROLL');
     lines.push(
       `  <wpt lat="${w.lat.toFixed(7)}" lon="${w.lon.toFixed(7)}">`,

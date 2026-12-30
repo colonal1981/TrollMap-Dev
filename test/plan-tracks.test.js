@@ -387,108 +387,6 @@ describe('plan-tracks — troll, transit and the way home are told apart', () =>
 // dictates every assertion below: a mark must carry the CHARTED depth unmodified, must be absent
 // where the chart has none, and must not be confusable with a place to stop.
 // ─────────────────────────────────────────────────────────────────────────────────────────────
-describe('planWaypoints — charted marks', () => {
-  const plan = { legs: [{ id: 'L1', type: 'troll', startM: 0, lengthM: 1000, stops: [],
-    marks: [{ id: 'm1', type: 'timber', what: 'flooded timber', at: [-80.72, 34.38], atM: 100,
-              depthFt: 22 },
-            { id: 'm2', type: 'hazard', what: 'hazard', at: [-80.71, 34.38], atM: 400,
-              depthFt: null }] }] };
-
-  it('writes nothing unless asked — card-wide this would be thousands', () => {
-    expect(planWaypoints(plan, null, 'r1').length).toBe(0);
-  });
-
-  it('names the charted depth where there is one and stays silent where there is not', () => {
-    const w = planWaypoints(plan, null, 'r1', { marks: true });
-    expect(w.length).toBe(2);
-    expect(/22ft/.test(w[0].name)).toBe(true);
-    // A zero would read as "the chart says zero". Nothing reads as "the chart does not say",
-    // which is the truth, and a guess would poison the comparison the waypoint exists for.
-    expect(/\d+ft/.test(w[1].name)).toBe(false);
-    expect(w[1].depth).toBe(null);
-  });
-
-  it('is not a casting stop, so nothing downstream offers it as one', () => {
-    const w = planWaypoints(plan, null, 'r1', { marks: true });
-    expect(w.every((x) => x.chartMark === true)).toBe(true);
-    expect(w.some((x) => x.castingStop)).toBe(false);
-  });
-
-  it('carries distance along the whole day, not along its own leg', () => {
-    // L2's marks MOVED 2026-08-14. The fixture used to be `{...plan.legs[0], id:'L2'}` — a leg
-    // copied wholesale, marks and all — so the second leg's marks sat on the first leg's
-    // coordinates. Waypoint writing now collapses one structure seen twice into one waypoint,
-    // and a duplicated leg is exactly that. The assertion here is about day-cumulative atM, not
-    // about duplicate positions, so the fixture moves rather than the rule bending.
-    const moved = plan.legs[0].marks.map((m) => ({ ...m, at: [m.at[0] + 0.05, m.at[1] + 0.05] }));
-    const two = { legs: [plan.legs[0], { ...plan.legs[0], id: 'L2', startM: 1000, marks: moved }] };
-    const w = planWaypoints(two, null, 'r1', { marks: true });
-    expect(w.length).toBe(4);
-    expect(w[2].atM).toBe(1100);
-  });
-
-  it('one structure passed by two legs is one waypoint', () => {
-    const two = { legs: [plan.legs[0], { ...plan.legs[0], id: 'L2', startM: 1000 }] };
-    const w = planWaypoints(two, null, 'r1', { marks: true });
-    // A waypoint is a POSITION, not a pass. Loading the same hump twice because two legs went
-    // past it is noise on the unit whichever leg found it.
-    expect(w.length).toBe(2);
-  });
-});
-
-describe('planWaypoints — the lure change, which had no waypoint at all', () => {
-  // Ryan, 2026-08-26: "for the bait changes and other fishing notifications those need to be
-  // location based using gps." Stops were exported. Chart marks were exported. The changes --
-  // the one cue class he actually asked to be told about -- were not, so the spot where the plan
-  // says to retie was the only thing on the day with no position on the chart.
-  const legs = [
-    { id: 'L1', type: 'troll', startM: 0, lengthM: 1000, stops: [], marks: [],
-      coordinates: [[-80.80, 34.40], [-80.79, 34.40], [-80.78, 34.40]] },
-    { id: 'L2', type: 'troll', startM: 1000, lengthM: 1000, stops: [], marks: [],
-      coordinates: [[-80.78, 34.40], [-80.77, 34.40], [-80.76, 34.40]] },
-  ];
-  const plan = { legs, changes: [
-    { id: 'C1', atM: 1000, rodId: 'rod2', cost: 'fluoro', from: 'shad rap', to: 'Bandit 300 chart' },
-  ] };
-
-  it('writes one waypoint per change, at the place the change happens', () => {
-    const w = planWaypoints(plan, null, 'r1').filter((x) => x.lureChange);
-    expect(w.length).toBe(1);
-    expect(w[0].changeId).toBe('C1');
-    // atM 1000 is the boundary between the two legs, which is where assemblePlan puts a change:
-    // it happens where the boat is, before the next leg starts.
-    expect(Math.abs(w[0].lon - (-80.78)) < 1e-9).toBe(true);
-    expect(Math.abs(w[0].lat - 34.40) < 1e-9).toBe(true);
-  });
-
-  it('names it short, rod first, because the 93sv truncates', () => {
-    const w = planWaypoints(plan, null, 'r1').find((x) => x.lureChange);
-    expect(w.name.startsWith('R2')).toBe(true);
-    expect(w.name.length <= 30).toBe(true);
-  });
-
-  it('carries the whole instruction in the note, including whether it is a retie', () => {
-    const w = planWaypoints(plan, null, 'r1').find((x) => x.lureChange);
-    expect(w.tacticalNote.includes('Bandit 300 chart')).toBe(true);
-    expect(w.tacticalNote.includes('shad rap')).toBe(true);
-    expect(w.tacticalNote.includes('fluoro')).toBe(true);
-  });
-
-  it('is not a casting stop and not a chart mark, so nothing downstream reclassifies it', () => {
-    const w = planWaypoints(plan, null, 'r1').find((x) => x.lureChange);
-    expect(!!w.castingStop).toBe(false);
-    expect(!!w.chartMark).toBe(false);
-  });
-
-  it('a change with no resolvable position is dropped rather than placed at 0,0', () => {
-    const broken = { legs: [], changes: [{ id: 'C1', atM: 500, rodId: 'rod1', to: 'x' }] };
-    expect(planWaypoints(broken, null, 'r1').filter((x) => x.lureChange).length).toBe(0);
-  });
-
-  it('a plan with no changes adds nothing', () => {
-    expect(planWaypoints({ legs }, null, 'r1').filter((x) => x.lureChange).length).toBe(0);
-  });
-});
 
 // ---------------------------------------------------------------------------
 // THE COLOUR HAS TO REACH THE UNIT — 2026-08-26
@@ -579,6 +477,20 @@ describe('a leg colour survives the trip to the chartplotter', () => {
 // unit as a route for him to make a boundary from. Ryan, 11/28: popups "instead of boundaries", and "make sure the
 // boundary files and routes that could build them go away as well".
 describe('no route the plan makes reaches the unit', () => {
+  // 12/30, his: "Lure changes not needed that can be a popup on the phone now".
+  it('a lure change is a popup on the phone, not a mark on the unit, and nothing alarms', () => {
+    const w = planWaypoints({ legs: [{ id: 'L1', type: 'troll', startM: 0, lengthM: 1000, stops: [], marks: [],
+      coordinates: [[-80.80, 34.40], [-80.79, 34.40]] }], changes: [{ id: 'C1', atM: 500, rodId: 'rod2', to: 'A-rig' }] },
+      null, 'r1');
+    expect(w.length).toBe(0);
+    expect(HAND_STEER_BAND_FT).toBe(5);
+  });
+
+  it('a saved plan read back keeps only the launch, the casting stops and the options\' flags', () => {
+    const src = readFileSync(new URL('../js/modules/plan-builder.js', import.meta.url), 'utf8');
+    expect(src.includes("w.castingStop || w.sym === 'Boat Ramp' || w.sym === OPTION_SYMBOL")).toBe(true);
+  });
+
   const legs = [
     { id: 'L1', type: 'troll', depthFt: 15.1, startM: 0, lengthM: 1000, stops: [], marks: [],
       coordinates: [[-80.80, 34.40], [-80.79, 34.40], [-80.78, 34.40]] },
@@ -607,10 +519,4 @@ describe('no route the plan makes reaches the unit', () => {
     expect(gpx.includes('L1 10-20ft')).toBe(false);
   });
 
-  it('the lure change is still a mark at its place, and nothing alarms', () => {
-    const w = planWaypoints(p, null, 'r1');
-    expect(w.filter((x) => x.lureChange).length).toBe(1);
-    expect(w.some((x) => x.legStart || x.legEnd)).toBe(false);
-    expect(HAND_STEER_BAND_FT).toBe(5);
-  });
 });

@@ -255,7 +255,7 @@ test('8. the map draws and numbers them, a click is not a turn, and the plan is 
   assert.ok(ui.includes("get(`/${r2Key}/channels.json`).catch(() => null)"));
   assert.ok(ui.includes("if (loop.mode === 'options') {"));
   assert.ok(ui.includes("const laid = T.lastLoop && T.lastLoop.mode === 'options' && trollOrderOf(picked)"));
-  assert.ok(ui.includes('materialisePlan(r.plan, { launch: T.ramp, win: window, marks: true, options: laid })'));
+  assert.ok(ui.includes('materialisePlan(r.plan, { launch: T.ramp, win: window, options: laid })'));
   // the main map
   // (and in the areas the reports name, 11/6: a click is not a turn there either)
   assert.ok(lom.includes("S.options = loop.mode === 'options' || loop.mode === 'areas';"));

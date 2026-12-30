@@ -40,7 +40,6 @@
 
 import { state } from '../core/state.js';
 import { LEG_COLORS, LOOP_COLORS, TRANSIT_COLOR, RETURN_COLOR, loopColor, loopOf } from './plan-to-timeline.js';
-import { markLabel } from './plan-candidates.js';
 import { todayDepthFt } from '../utils/water-conditions.js';
 import { trollGroups } from '../utils/one-troll.js';
 
@@ -107,49 +106,6 @@ export function fitUnit(candidates, n) {
   return c.find((s) => s.length <= n) ?? c[c.length - 1].slice(0, n).trim();
 }
 
-// Shorter words for the same things, tried in order only when the whole word and its depth do not
-// fit. The depth is never the part that gives way: it is what he reads against the sounder.
-const UNIT_WORDS = {
-  point: ['pt'],
-  'dock cluster': ['docks'],
-  'dock line': ['docks'],
-  obstruction: ['obstr'],
-  attractor: ['attr'],
-  'creek mouth': ['creek'],
-  shallow: ['shoal'],
-  hazard: ['haz'],
-  timber: ['tmbr'],
-  'outside bend hole': ['out bend hole', 'out hole', 'hole'],
-  'inside bend hole': ['in bend hole', 'in hole', 'hole'],
-  'outside bend ledge': ['out bend ledge', 'out ledge', 'ledge'],
-  'inside bend ledge': ['in bend ledge', 'in ledge', 'ledge'],
-  'outside bank': ['out bank', 'bank'],
-  'inside bank': ['in bank', 'bank'],
-};
-const unitWords = (label) => [label, ...(UNIT_WORDS[label] || [])];
-
-/**
- * A structure's name and comment as the unit keeps them. `depth` is the depth without its unit --
- * `25`, `dry`, `0-34`, `dry-33` -- or null when the chart gives none. The name keeps the depth whole
- * and shortens the word (`pt dry-33`); the comment keeps the word where it fits and says `ft`
- * (`point dry-33ft`).
- */
-export function unitLabel(label, depth = null) {
-  const words = unitWords(String(label || 'mark'));
-  if (depth == null || depth === '') {
-    return { name: fitUnit(words, UNIT_CHARS.name), cmt: fitUnit(words, UNIT_CHARS.comment) };
-  }
-  const d = String(depth);
-  const ft = d === 'dry' ? d : `${d}ft`;
-  const last = words[words.length - 1];
-  const name = fitUnit([
-    ...words.map((w) => `${w} ${ft}`),
-    ...words.map((w) => `${w} ${d}`),
-    `${last.slice(0, Math.max(1, UNIT_CHARS.name - d.length - 1))} ${d}`,
-  ], UNIT_CHARS.name);
-  return { name, cmt: fitUnit(words.map((w) => `${w} ${ft}`), UNIT_CHARS.comment) };
-}
-
 /** `L1 · 16.1 ft` / `T2 · transit`. Readable at a glance on a 4-inch screen. */
 export function trackName(leg) {
   if (!leg) return '';
@@ -177,37 +133,6 @@ export function trackName(leg) {
     : `${leg.id} · troll${again}`;
 }
 
-/** `S1.1 hump`. The id first, because that is what the timeline calls it; the depth is in stopUnit's comment. */
-export function stopName(stop, drawdownFt = null) {
-  return stopUnit(stop, drawdownFt).name;
-}
-
-/**
- * A stop as the unit keeps it: `{ name: 'S1.1 hump', cmt: 'hump 36ft' }`.
- *
- * It was `S1.1 · hump 36ft`, and his unit keeps ten characters of a waypoint's name: on 9/28 his
- * four stops read `S1.1 · doc`, `S3.1 · hol`, `S5.1 · hol`. The id and what to cast at go in the
- * ten; the depth goes in the comment, which keeps twenty.
- */
-export function stopUnit(stop, drawdownFt = null) {
-  const kind = String(stop.structureType || stop.structure || 'cast').split(',')[0].trim();
-  // `Number(null)` IS 0, AND 0 IS FINITE, so a structure with no depth printed as `0ft`.
-  // Ryan, 2026-08-26, on `S1.1 \u00b7 dock_cluster 0ft`: "dock clusters are a land object... they
-  // probably do not have depth." They do not, and plan-candidates.js already agrees -- it writes
-  // `depthFt: null` for anything whose depth did not resolve (`depth > 0 ? ... : null`). The null
-  // travelled the whole plan intact and died at this one coercion, one step from the card, where
-  // it turned into a claim that the boat can troll a dock in no water.
-  const d = stop.depthFt == null ? NaN : Number(todayDepthFt(Number(stop.depthFt), drawdownFt));
-  // AND A CHARTED DEPTH THE LAKE HAS DROPPED BELOW IS DRY, SAID AS DRY. See the marks below.
-  const depth = Number.isFinite(d) && d > 0 ? `${Math.round(d)}`
-    : (Number.isFinite(d) && drawdownFt != null ? 'dry' : null);
-  const label = markLabel(kind);
-  const id = String(stop.id || 'S');
-  return {
-    name: fitUnit(unitWords(label).map((w) => `${id} ${w}`), UNIT_CHARS.name),
-    cmt: unitLabel(label, depth).cmt,
-  };
-}
 
 
 // -- NOTHING HERE ALARMS, AND NOTHING HERE CAN BE MADE INTO A BOUNDARY ---------------------------
@@ -220,8 +145,8 @@ export function stopUnit(stop, drawdownFt = null) {
 // or pretty much any change in the app", then "lets build that... make sure the boundary files and
 // routes that could build them go away as well". So the cue lines, the ADM writer and the leg flags
 // are gone, and the phone says each of those things a minute before the place (plan-popups.js,
-// shown by the steering panel). The unit gets the tracks and the marks: the launch, each stop and
-// lure change where it happens, the charted structure, and the options.
+// shown by the steering panel). The unit gets the tracks, the launch, each casting stop and the options (12/30:
+// no charted structure and no lure-change pins; see planWaypoints()).
 
 /**
  * The Contour alarm's half-width, in feet. Ryan, 2026-08-26: "i would probably give at least 5 ft
@@ -298,172 +223,18 @@ export function planTracks(plan, runId = null) {
   }
 }
 
-/** The launch, then one waypoint per stop at its own `at`, in the order the boat meets them. */
 /**
- * The coordinate at an absolute distance along the day.
- *
- * `plan.changes[].atM` is cumulative metres from the launch, because a change is a thing that
- * happens at a PLACE on the run and PLAN_SCHEMA_V2 refuses to give it a time — Ryan, 2026-08-05:
- * "every time i catch a fish i am going to slow down or stop completely so more like it needs to
- * be a distance from thing not a time to thing." A distance is only useful to a chartplotter as
- * a coordinate, and this is the conversion.
- *
- * Walks the legs in order rather than trusting `startM` alone, so a plan whose legs were
- * reordered after assembly cannot silently place a change on the wrong water.
+ * The launch, then one waypoint per stop at its own `at`, in the order the boat meets them. Nothing else of the plan's
+ * goes on the unit as a waypoint (12/30). Ryan on Moultrie, of the 87 the day's plan put there (38 ledges, 13 holes, the
+ * road beds, humps, points and bridges), each picked out by hand in ActiveCaptain and on the ECHOMAP to keep his own
+ * marks: "Clutter... Right now I am just trolling. Casting stops could be a waypoint but it just needs to say casting
+ * stop lol the phone can tell me what is and how to fish it", and "Launch is ok especially if the ramp isn't already on
+ * the echomap. Lure changes not needed that can be a popup on the phone now". A stop is `Cast stop1` in the unit's ten
+ * characters and `Casting stop 1` in its comment; what to cast at and how is on the phone.
  */
-function pointAtM(plan, atM) {
-  if (!Number.isFinite(atM)) return null;
-  for (const leg of ((plan && plan.legs) || [])) {
-    const co = leg.coordinates || [];
-    if (co.length < 2) continue;
-    const s0 = leg.startM || 0;
-    const len = leg.lengthM || 0;
-    if (atM < s0 || atM > s0 + len) continue;
-    if (!(len > 0)) return co[0];
-    const k = Math.max(0, Math.min(co.length - 1,
-                                   Math.round(((atM - s0) / len) * (co.length - 1))));
-    return co[k];
-  }
-  // Past the end of the last leg, or before the first: the nearest end of the day is still a
-  // real place, and a change with no coordinate cannot be loaded onto the unit at all.
-  const legs = (plan && plan.legs) || [];
-  const first = (legs[0] || {}).coordinates || [];
-  const last = (legs[legs.length - 1] || {}).coordinates || [];
-  if (!first.length) return null;
-  return atM <= 0 ? first[0] : (last[last.length - 1] || first[0]);
-}
-
-/**
- * The id of the leg a distance along the day falls on, walked the way pointAtM() walks it, or null.
- * A lure change carries it so its boundary can be drawn in its leg's colour.
- */
-function legAtM(plan, atM) {
-  if (!Number.isFinite(atM)) return null;
-  for (const leg of ((plan && plan.legs) || [])) {
-    const s0 = leg.startM || 0;
-    if (atM >= s0 && atM <= s0 + (leg.lengthM || 0)) return leg.id || null;
-  }
-  return null;
-}// ─────────────────────────────────────────────────────────────────────────────────────────────
-// WHAT THE CHARTPLOTTER DRAWS, AND WHY IT WAS ALL ONE ICON
-//
-// Ryan, 2026-09-18: *"i dont remember any symbols being used on my echomap..."*. He would not:
-// every chart mark this file wrote carried `sym: 'Shallow Water'` -- a 25 ft hole and a 1 ft
-// sandbar drew the same icon, and in the day he exported it was 80 marks and one exception.
-//
-// AND `Shallow Water` IS PROBABLY NOT EVEN A SYMBOL THE UNIT HAS. His ECHOMAP UHD2 93sv wrote its
-// own GPX of 788 waypoints and used seven symbols, none of them that one, so the string was very
-// likely falling through to the default pin on every mark.
-//
-// THE NAMES BELOW ARE FROM HIS OWN HARDWARE, not from a table on the web -- the handheld symbol
-// lists Garmin publishes carry none of this. `Triangle, Red`, `Square, Red`, `Underwater Tree`,
-// `Boat Ramp`, `Flag, Green`, `Flag, Red` and `Waypoint` came out of exports he made; `Ledge`,
-// `Hump`, `Brush Pile`, `Dock`, `Fish Attractor`, `Rocks`, `Stump`, `Reef`, `Laydown` and
-// `Underwater Grass` are ones he read off the picker. His ActiveCaptain export of 2026-11-09 put
-// `Underwater Tree`, `Stump`, `Underwater Grass`, `Brush Pile` and `Bridge` on old marks of his, only
-// to show the spellings: *"It was just giving you more symbols that we can use when putting them onto
-// my fish finder from the app"*. The shape-comma-colour form is his unit's,
-// and the full grid -- circle, diamond, flag, pin, square, triangle in red, yellow, blue, green --
-// is his account of what the picker holds.
-//
-// A NAME THE UNIT DOES NOT KNOW COSTS NOTHING. It falls back to the default pin, which is what
-// every mark draws today, so a wrong guess here is exactly the status quo and a right one is free.
-const MARK_SYMBOL = {
-  ledge: 'Ledge',
-  hump: 'Hump',
-  // BRIDGE PILINGS AND SUBMERGED BRIDGES ARE TARGETS, AND HIS UNIT HAS A BRIDGE. Garmin's `pile` is
-  // bridge pilings (plan-water.js), and this line drew them as `Brush Pile`; a brushpile is
-  // `attractor`. `bridge` (Garmin's submerged_bridge, plan-candidates.js) had no line and fell to the
-  // default pin. Ryan, 2026-11-09: *"Look at the symbol I changed LAUNCH to... It is the Garmin symbol
-  // for bridge"*, and *"Yup"* to giving both of them it. Not `Rocks`: that is for things not to hit,
-  // and he calls both of these targets.
-  pile: 'Bridge',
-  bridge: 'Bridge',
-  timber: 'Underwater Tree',
-  dock: 'Dock',
-  dock_line: 'Dock',
-  dock_cluster: 'Dock',
-  attractor: 'Fish Attractor',
-  // A HAZARD IS A ROCK OFTEN ENOUGH AND NEVER A FISH. `Rocks` is the only shape in the set that
-  // reads as "do not run into this"; where the thing is not rocks the icon is still a warning,
-  // which is the half that matters at 2 mph.
-  hazard: 'Rocks',
-  obstruction: 'Rocks',
-  // Shallow is red by definition, not by measurement, so this one does not wait for a depth.
-  shallow: 'Triangle, Red',
-};
-
-// The kinds with no symbol of their own get a shape, and the shape says WHAT while the colour
-// says HOW DEEP -- see markSymbol(). A hole is a diamond because it is the prize; the bends are
-// the two halves of one thing so they are the two roundest shapes; a creek mouth is a junction
-// and squares read as junctions.
-// `markLabel()` no longer renames a cove or a point after a bend, so the two bend keys this table
-// carried are gone with it -- a cove was already Circle and a point already Triangle, so no shape on
-// the plotter moves. A hole named `outside bend hole` misses on the label and falls through to
-// `hole`, which is the Diamond it always was.
-const MARK_SHAPE = {
-  hole: 'Diamond',
-  cove: 'Circle',
-  point: 'Triangle',
-  creek_mouth: 'Square',
-};
-
-// ── DEPTH IS THE COLOUR, BECAUSE DEPTH IS WHAT HE STEERS ON ───────────────────────────────────
-//
-// The number is already in the waypoint's NAME -- `hole 25ft` -- and a name on a chartplotter is
-// read by zooming in on one mark at a time. The colour is read across the whole screen at once.
-//
-// THE BANDS ARE NOT INVENTED HERE. Six feet is TRANSIT_MIN_DEPTH_FT, the figure Ryan gave on
-// 2026-08-30 for how shallow he will cross water he is not fishing -- "i am not portaging the
-// kayak over an island" -- and three is where the charted contours stop resolving a channel on
-// the rivers he fishes. Twelve is two sixes: deep enough to cross twice over.
-const MARK_COLOUR = [[12, 'Blue'], [6, 'Green'], [3, 'Yellow'], [0, 'Red']];
-
-// ── A CHARTED MARK WITH NO CHARTED DEPTH, AND IT IS NOT THE DEFAULT PIN ───────────────────────
-//
-// Shape is the KIND and colour is the DEPTH, so a mark whose depth the chart does not give has a
-// shape and no colour to put it in -- and Garmin has no uncoloured Diamond. Every one of the four
-// colours is a depth band, so borrowing one would make `Diamond, Blue` mean both "hole, 12 ft or
-// more" and "hole, nobody knows", which is the `0 ft relief` defect wearing a colour.
-//
-// THIS RETURNED `Waypoint` AND THAT WAS MY INVENTION, NOT A DECISION. Benched on the live app
-// 2026-09-18: 43 of the day's 123 waypoints came out as the bare default pin, every one of them a
-// mark resolveStructure() could not give a depth. I wrote that up as "a decision about Ryan's symbol
-// set" and pinned it in a test, which made my guess look like his call. He had already given the
-// whole vocabulary -- "Circles, Diamonds, Flags, Pins, Squares, and Triangles in Red, Yellow, Blue,
-// and Green" -- and FLAG IS UNUSED BY THIS FILE. There was a free slot the entire time.
-//
-// `Flag, Blue`, and the colour does not matter because no depth-coloured mark is a flag: a flag
-// cannot be misread as a depth band the way a borrowed Diamond colour would be. It is in his own
-// ActiveCaptain export (16 `Flag, Green`, 10 `Flag, Red` of the 41 he sampled), so it renders on his
-// unit, and it beats `Waypoint` for the reason these marks exist at all -- the desc says "charted
-// position — compare with the sounder", and the mark the chart could not put a number on is the one
-// most worth comparing. The KIND is still in the name; `Waypoint` threw away that this was one of
-// ours at all, which is the same icon an unclassified user pin gets.
-const MARK_UNKNOWN_DEPTH = 'Flag, Blue';
-
-/**
- * The Garmin symbol for one chart mark. `Waypoint` -- the default pin -- only where the KIND is
- * unknown, which is the one case nothing here can say anything about.
- */
-export function markSymbol(type, bendSide, depthFt) {
-  const named = MARK_SYMBOL[type];
-  if (named) return named;
-  // The shape is the KIND, so the river form of the label is not asked for here: `outside bend hole`
-  // misses and falls through to `hole`'s Diamond, which is the same shape the mark always had.
-  const shape = MARK_SHAPE[markLabel(type, bendSide)] || MARK_SHAPE[type];
-  if (!shape) return 'Waypoint';
-  const d = Number(depthFt);
-  if (!Number.isFinite(d) || d <= 0) return MARK_UNKNOWN_DEPTH;
-  const band = MARK_COLOUR.find(([floor]) => d >= floor);
-  return `${shape}, ${band[1]}`;
-}
-
-
-
-
-export function planWaypoints(plan, launch = null, runId = null, opts = {}) {
+export function planWaypoints(plan, launch = null, runId = null) {
   const out = [];
+  let stopNo = 0;
   if (Array.isArray(launch) && Number.isFinite(launch[0]) && Number.isFinite(launch[1])) {
     out.push({ name: 'Launch', lat: launch[1], lon: launch[0], sym: 'Boat Ramp',
                role: 'launch_ramp', scoutWaypoint: true, planRunId: runId });
@@ -475,9 +246,11 @@ export function planWaypoints(plan, launch = null, runId = null, opts = {}) {
     for (const s of (leg.stops || [])) {
       const at = Array.isArray(s.at) && s.at.length === 2 ? s.at : null;
       if (!at || !Number.isFinite(at[0]) || !Number.isFinite(at[1])) continue;
-      const unit = stopUnit(s, legDrawdown(leg));
+      stopNo += 1;
       out.push({
-        name: unit.name, cmt: unit.cmt, lat: at[1], lon: at[0], sym: 'Fishing Area',
+        name: fitUnit([`Cast stop ${stopNo}`, `Cast stop${stopNo}`, `Cast ${stopNo}`], UNIT_CHARS.name),
+        cmt: fitUnit([`Casting stop ${stopNo}`], UNIT_CHARS.comment),
+        lat: at[1], lon: at[0], sym: 'Fishing Area',
         // `castingStop` is what parsers.js:111 turns into the GPX type CAST and what
         // smart-plan-ui.js filters on, so a stop written here replaces the one it would make
         // rather than sitting beside it.
@@ -489,182 +262,6 @@ export function planWaypoints(plan, launch = null, runId = null, opts = {}) {
         structureType: s.structureType || null,
         tacticalNote: s.why || s.presentation || '',
       });
-    }
-  }
-  // ── EVERY LURE CHANGE, AS A MARK AT THE PLACE IT HAPPENS ─────────────────────────────────
-  //
-  // Ryan, 2026-08-26: "for the bait changes and other fishing notifications those need to be
-  // location based using gps."
-  //
-  // THIS IS NOT THAT, AND IT IS NOT PRETENDING TO BE. Nothing here alarms. What it fixes is
-  // narrower and was true regardless: `plan.changes` has carried `atM` since assemblePlan() was
-  // written, and nothing ever turned one into a place. Stops were exported as waypoints, chart
-  // marks were exported as waypoints, and the changes — the one cue class he actually asked to be
-  // told about — had no waypoint at all. So the spot where the plan says to retie was the one
-  // spot on the day that was blank on the chart.
-  //
-  // WHAT DELIVERY LOOKED LIKE WHEN THIS WAS WRITTEN, so the next session does not re-walk it:
-  //   - The phone cannot do it with the app closed. Chrome never shipped background geolocation
-  //     for a PWA, a service worker cannot call navigator.geolocation, and the Geofencing API was
-  //     abandoned. `watchPosition()` runs only in the foreground; his phone rides in a PFD pocket
-  //     with the screen off.
-  //   - The ECHOMAP cannot do it either. Its Arrival alarm fires on "a turn or a destination",
-  //     which means a route — and Ryan, who owns the unit: "arrival alarms only work on routes
-  //     not tracks... they do not work for just random waypoints", and "you can't have a route
-  //     and a track displayed at the same time". A route carrying the alarms costs the track
-  //     carrying the path. His call, 2026-08-26: "using the echomap for this is not going to
-  //     work."
-  //
-  // Unresolved on purpose. A mark at the place is worth having on its own.
-  //
-  // RESOLVED 2026-11-28, ON THE PHONE. The phone now rides where he can see it all day with the app
-  // open, and the steering panel puts each change up a minute before its place off the box's GPS
-  // (plan-popups.js). This mark stays: it is where the change is, on the chart.
-  for (const c of ((plan && plan.changes) || [])) {
-    const at = pointAtM(plan, c.atM);
-    if (!at || !Number.isFinite(at[0]) || !Number.isFinite(at[1])) continue;
-    const rod = String(c.rodId || 'rod').replace(/^rod\s*/i, 'R');
-    const to = String(c.to || '').trim();
-    out.push({
-      // SHORT, AND THE LURE LAST SO TRUNCATION EATS THE LEAST USEFUL END. The 93sv clips a long
-      // name, and this is read at 2 mph with wet hands: which rod, then what goes on it. It keeps
-      // ten characters (see UNIT_CHARS), so no separator spends two of them; the comment says the
-      // whole lure.
-      name: fitUnit([`${rod} ${to}`], UNIT_CHARS.name),
-      cmt: fitUnit([`${rod} tie on ${to}`, `${rod} ${to}`], UNIT_CHARS.comment),
-      legId: legAtM(plan, c.atM),
-      // NOT `Fish`. His unit's own export used seven symbols and that was not one of them, so it
-      // was very likely drawing as the default pin. A blue pin is in the grid he read off the
-      // picker, and a bait change is an ACTION rather than a piece of structure -- so it gets the
-      // one shape nothing else in this file uses.
-      lat: at[1], lon: at[0], sym: 'Pin, Blue',
-      lureChange: true, scoutWaypoint: true, planRunId: runId,
-      changeId: c.id, atM: c.atM,
-      structureType: null,
-      tacticalNote: [to ? `tie on ${to}` : null, c.from ? `off ${c.from}` : null,
-                     c.cost === 'fluoro' ? 'fluoro leader — retie' : 'snap swap',
-                     c.why || null].filter(Boolean).join(' · '),
-    });
-  }
-
-  // STRUCTURE THE LEGS GO BY, as its own waypoint class.
-  //
-  // Opt-in, because it is a different job from the stops. A stop is somewhere to fish; these are
-  // there to be CHECKED -- Garmin's charted position against what the sounder actually shows,
-  // which is the only way the packs' accuracy ever gets measured. On a Wateree leg that is a
-  // handful of marks; card-wide it would be thousands, so it is never on by default.
-  //
-  // `chartMark: true` rather than `castingStop`, so parsers.js does not turn them into CAST
-  // waypoints and smart-plan-ui does not list them as places to stop.
-  if (opts.marks) {
-    // ONE HUMP IS ONE WAYPOINT.
-    //
-    // A structure sits in the `near[]` of every nested contour that passes it, so the same hump
-    // resolves once per mark and each resolution lands a metre or two from the last. Measured on
-    // an exported Wateree day: 29 waypoints at 17 real positions, with "hump 10ft" written
-    // FIFTEEN times across four spots inside six metres. That is what loads onto the Garmin.
-    //
-    // castSpots() in plan-water.js already solved this by collapsing on identity rather than on a
-    // grid of guesses; this writer never got it. 15 m, by kind — two humps that close are one
-    // hump seen twice, and two different kinds at one spot are two real things.
-    // CHAINED, NOT MEASURED FROM THE ONE THAT WON. The four spots in the real export span 28 m
-    // end to end but sit 9 m apart in a line, so testing each against the emitted point kept two
-    // of them. Every position seen joins the chain whether it was emitted or not, which is the
-    // single-linkage rule clusterDocks() already uses on the same kind of data.
-    const seen = [];
-    const seenBefore = (type, lon, lat) => seen.some(([t, x, y]) => t === type
-      && Math.hypot((x - lon) * 92000, (y - lat) * 111320) <= 15);
-    for (const leg of ((plan && plan.legs) || [])) {
-      for (const m of (leg.marks || [])) {
-        const at = Array.isArray(m.at) && m.at.length === 2 ? m.at : null;
-        if (!at || !Number.isFinite(at[0]) || !Number.isFinite(at[1])) continue;
-        // ── A BANK BULGE IS NOT A TROLL-OVER TARGET, SO IT IS NOT A WAYPOINT ──────────────────
-        //
-        // Ryan, 2026-09-19: *"which of those is something that a fishing report or guide would tell
-        // us to fish? which are targets to troll over"*. Answered out of his own researched profile
-        // for this water rather than out of an opinion. congaree_river, Largemouth Bass:
-        //
-        //     summer   structures: ["shoreline", "woody cover", "steep slopes", "deep holes"]
-        //     fall     structures: ["shoreline", "deep holes"]
-        //
-        // Deep holes and steep slopes are the pack's `hole` and `ledge`, and they are what a bait is
-        // dragged over. The bulge in the bank is neither: on the inside of a bend it is a point bar
-        // he would rather not cross, and on the outside it is slack water fish sit in beside the
-        // scour -- a thing to know, not a thing to steer onto. 46 of the 98 waypoints on his
-        // 2026-09-19 export were those bulges.
-        //
-        // THEY ARE NOT DROPPED FROM THE PLAN, only from the plotter. The mark stays on the leg, so
-        // describeStructure's "on the outside of the bend" still reaches the model and the leg's own
-        // notes can say there is slack water on the outer bank here.
-        // A DRIFT LEG IS A RIVER LEG. `runId` is `<slug>:drift:<lane>@<station>` on moving water and
-        // nothing of the kind on a lake, so this asks the leg rather than needing a new field. The
-        // side is NOT part of the test: 7 of the Congaree's bank features carry no bend side because
-        // their reach is straight, and they were still reaching the plotter as "cove".
-        const onRiver = /:drift:/.test(String(leg.runId || ''));
-        if (onRiver && (m.type === 'cove' || m.type === 'point')) continue;
-        const dup = seenBefore(m.type, at[0], at[1]);
-        seen.push([m.type, at[0], at[1]]);
-        if (dup) continue;
-        // The name carries the charted feature's depth where there is one, because the whole
-        // point is to stand it next to the sounder and see whether they agree -- so it is the
-        // depth the SOUNDER should read: the chart less the lake's drawdown today (see
-        // todayOnLeg at the top). The chart's own figure goes in the note. No depth means no
-        // number in the name -- an empty field reads as "the chart does not say", a zero would not.
-        const dd = legDrawdown(leg);
-        const today = Number.isFinite(m.depthFt) ? todayOnLeg(leg, m.depthFt) : null;
-        // DRY IS A WORD, NOT A NEGATIVE DEPTH. The chart less the drawdown goes below zero on a
-        // feature the lake has dropped off: Ryan's 9/27 Murray GPX carried "point -4ft" and
-        // "cove -4ft", charted at 1.4 and 1.6 ft with the lake 5.56 ft down. Kept on the unit --
-        // annotate, never filter -- and named for what it is today.
-        const dry = dd != null && Number.isFinite(today) && today <= 0;
-        // A POINT OR A COVE IS TWO DEPTHS, AND THE MARK SITS ON THE SHALLOW ONE. Ryan, 2026-09-28,
-        // on `point 31ft` at 34.37479, -80.72916: "it's sitting on the bank in less than 5 ft of
-        // water". The pack's feature there is `shallow_side_ft 0.4, deep_side_ft 34.3,
-        // deepest_within_m 39`: the mark is the tip, on the bank, and the number was the deepest
-        // water within 39 m of it. So the name gives both ends, tip first, each in today's water,
-        // and the note says how far off the tip the deep one is. A feature with no shallow side
-        // keeps the one number it has.
-        const shallowToday = Number.isFinite(m.shallowFt) ? todayOnLeg(leg, m.shallowFt) : null;
-        const tip = shallowToday == null ? null
-          : (dd != null && shallowToday <= 0) ? 'dry' : `${Math.max(0, Math.round(shallowToday))}`;
-        // The depth as the unit shows it: `dry`, `dry-33`, `0-34`, `25`. unitLabel() puts it in the
-        // ten characters whole and shortens the word around it -- `pt dry-33` -- and the comment
-        // says `point dry-33ft`.
-        const depthText = dry ? 'dry'
-          : tip != null && Number.isFinite(today) ? `${tip}-${Math.round(today)}`
-          : Number.isFinite(today) ? `${Math.round(today)}` : null;
-        const unit = unitLabel(markLabel(m.type, m.side, onRiver), depthText);
-        // ONLY WHERE IT IS ONE. `charted` is false when no feature resolved and the pin is the
-        // point on the line at that distance, which is not a charted position and must not say it
-        // is -- the whole point of the note is that he stands it next to the sounder.
-        const where = m.charted === false
-          ? 'position along the line \u2014 the chart does not place this one'
-          : 'charted position \u2014 compare with the sounder';
-        // `dd` is the lake against the level its chart was made at (poolOffsetFt), which is the
-        // drawdown only where that level is full pool, so the sentence names the chart's level.
-        const lake = dd == null ? ''
-          : ` today with the lake ${Math.abs(dd)} ft ${dd > 0 ? 'below' : 'above'} the level its chart was made at`;
-        const deepNote = Number.isFinite(m.depthFt)
-          ? `${m.depthFt} ft on the chart${dd != null ? `, ${dry ? 'out of the water' : `${today} ft`}${lake}` : ''}`
-          : null;
-        const tipNote = shallowToday == null ? null
-          : `the mark is the tip, ${m.shallowFt} ft on the chart${dd != null
-              ? (tip === 'dry' ? ', out of the water today' : `, ${shallowToday} ft today`) : ''}; `
-            + `the deep side is ${deepNote || 'not charted'}`
-            + (Number.isFinite(m.deepWithinM) ? `, within ${Math.round(m.deepWithinM)} m of the tip` : '');
-        out.push({
-          name: unit.name, cmt: unit.cmt,
-          lat: at[1], lon: at[0], sym: markSymbol(m.type, m.side, today),
-          chartMark: true, scoutWaypoint: true, planRunId: runId,
-          legId: leg.id, markId: m.id, atM: (leg.startM || 0) + (m.atM || 0),
-          depth: today,
-          chartDepth: m.depthFt ?? null,
-          structureType: m.type || null,
-          tacticalNote: tipNote ? `${where}; ${tipNote}`
-            : (dd != null && deepNote) ? `${where}; ${deepNote}`
-            : where,
-        });
-      }
     }
   }
   return out;
@@ -769,7 +366,7 @@ export function materialisePlan(plan, o = {}) {
   if (!Array.isArray(state.DATA.waypoints)) state.DATA.waypoints = [];
   if (!Array.isArray(state.DATA.routes)) state.DATA.routes = [];
 
-  const planWps = planWaypoints(plan, o.launch, runId, { marks: o.marks });
+  const planWps = planWaypoints(plan, o.launch, runId);
   // A day laid as options carries the others beside its own legs (see optionTracks()).
   const tracks = [...planTracks(plan, runId), ...optionTracks(o.options, runId)];
   const waypoints = [...planWps, ...optionWaypoints(o.options, runId)];
