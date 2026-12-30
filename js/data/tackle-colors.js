@@ -64,7 +64,9 @@ export const COLORS_BY_ID = {
   cb_bomber_b24a: [['white w/ black-red spots', 2], ['purple w/ white spots', 1], ['orange/ghost', 1],
     ['chartreuse w/ pink flowers', 1]],
   cb_bomber_bd7f: [['ghost/pearl holographic', 1]],
-  cb_ultradiver_80: [['chartreuse/white', 1], ['green back, pink belly', 1]],
+  // The second one in his words, 12/29 (it was 'green back, pink belly'): "silver belly with pink throat side and back go
+  // from gold at the head to green in the middle to blue at the end".
+  cb_ultradiver_80: [['chartreuse/white', 1], ['gold-green-blue back, silver belly, pink throat', 1]],
   cb_ultradiver_65: [['orange/purple clear', 1]],
   cb_ultradiver_50: [['green back, pink belly', 1]],
   cb_rapala_jdhj12: [['firetiger', 1]],
