@@ -114,3 +114,14 @@ test('the Jet Diver on his braid: 20 ft on 88 ft, 25 on 173, the same at every s
   assert.match(diverBlock(), /Troll Master/);
   assert.match(diverBlock(), /about 22 ft on 100 ft of line and 23 on 120/);
 });
+
+// 12/29, his "after making the line change": the RUNCL Seaniffer X8 30 lb on his reels, "Dia.010"/.26mm" on its own label.
+test('the braid on his reels is the RUNCL, at the same 0.26 mm, so the depths do not move', async () => {
+  const { FISHING_STYLE, RUNCL_X8_30, DASEE_X8_30 } = await import('../js/data/fishing-style-profile.js');
+  const { hisLine } = await import('../js/data/lure-knowledge.js');
+  assert.equal(FISHING_STYLE.rigging.mainLine, RUNCL_X8_30);
+  assert.equal(hisLine().name, '30 lb RUNCL Seaniffer X8 braid');
+  assert.equal(hisLine().mm, DASEE_X8_30.mm, 'the same thickness as the DASEE estimate');
+  assert.equal(LURE_KNOWLEDGE.umbrella_rig.sinksAs.onMm, DASEE_X8_30.mm, 'his 11/2 A-rig reading stays on the line it was made on');
+  assert.match(diverBlock(), /On his 30 lb RUNCL Seaniffer X8 braid/);
+});

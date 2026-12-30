@@ -705,7 +705,7 @@ export const SINKER_CURVE = Object.freeze({ a: 4.5047, p: 0.7305, q: 0.9259, b: 
   refMm: 0.28, m: 0.72, n: -0.3165,
   source: "Troll Master's bucktail on PowerPro 30 lb and 20 lb, his eighteen runs (2026-12-27)" });
 
-/** The braid the depths are worked for: FISHING_STYLE.rigging.mainLine, the DASEE X8 30 lb on his reels unless changed. */
+/** The braid the depths are worked for: FISHING_STYLE.rigging.mainLine, the RUNCL Seaniffer X8 30 lb on his reels since 12/29. */
 export function hisLine() {
   const l = FISHING_STYLE.rigging && FISHING_STYLE.rigging.mainLine;
   return l && Number(l.mm) > 0 ? l : DASEE_X8_30;

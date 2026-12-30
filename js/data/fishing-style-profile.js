@@ -12,6 +12,10 @@
 // The braid on his reels since his order of 2/15/2026 (his screenshot 12/27), so the line his own readings on the water
 // were made on (the 11/2 A-rig in lure-knowledge.js). Its thickness is an estimate: see rigging.mainLine below.
 export const DASEE_X8_30 = Object.freeze({ name: '30 lb DASEE X8 braid', mm: 0.26 });
+// The braid on his reels since 12/29 (his: "im running the plan now before i retie lures on after making the line
+// change"). His spool's own label (his photo 12/29): RUNCL Seaniffer X8, Multicolor, 30 LB 13.6 KG, 1093 yds / 1000 m,
+// "Dia.010"/.26mm". Multicolor, about 10 m a colour; his first colour by hand, about 30 ft. Line out stays his guess.
+export const RUNCL_X8_30 = Object.freeze({ name: '30 lb RUNCL Seaniffer X8 braid', mm: 0.26 });
 
 export const FISHING_STYLE = {
   watercraft: {
@@ -71,9 +75,10 @@ export const FISHING_STYLE = {
     // not actually on powerpro line... it was just what the app had to use for braid". DASEE publishes no diameter (none in
     // the listing's photos, his look 12/27); an answer he looked up (not his words, not a maker's chart) puts generic 30 lb
     // Chinese PE braid at 0.26 mm, and RUNCL's own chart has its 30 lb 8-strand at 0.26 (PE #2). So 0.26, an estimate --
-    // the spool's sticker, if it has a PE # or a DIA, beats it. He is looking at RUNCL Seanifeer X8 30 lb (0.26 on its
-    // chart): change this when a new line is on his reels. DASEE_X8_30 stays as it is -- his own readings were made on it.
-    mainLine: DASEE_X8_30,
+    // the spool's sticker, if it has a PE # or a DIA, beats it. DASEE_X8_30 stays as it is -- his own readings were made
+    // on it. Since 12/29 his reels carry the RUNCL Seaniffer X8 30 lb, 0.26 mm on its own label, so the depths are the
+    // same as on the DASEE estimate; only the name the plan says changes.
+    mainLine: RUNCL_X8_30,
     // Where the lures are: "they are however much line i have out minus about 5 feet... the 5 ft is how far
     // forward on the kayak the rods sit" (12/26). So a lure is (lead - 5) ft behind the boat.
     rodsForwardFt: 5,
