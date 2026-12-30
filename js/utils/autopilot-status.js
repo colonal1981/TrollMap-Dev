@@ -143,6 +143,9 @@ export function applyLine(s, line, now = Date.now()) {
   }
   if (/^HOVER off:/.test(t)) { s.hover = { on: false }; return { type: 'hover-off', text: t }; }
   if (/^HOVER /.test(t)) return { type: 'hover', text: t };
+  // THE BUTTON AT THE MOUNT (12/30, firmware 12/30a): the box says it was pressed; the panel does the next of Fish on,
+  // Hover, Back to trolling.
+  if (/^BUTTON pressed/.test(t)) return { type: 'button', text: t };
   // THE SPEED (12/13).
   if ((m = /^CRUISE ([\d.]+) gps (--|[\d.]+) thr (\d+)% (go|wait) (\S+)(?: moved ([\d.]+))?/.exec(t))) {
     // `moved` (box 12/21w): the speed by the distance covered over the last 8 s, the one the box holds. Absent from a
@@ -291,3 +294,10 @@ export function holdingText(sp, echoMph = null) {
   if (Number.isFinite(s.movedMph)) return `holding ${n1(s.setMph)} mph · going ${n2(s.movedMph)}${echo} · ${thr}`;
   return `holding ${n1(s.setMph)} mph · GPS ${n1(s.gpsMph)}${echo} · ${thr}`;
 }
+
+/**
+ * THE BUTTON AT THE MOUNT (12/30): what its next press does, from what the panel is in. No fish on: Fish on. A fish on
+ * and no hover: Hover. A fish on and hovering: Back to trolling. So a press after the phone's own Fish on, Hover or Back
+ * to trolling carries on from there. Ryan: "Could a second button press go into hover then a third back to follow?"
+ */
+export function buttonStep(fish, hoverOn) { return !fish ? 'fish' : hoverOn ? 'back' : 'hover'; }

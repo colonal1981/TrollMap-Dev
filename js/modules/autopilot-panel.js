@@ -77,7 +77,7 @@
  */
 import { state } from '../core/state.js';
 import { createLink } from './autopilot-ble.js';
-import { newStatus, applyLine, bowTrue, offLineText, distText, motorText, holdingText } from '../utils/autopilot-status.js';
+import { newStatus, applyLine, bowTrue, offLineText, distText, motorText, holdingText, buttonStep } from '../utils/autopilot-status.js';
 // THE RAMP CHECK (12/19, his "The launch check can be done"): cards, no sound but the buzz every card has.
 import { newLaunchCheck, feedEcho, feedBox, launchItems, newProblems, launchLine } from '../utils/launch-check.js';
 // THE FISH BUTTON (12/19): 1 mph and straight while he reels in the other line; Back to trolling puts back what was going.
@@ -301,7 +301,7 @@ async function fishPress() {
   render();
   try {
     for (const c of f.cmds) await send(c);
-    say(`Fish on: ${FISH_MPH.toFixed(1)} mph, going straight. Your lever to off to land it; Back to trolling after.`);
+    say(`Fish on: ${FISH_MPH.toFixed(1)} mph, going straight. The button again for Hover, again for Back to trolling.`);
   } catch (er) { say(`Fish on was not all sent: ${er.message}`, true); }
 }
 
@@ -324,6 +324,16 @@ async function fishBackPress() {
     const lever = hovered && cmds[cmds.length - 1] === 'Uo;' ? ' Your lever to off, then forward, to drive again.' : '';
     say((fish.was.mode === 'following' ? 'Back to trolling: on the route again.' : 'Back to trolling.') + lever);
   } catch (er) { say(`Back to trolling was not all sent: ${er.message}`, true); }
+}
+
+/**
+ * THE BUTTON AT THE MOUNT (12/30, firmware 12/30a): the next of his Fish on, Hover and Back to trolling, read off what the
+ * panel is in, so the button and the phone's own buttons stay in step. Ryan: "Let's make the pause button the fish on
+ * button", and "Could a second button press go into hover then a third back to follow?" Each says itself aloud.
+ */
+function buttonPress() {
+  const step = buttonStep(S.fish, !!(S.status.hover && S.status.hover.on));
+  if (step === 'fish') fishPress(); else if (step === 'hover') hoverPress(); else fishBackPress();
 }
 
 /** HOVER (12/19, firmware 12/19t): the box keeps this spot. A box without it says nothing back. */
@@ -444,7 +454,9 @@ function onEvent(ev) {
       else popNow({ kind: 'ask', title: `${cur.name} is done`, sub: `Next: ${next.name}, ${distText(next.lengthM)}`, yesLabel: 'Go', yes: () => startPiece(day.i + 1) });
     } else { say('End of the route. Holding the last heading.'); popNow({ kind: 'note', title: 'End of the route', sub: 'Holding the last heading' }); }
   } else if (ev.type === 'no') say(`The box said no: ${ev.text}`, true);
-  else if (ev.type === 'paused') say('Paused at the mount. Press it again, or Follow, to rejoin the route.');
+  // A FULL STOP with a route kept (12/30: his lever to off, or the button with no phone): Follow rejoins it.
+  else if (ev.type === 'paused') say(`Stopped: ${ev.text.replace(/^HOLD off: /, '').replace(/ \(.*\)$/, '')}. Follow rejoins the route.`);
+  else if (ev.type === 'button') buttonPress();
   else if (ev.type === 'hold-off') { if (!/^HOLD off: hover/.test(ev.text)) say(ev.text.replace(/^HOLD off: /, 'Steering off: ')); }
   // A SNAG (12/23): the motor is stopped already, so the card says that first. Ahead of anything showing, as a fault is.
   else if (ev.type === 'snag') {
