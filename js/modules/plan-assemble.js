@@ -47,6 +47,15 @@ import { woodOnLeg, woodWarning, woodForLeg, woodCueText } from './plan-wood.js'
 export const DEFAULT_STOP_MIN = 15;
 
 /**
+ * THE LAST HOUR OF HIS DAY IS KEPT BACK (12/30). Ryan on Moultrie, 35 minutes behind the plan by noon (a 15-minute late
+ * start and about 21 minutes on a blue cat), then a go-to to a school he had marked: "I think for future planning we should
+ * have the sweeps end about an hour less than the day planned. This gives time for things like this or for the 20 minutes
+ * I played with that catfish". His hour, not a number of mine. The day is laid to end this long before his return time
+ * (plan-water-ui.js heldBackMin()); a day that ends that early is full, not short.
+ */
+export const DAY_SPARE_MIN = 60;
+
+/**
  * HOW FAR OFF THE BOTTOM A BAIT RIDES, IN THE ONE UNIT THE CARD PRINTS IT IN.
  *
  * `floorFt - deepFt`, rounded to the foot. Zero or less is a bait ON the bottom: the card says
@@ -2566,15 +2575,15 @@ export function assemblePlan(o) {
   // over is at least as long as the shortest leg already in the plan, then one more leg of the
   // kind it already chose would have fit, and that is a fact about this plan rather than a rule
   // about days in general. A plan that leaves less than one leg of slack is simply full.
-  if (windowMin && plan.budget.estPlannedMin < windowMin) {
+  if (windowMin && plan.budget.estPlannedMin < windowMin - DAY_SPARE_MIN) {
     const spans = legs
       .filter((l) => l && l.type !== 'transit')
       .map((l) => Number(l.estDurationMin))
       .filter((n) => Number.isFinite(n) && n > 0);
     const shortest = spans.length ? Math.min(...spans) : 0;
-    const unspent = windowMin - plan.budget.estPlannedMin;
+    const unspent = windowMin - DAY_SPARE_MIN - plan.budget.estPlannedMin;
     if (shortest > 0 && unspent >= shortest) {
-      warnings.push(`fills ${plan.budget.estPlannedMin} of ${windowMin} min — ${unspent} unspent, `
+      warnings.push(`fills ${plan.budget.estPlannedMin} of ${windowMin} min (its last hour kept back) — ${unspent} unspent, `
         + `and the shortest leg in it runs ${Math.round(shortest)} min, so about `
         + `${Math.floor(unspent / shortest)} more like it would have fit. A short day is a fine `
         + 'answer; an unexplained one is not.');

@@ -74,7 +74,7 @@ import { getAll as dbGetAll, isReady as dbIsReady } from '../utils/db.js';
 import { trollLoopAsync, loopPieces, loopSteps, loopLine, linesSaid, marksAlong, SAME_WATER_M } from './plan-troll-loop.js';
 import { ACROSS_M, MIN_ACROSS_M } from './plan-turns.js';
 import { hasPosition, oneFishEach } from '../utils/catch-pins.js';
-import { DEFAULT_STOP_MIN } from './plan-assemble.js';
+import { DEFAULT_STOP_MIN, DAY_SPARE_MIN } from './plan-assemble.js';
 import { buildSmartPlanV2, modelAsker, waterRouter } from './smart-plan-v2.js';
 import { claudeFirstAsker } from './claude-bridge.js';
 import { poiSpotFeatures, attractorSpotFeatures, dockSpotFeatures, chartedGrid, chartedHazards,
@@ -595,6 +595,9 @@ function paintSpots() {
 }
 
 /** How many stop-and-casts he typed into the box; blank is none asked for (priced as zero). */
+/** What the day is not laid into (12/30): his stops, and the last hour of his day (DAY_SPARE_MIN, his). */
+function heldBackMin() { return stopsWanted() * DEFAULT_STOP_MIN + DAY_SPARE_MIN; }
+
 function stopsWanted() {
   const raw = ($('wgStops')?.value ?? '').trim();
   if (!raw) return 0;
@@ -1596,7 +1599,7 @@ export async function trollForMe(opts = {}) {
       windByHour: T.windByHour, rays: T.rays,
       ramp: T.ramp, rampOut: pastTheDocks(T.ramp), daFeatures: T.daFeatures, koFeatures: T.koFeatures, shoreFeatures: T.shoreFeatures,
       offsetFt: T.offsetFt || 0, places, waterFt, fishFt: hisAim || reportsFish,
-      windowMin: T.windowMin, stopMin: stopsWanted() * DEFAULT_STOP_MIN, cranks: runCrankbaits(TACKLE_INVENTORY), trollMph: T.layMph,
+      windowMin: T.windowMin, stopMin: heldBackMin(), cranks: runCrankbaits(TACKLE_INVENTORY), trollMph: T.layMph,
       marks: T.spots, launchTime: T.launchTime, landings, turnSpots, linesIn,
       // his fish of the day's species on this water, any date: a sweep going over his turn spot goes over the ones by it
       fishAt: catchesOnThisWater().map((c) => [parseFloat(c.lon), parseFloat(c.lat)]),
@@ -1698,7 +1701,7 @@ export async function trollForMe(opts = {}) {
       offsetFt: T.offsetFt || 0,
       lineFt: fallback ? fallback.lineFt : undefined, lineFrom: fallback ? fallback.from : undefined,
       lineRangeFt: fallback ? fallback.rangeFt : undefined,
-      windowMin: T.windowMin, stopMin: stopsWanted() * DEFAULT_STOP_MIN, minM: T.minM,
+      windowMin: T.windowMin, stopMin: heldBackMin(), minM: T.minM,
       marks: T.spots, catches: reportsLead ? [] : catches, via, contourOnly: reportsLead,
       ...(T.packLayers || {}), allCatches, sounderMarks,
       // every turn with the lines out wide, as on an area day (plan-turns.js; Ryan, 11/28: "anything that is going
@@ -1820,7 +1823,7 @@ export async function trollForMe(opts = {}) {
     // and only a day that leaves time over says the rest of the day is his.
     + (loop.fillsDay === false
       ? `. ${loop.sharedM > 0 ? `Trolled once, that is about ${fmtHours(loop.onceMinutes)}` : `That is about ${fmtHours(loop.minutes)}`}`
-        + ` of the ${fmtHours(loop.budgetMin)} you have: `
+        + ` of the ${fmtHours(loop.budgetMin)} before your last hour: `
         + (loop.fillingDay ? `filling the day would take ${loop.fillingDay.petals === 1 ? 'a loop' : `${loop.fillingDay.petals} loops`} of ${fmtMi(loop.fillingDay.m)} past ${loop.fillingDay.score.fish} of your fish`
                            : 'no loop from here fills it')
         + (loop.fillsTime ? '' : ', so the rest of the day is yours to go round it again or turn where you choose')
@@ -1957,7 +1960,7 @@ async function reportTurns() {
   const tw = T.reportTw;
   if (!tw || tw.error) { T.reportSaid = `the fishing reports could not be read (${(tw && tw.error) || 'no answer'})`; return null; }
   if (tw.none) { T.reportSaid = 'no fishing reports are kept for this water'; return null; }
-  const budgetMin = Math.max(0, (Number(T.windowMin) || 0) - stopsWanted() * DEFAULT_STOP_MIN);
+  const budgetMin = Math.max(0, (Number(T.windowMin) || 0) - heldBackMin());
   const budgetM = (budgetMin * TROLL_MPH * 1609.344) / 60;
   const reachM = budgetM / 2;
   const r = turnsFromReports(tw, T.species, { ramp: T.ramp, reachM, budgetM });
@@ -2039,7 +2042,7 @@ export function optionsSaid(loop, { rampName, species, steer, zones = 0, leftOut
     : ', from the ramp and back with the lines in the whole way';
   return `${ops.length} option${ops.length === 1 ? '' : 's'} from ${rampName || 'the ramp'}, numbered on the map. `
     + `Option 1 is the day: ${optionShapeSaid(o1)}${lines}; `
-    + `${fmtMi(loop.trolledM)} trolled, in about ${fmtHours(loop.minutes)} of the ${fmtHours(loop.budgetMin)} you have${band}`
+    + `${fmtMi(loop.trolledM)} trolled, in about ${fmtHours(loop.minutes)} of the ${fmtHours(loop.budgetMin)} before your last hour${band}`
     + ` (from ${bandFromSaid(o1, k0.readings || 0)})`
     + `. It passes ${loop.score.fish} of your ${cu.used} ${sp} catch${cu.used === 1 ? '' : 'es'} within reach`
     + ` and ${loop.score.structure} charted mark${loop.score.structure === 1 ? '' : 's'}`

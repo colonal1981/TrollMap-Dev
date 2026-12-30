@@ -644,7 +644,7 @@ function setBar(o) {
     const ramp = snap.rampAdvice ? `<div style="margin-top:6px;color:#ffd54f">${esc(snap.rampAdvice)}</div>` : '';
     body = byReports + ramp + `<div style="margin-top:6px">${mi(loop.trolledM)} trolled `
       + `on ${lines.length === 1 ? `the ${lines[0]} ft line` : `the ${lines.slice(0, -1).join(', ')} and ${lines[lines.length - 1]} ft lines`}: `
-      + `about ${hours(loop.minutes)} of your ${hours(loop.budgetMin)}.</div>`
+      + `about ${hours(loop.minutes)} of the ${hours(loop.budgetMin)} before your last hour.</div>`
       + byPetal
       + (missed ? `<div style="margin-top:6px;color:#ff8a80">${missed === 1 ? 'The turn' : `${missed} turns`} in red can't be reached, `
         + `so the day is laid without ${missed === 1 ? 'it' : 'them'} (hover over a number for why).</div>` : '')
@@ -744,7 +744,7 @@ function optionsBar(loop, snap) {
       + 'margin-right:6px;vertical-align:-1px"></span>';
     const what = op.n === 1
       ? `${esc(optionShapeSaid(op))}${op.bandFrom === 'deepest' ? '' : `, ${ft(op.band)}`} (${esc(bandFromSaid(op, k0.readings || 0))})`
-        + ` · ${mi(loop.trolledM)}, about ${hours(loop.minutes)} of your ${hours(loop.budgetMin)}`
+        + ` · ${mi(loop.trolledM)}, about ${hours(loop.minutes)} of the ${hours(loop.budgetMin)} before your last hour`
         + ` · past ${plural(loop.score.fish || 0, 'catch', 'catches')} of your ${esc(snap.species || '')}`
         + (op.runs ? `, ${plural(op.runs, 'run')} off it` : '') + (op.pins ? `, ${op.pins} too far (pins)` : '')
       : `${op.own ? `the other water your fish came from, ${ft(op.band)} · ${plural(op.fish || 0, 'fish', 'fish')}`
