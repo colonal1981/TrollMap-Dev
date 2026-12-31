@@ -19,10 +19,12 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const ARIG = TACKLE_INVENTORY.find((l) => l.type === 'umbrella_rig' && /five 1\/2oz heads/.test(l.name));
 
 describe('the speed comes before the sweeps', () => {
-  it('the A-rig\'s speed for the fish: 1.6 mph for 28-29 ft on his 120 ft, 2 mph where it gets there anyway, none past it', () => {
+  // Since 12/30 the A-rig is set to his tap on the colour line, so it gets to 28-29 ft faster than it did (1.6 then).
+  it('the A-rig\'s speed for the fish: 1.8 mph for 28-29 ft on his 120 ft, 2 mph where it gets there anyway, none past it', () => {
     assert.ok(ARIG);
     const deep = speedForDepth(ARIG, 28.5);
-    assert.equal(deep.mph, 1.6);
+    assert.equal(deep.mph, 1.8);
+    assert.equal(speedForDepth(ARIG, 32).mph, 1.6);
     assert.ok(deep.leadFt <= 120);
     assert.equal(speedForDepth(ARIG, 20).mph, 2.0);
     assert.equal(speedForDepth(ARIG, 40), null, 'deeper than it runs even at its slowest');

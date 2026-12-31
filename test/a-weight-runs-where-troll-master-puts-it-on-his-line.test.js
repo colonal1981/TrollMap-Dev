@@ -67,7 +67,7 @@ test('the plan is told how deep his line takes the bucktail, not that it goes as
     returnTime: '15:00', species: ['Striped Bass'], conditions: {}, tackle: names, trollable: names, lureByName: byName,
     candidates: [] }).user;
   assert.match(p, /SPRO Prime Bucktail Jig 1oz \(SBTJ-1\) — [^\n]*on his 120 ft it runs about 19 ft at 1\.5 mph, 14 at 2 and 11 at 2\.5 \(Troll Master's numbers for his line; an estimate\)/);
-  assert.match(p, /A-Rig – five 1\/2oz heads[^\n]*set to his own reading of it: his A-rig hit bottom in 28 ft/);
+  assert.match(p, /A-Rig – five 1\/2oz heads[^\n]*set to his own reading of it: his A-rig tapped a 29\.5 ft hump/);
   assert.doesNotMatch(p, /it will go as deep as you feed it/);
 });
 
@@ -86,14 +86,17 @@ test('his spoon on the 2 oz weight still runs about 20 ft on 70 ft at 2 mph ("Ab
   assert.ok(Math.abs((w.min + w.max) / 2 - 20) <= 1, JSON.stringify(w));
 });
 
-test('his A-rig still hits bottom at 28 ft on 100 ft at 1.4 mph (11/2), and rides above it at 2.0', () => {
-  const rig = TACKLE_INVENTORY.find((l) => l.type === 'umbrella_rig' && Math.abs(l.weightOz - (1.6 + 5 * 0.375)) < 1e-9);
+// 12/30 on Moultrie, on the colour line (a line out he knew): the tap the A-rig is set to, and the day's two other touches.
+test('his A-rig taps 29.5 ft on 4 colours at 1.87 mph (12/30), and the 12:30 wood fits it', () => {
+  const rig = TACKLE_INVENTORY.find((l) => l.type === 'umbrella_rig' && Math.abs(l.weightOz - 4.1) < 1e-9);
   assert.ok(rig);
-  const slow = depthWindow(rig, { speedMph: 1.4, leadFt: 100 });
-  assert.ok(Math.abs((slow.min + slow.max) / 2 - 28) <= 1, JSON.stringify(slow));
-  const usual = depthWindow(rig, { speedMph: 2.0, leadFt: 100 });
-  assert.ok(usual.max < 24, JSON.stringify(usual));
-  assert.ok(LURE_KNOWLEDGE.umbrella_rig.sinksAs, 'its own reading is kept with it');
+  const his = { ...rig, weightOz: 1.6 + 4 * 0.5 + 0.75 };   // his 3/4 oz underspin in the centre
+  const mid = (w) => (w.min + w.max) / 2;
+  const tap = depthWindow(his, { speedMph: 1.87, leadFt: 131 });
+  assert.ok(Math.abs(mid(tap) - 29.5) <= 1, JSON.stringify(tap));
+  const wood = depthWindow(his, { speedMph: 1.7, leadFt: 164 });   // 5 colours, wood topping out at 33.4 over 35.8 ft
+  assert.ok(Math.abs(mid(wood) - 34.6) <= 2, JSON.stringify(wood));
+  assert.match(LURE_KNOWLEDGE.umbrella_rig.sinksAs.said, /12\/30/, 'its own reading is kept with it');
 });
 
 test('the Jet Diver on his braid: 20 ft on 88 ft, 25 on 173, the same at every speed he ran', () => {
@@ -122,6 +125,6 @@ test('the braid on his reels is the RUNCL, at the same 0.26 mm, so the depths do
   assert.equal(FISHING_STYLE.rigging.mainLine, RUNCL_X8_30);
   assert.equal(hisLine().name, '30 lb RUNCL Seaniffer X8 braid');
   assert.equal(hisLine().mm, DASEE_X8_30.mm, 'the same thickness as the DASEE estimate');
-  assert.equal(LURE_KNOWLEDGE.umbrella_rig.sinksAs.onMm, DASEE_X8_30.mm, 'his 11/2 A-rig reading stays on the line it was made on');
+  assert.equal(LURE_KNOWLEDGE.umbrella_rig.sinksAs.onMm, RUNCL_X8_30.mm, 'his 12/30 A-rig reading stays on the line it was made on');
   assert.match(diverBlock(), /On his 30 lb RUNCL Seaniffer X8 braid/);
 });

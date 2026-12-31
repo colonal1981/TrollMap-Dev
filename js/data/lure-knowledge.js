@@ -21,7 +21,7 @@
 // adds no cycle, and its own header already says it exists for "jigheads, sinkers and rig
 // weights" — the inline trolling weight is the third of those three finally having a reader.
 import { ozLabel } from '../utils/oz.js';
-import { FISHING_STYLE, DASEE_X8_30 } from './fishing-style-profile.js';
+import { FISHING_STYLE, DASEE_X8_30, RUNCL_X8_30 } from './fishing-style-profile.js';
 import { lightKindsIn } from '../utils/light-state.js';
 
 // HOW FAST A CRANKBAIT MAY GO BEFORE IT BLOWS OUT, IN HIS WORDS, NOT THE BOX'S. Ryan, 2026-11-06: "anything 3.5
@@ -170,8 +170,17 @@ export const LURE_KNOWLEDGE = {
     // on 120 ft, and it touched a 21.5 ft hump (his "A rig just tapped bottom in 21 ft water";
     // not taken as a reading, the line out being "A cast behind me and 15 2 ft pulls").
     // Troll Master's free version has no umbrella rig to check it against.
-    sinksAs: { rigOz: 1.6 + 5 * 0.375, leadFt: 100, mph: 1.4, depthFt: 28, onMm: DASEE_X8_30.mm,   // the DASEE on his reels then
-               said: 'his A-rig hit bottom in 28 ft on about 100 ft at 1.4 mph, 11/2' },
+    // RESET 2026-12-30 ON A LINE OUT HE KNEW. Moultrie, the colour line (RUNCL, about 10 m a colour): his 1/2 oz-head rig
+    // with a 3/4 oz underspin in the centre (1.6 + 4 x 0.5 + 0.75 oz; his "The only thing different on the rig than what
+    // the app has is that I have a 3/4 oz underspin jig head on center") on 4 colours (131 ft) at 1.87 mph "tapping
+    // bottom" on a hump topping out at about 29.5 ft (14:33, his photo). The 11/2 reading gave 4.5-6 ft too shallow all
+    // that day; his: "now that we actually know how much line is out... seems like about 10 more pulls than what i was
+    // doing before to call it 100-110 ft... so that might be part of why it is running deeper than we thought". On this
+    // reading 11/2's 28 ft comes back at about 70 ft of line, not 100. The day's other two touches fit it within 2 ft:
+    // 12:30, 5 colours at 1.6-1.8, wood under the track topping out at 33.4 over 35.8 ft (the curve: 33.3-35.5); 14:24,
+    // 5 colours at 1.2-1.3 in a left turn, grass on a 47-50 ft bottom (the curve: 50.1, the bottom stopping it).
+    sinksAs: { rigOz: 1.6 + 4 * 0.5 + 0.75, leadFt: 131, mph: 1.87, depthFt: 29.5, onMm: RUNCL_X8_30.mm,   // the RUNCL on his reels since 12/29
+               said: 'his A-rig tapped a 29.5 ft hump on 4 colours (131 ft) at 1.87 mph, 12/30' },
     defaultOz: 1.6 + 5 * 0.375,
     speedAffectsLead: true,
     speed:     { min:1.4, ideal:1.8, max:2.4 },

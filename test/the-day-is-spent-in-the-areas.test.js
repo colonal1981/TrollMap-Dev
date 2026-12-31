@@ -296,10 +296,11 @@ test('the one troll is laid in the areas where the reports name them, and the ma
 });
 
 // "faster you go the shallower the sinking lures run": between 1.6 and 2.2 mph the old steps said speed changed nothing.
-test('speed sets a sinking bait\'s depth at every speed, and his one measured A-rig point still holds', () => {
+test('speed sets a sinking bait\'s depth at every speed, and his measured A-rig point still holds', () => {
   const arig = { type: 'umbrella_rig', weightOz: 1.6 + 5 * 0.375 };
   const at = (s) => depthWindow(arig, { speedMph: s, leadFt: 100 }).max - 2;
-  assert.equal(at(1.4), 28, 'the 11/2 snag: 28 ft on 100 ft at 1.4 mph');
+  const tap = depthWindow({ type: 'umbrella_rig', weightOz: 1.6 + 4 * 0.5 + 0.75 }, { speedMph: 1.87, leadFt: 131 });
+  assert.ok(Math.abs((tap.min + tap.max) / 2 - 29.5) <= 1, 'the 12/30 tap: 29.5 ft on 4 colours at 1.87 mph');
   const d = [1.6, 1.8, 2.0, 2.2, 2.5].map(at);
   for (let k = 1; k < d.length; k++) assert.ok(d[k] < d[k - 1], `faster is shallower: ${d.join(', ')}`);
   const buck = { type: 'bucktail', weightOz: 1 };
