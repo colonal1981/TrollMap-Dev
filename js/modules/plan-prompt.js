@@ -71,6 +71,7 @@ import { ozLabel } from '../utils/oz.js';
 import { promptSafeTackleName } from '../utils/tackle-name.js';
 import { sameBait, baitSaid } from '../utils/tied-on.js';
 import { FISHING_STYLE } from '../data/fishing-style-profile.js';
+import { diveChartOf, chartSay } from '../data/dive-charts.js';
 // The radius `relief`, `deepestNearbyFt` and `reliefDropFt` are all measured over. Imported rather
 // than typed here so the prompt cannot come to say a distance the selector does not mean; see
 // RELIEF_RADIUS_M for why the app holds the number at all instead of reading it off the pack.
@@ -2319,6 +2320,15 @@ export function buildPlanRequest(o) {
            + `rod expecting it to sink on its own. Say what depth you want it at and leave the `
            + `weight and the lead to the app — a depth you quote for this bait without a weight `
            + `behind it is a number about a lure that is skipping along the top.`;
+    }
+    // A CRANK WITH A MEASURED DIVE CHART (dive-charts.js, 12/31): the line out sets it, not its box, and the model is told
+    // how deep each colour of his braid takes it.
+    const chart = diveChartOf(lure);
+    if (chart) {
+      return `${name} — depth set by the LINE OUT, from ${chart.said}, worked for his ${hisLine().name}: `
+           + `${chartSay(chart, hisLine().mm)}. More line is deeper and less is `
+           + `shallower, so over shallower water it is brought up by letting out less; speed does not change it (the `
+           + `chart gives none). Say what depth you want it at and the app works out the line.`;
     }
     // HOW DEEP HIS LINE TAKES IT (2026-12-27): on all the line he runs, at three speeds, by the sinker curve (Troll
     // Master's bucktail on his PowerPro 30 lb). Ryan, of a plan's 1 oz bucktail at "28-32 ft" on 120 ft at 2 mph: "how sure

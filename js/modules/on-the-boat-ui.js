@@ -168,7 +168,7 @@ function runsSay(id) {
   const at = RUN_MPH.map((s) => [s, baitAt(row, s, null)]).filter(([, b]) => b);
   if (!at.length) return '';
   if (row.leadFt == null && at[0][1].leadFt != null) return 'say the line out to see how deep it runs';
-  const rg = (b) => `${Math.round(b.lo)}-${Math.round(b.hi)} ft`;
+  const rg = (b) => (Math.round(b.lo) === Math.round(b.hi) ? `${Math.round(b.lo)} ft` : `${Math.round(b.lo)}-${Math.round(b.hi)} ft`);
   if (at.every(([, b]) => rg(b) === rg(at[0][1]))) return `runs about ${rg(at[0][1])}`;
   return at.map(([s, b]) => `${rg(b)} at ${s.toFixed(1)} mph`).join(' · ');
 }

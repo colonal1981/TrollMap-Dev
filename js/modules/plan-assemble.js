@@ -30,6 +30,7 @@ import { depthWindow, lightWindowFor, leadForDepth, jigheadForSwimbait, diverSpe
          LURE_KNOWLEDGE, ratedDepthOf, gpsWindowFor, sharedSpeedWindow, CRANK_MAX_MPH,
          hisLine, diverSaid } from '../data/lure-knowledge.js';
 import { asRigged } from '../utils/as-rigged.js';
+import { diveChartOf } from '../data/dive-charts.js';
 import { JIGHEADS_OWNED_OZ, TROLLING_WEIGHTS_OWNED_OZ,
          RIGGED_TROLLING_WEIGHT_OZ, DIVER, withDiver } from '../data/tackle-inventory.js';
 import { FISHING_STYLE } from '../data/fishing-style-profile.js';
@@ -1064,7 +1065,7 @@ export function depthLadder(rods, deploy, rodPlan, legMph, lureByName, ceilingFt
     const onDiver = !!(rod.diver && DIVER);
     const lead = Math.min(maxLead, Number((planned && planned.leadFt) ?? rod.leadFt) || 0);
     // Behind the diver a crankbait is not rated: the diver and the line set its depth (12/10).
-    const rated = !onDiver && k.depthMode !== 'lead';
+    const rated = !onDiver && k.depthMode !== 'lead' && !diveChartOf(lure);   // a charted crank: the line (12/31)
     if (!rated && !(lead > 0)) continue;
     const rigged = asRigged(lure, {
       diver: onDiver,

@@ -67,10 +67,15 @@ test('a named crank runs to the depth on its own box, and its type band is for t
   assert.deepEqual(ratedDepthOf(hs12), { min: 17, max: 20 });
   assert.deepEqual(ratedDepthOf(bandit), { min: 23, max: 27 });
   assert.deepEqual(ratedDepthOf(noLabel), LURE_KNOWLEDGE.crankbait_dd1.ratedDepth);
-  // the depth window says the box's numbers, and the lead stops at the box's bottom
+  // a named crank with no chart: the depth window says its box, and the lead stops at the box's bottom
+  const hs9 = byId('cb_hitstick_9');
+  const w9 = depthWindow(hs9, { speedMph: 2, leadFt: 100 });
+  assert.deepEqual([w9.min, w9.max], [18, 24]);
+  assert.equal(leadForDepth(hs9, 40, 2), leadForDepth(hs9, 24, 2));
+  // the Bandit has its dive chart (12/31): the line out sets it, and past the chart's end more line buys nothing
   const w = depthWindow(bandit, { speedMph: 2, leadFt: 100 });
-  assert.equal(w.min, 23);
-  assert.equal(w.max, 27);
+  assert.equal(w.mode, 'lead');
+  assert.equal(w.chart, true);
   assert.equal(leadForDepth(bandit, 40, 2), leadForDepth(bandit, 27, 2));
   // a crank whose maker gives no figure keeps its type's band
   assert.deepEqual(ratedDepthOf(byId('cb_ultradiver_65')), LURE_KNOWLEDGE.crankbait_dd1.ratedDepth);

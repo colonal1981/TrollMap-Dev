@@ -5,7 +5,8 @@
  */
 
 import { getInventory, saveInventory, TACKLE_INVENTORY } from '../data/tackle-inventory.js';
-import { LURE_KNOWLEDGE, ratedDepthOf, hisRunningDepthFt } from '../data/lure-knowledge.js';
+import { LURE_KNOWLEDGE, ratedDepthOf, hisRunningDepthFt, hisLine } from '../data/lure-knowledge.js';
+import { diveChartOf, chartDeepest } from '../data/dive-charts.js';
 
 /**
  * Short display names for the inventory table's narrow Type column.
@@ -89,6 +90,9 @@ export function depthLabel(lure) {
       && lure.minDepth !== null && lure.maxDepth !== null) return `${lure.minDepth}–${lure.maxDepth}ft`;
   if (k.depthMode === 'surface') return 'Surface';
   if (k.depthMode === 'none') return 'Cast';
+  // A crank with a measured dive chart (12/31): the line out sets it, to its chart's deepest on his braid.
+  const chart = diveChartOf(lure);
+  if (chart) return `Line out, to ${Math.round(chartDeepest(chart, hisLine().mm).ft)}ft`;
   if (k.depthMode === 'rated') {
     const r = ratedDepthOf({ ...lure, ratedDepthFt: lure.ratedDepthFt || (shipped(lure) || {}).ratedDepthFt });
     return r ? `${r.min}–${r.max}ft${hisRunningDepthFt(lure) ? ' (yours)' : ''}` : 'Variable';

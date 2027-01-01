@@ -1,3 +1,4 @@
+import { diveChartOf } from '../js/data/dive-charts.js';
 import { describe, it, expect } from './expect-shim.mjs';
 import { TACKLE_INVENTORY, RIGGED_TROLLING_WEIGHT_OZ } from '../js/data/tackle-inventory.js';
 import { LURE_KNOWLEDGE, LURE_COLORS, depthWindow, leadForDepth, canReachDepth,
@@ -241,7 +242,7 @@ describe('depth model — one source, four modes', () => {
   it('rated baits report their printed band regardless of lead', () => {
     for (const l of trollable) {
       const k = LURE_KNOWLEDGE[l.type];
-      if (k.depthMode !== 'rated') continue;
+      if (k.depthMode !== 'rated' || diveChartOf(l)) continue;   // a crank with a dive chart runs by its line (12/31)
       const a = depthWindow(l, { speedMph: 1.4, leadFt: 20 });
       const b = depthWindow(l, { speedMph: 2.6, leadFt: 200 });
       expect(a, l.id).toEqual(b);
@@ -253,7 +254,7 @@ describe('depth model — one source, four modes', () => {
   it('a rated bait is never leaded past its bill', () => {
     for (const l of trollable) {
       const k = LURE_KNOWLEDGE[l.type];
-      if (k.depthMode !== 'rated') continue;
+      if (k.depthMode !== 'rated' || diveChartOf(l)) continue;   // a charted crank: never past its chart's end (dive-charts)
       const atMax  = leadForDepth(l, ratedDepthOf(l).max, 1.8);
       const absurd = leadForDepth(l, 60, 1.8);
       expect(absurd, `${l.id} asked for 60ft`).toBe(atMax);

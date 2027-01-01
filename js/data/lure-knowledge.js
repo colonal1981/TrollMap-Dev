@@ -23,6 +23,7 @@
 import { ozLabel } from '../utils/oz.js';
 import { FISHING_STYLE, DASEE_X8_30, RUNCL_X8_30 } from './fishing-style-profile.js';
 import { lightKindsIn } from '../utils/light-state.js';
+import { diveChartOf, chartDepths, chartDeepest, chartLeadFt } from './dive-charts.js';
 
 // HOW FAST A CRANKBAIT MAY GO BEFORE IT BLOWS OUT, IN HIS WORDS, NOT THE BOX'S. Ryan, 2026-11-06: "anything 3.5
 // and higher is where i have seen the most issues with the crankbaits... i routinely troll above 2.5 and have never had
@@ -975,6 +976,9 @@ export function leadForDepth(lure, targetDepthFt, speedMph) {
     const want = Math.max(0, Math.min(Number(targetDepthFt) - BAIT_BELOW_DIVER_FT / 2, Number(diver.divesToFt)));
     return Math.round((Number(diver.atLeadFt) * want) / Number(diver.divesToFt));
   }
+  // A charted crank: the line that puts it at this depth on his braid (dive-charts.js), its chart's end at the most.
+  const chart = diveChartOf(lure);
+  if (chart) return chartLeadFt(chart, targetDepthFt, hisLine().mm);
   const k = LURE_KNOWLEDGE[lure?.type];
   if (!k) return Math.round(targetDepthFt * 4.0);
   // No amount of line puts a planing bait at a depth. null, so a caller cannot round it into a
@@ -1020,6 +1024,19 @@ export function depthWindow(lure, { speedMph, leadFt } = {}) {
              diver: diver.name || 'diver', atCeiling: c ? false : Number(leadFt) >= Number(diver.atLeadFt),
              ...(diverSpeedOutside(diver, speedMph) ? { outsideMakerSpeed: true } : {}),
              inlineWeightOz: null, controlledBy: by };
+  }
+  // A CRANK WITH A MEASURED DIVE CHART (dive-charts.js, 12/31): the line out sets its depth, not its box. The band is
+  // the two charted lines' own depths at this line out (his braid between them, the thicker line the shallow end),
+  // whole feet outward; past the chart's end, the chart's end. The chart gives no speed, so none is read.
+  const chart = diveChartOf(lure);
+  if (chart) {
+    const by = `the line out (${chart.said}, worked for his ${hisLine().name})`;
+    if (leadFt == null) return { min: null, max: null, mode: 'lead', claimed: false, chart: true, controlledBy: by };
+    const c = chartDepths(chart, leadFt, hisLine().mm);
+    return { min: Math.floor(Math.min(c.xt, c.fireline)), max: Math.ceil(Math.max(c.xt, c.fireline)), mode: 'lead',
+             claimed: false, chart: true, atCeiling: c.atEnd, runsFt: Math.round(c.ft * 10) / 10,
+             inlineWeightOz: null, controlledBy: by,
+             depthFrom: `${chart.said}, worked for his ${hisLine().name}` };
   }
   const k = LURE_KNOWLEDGE[lure?.type];
   if (!k) return { min: null, max: null, mode: 'unknown', claimed: false, controlledBy: 'unknown' };
@@ -1205,7 +1222,7 @@ export function jigheadForSwimbait(swimbait, targetDepthFt, speedMph, opts = {})
 
 /** True when depth comes from lead rather than from the lure. */
 export function isLeadControlled(lure) {
-  return LURE_KNOWLEDGE[lure?.type]?.depthMode === 'lead';
+  return LURE_KNOWLEDGE[lure?.type]?.depthMode === 'lead' || !!diveChartOf(lure);
 }
 
 /**
@@ -1229,6 +1246,22 @@ export function canReachDepth(lure, depthFt, speedMph, { maxLeadFt, jigheads } =
              detail: `${k.label} planes at trolling speed — it has no running depth to reach` };
   }
   if (k.depthMode === 'surface') return { ok: depthFt <= 2, leadFt: 80, limitedBy: null };
+  // A charted crank reaches anything down to its chart's end on his braid, on the line the chart gives for it.
+  const chart = diveChartOf(lure);
+  if (chart) {
+    const top = chartDeepest(chart, hisLine().mm);
+    if (depthFt > top.ft) {
+      return { ok: false, leadFt: Math.round(top.leadFt), limitedBy: 'chart',
+               detail: `${lure.name || chart.name} gets no deeper than about ${Math.round(top.ft)} ft on his line however `
+                 + `much is out (the end of its chart: ${chart.said})` };
+    }
+    const lead = chartLeadFt(chart, depthFt, hisLine().mm);
+    if (maxLeadFt != null && lead > maxLeadFt) {
+      return { ok: false, leadFt: lead, limitedBy: 'lead',
+               detail: `needs ${lead}ft of line, limit is ${maxLeadFt}ft` };
+    }
+    return { ok: true, leadFt: lead, limitedBy: null };
+  }
   if (k.depthMode === 'rated') {
     const rd = ratedDepthOf(lure);
     const within = depthFt >= rd.min && depthFt <= rd.max;
@@ -1571,7 +1604,7 @@ export function trollableBaits(inventory, o = {}) {
     }
 
     // ── A RATED BAIT COVERS THE BAND ON ITS BOX AND NOTHING MOVES IT ──────────────────────────
-    if (k.depthMode === 'rated' || k.depthMode === 'surface') {
+    if ((k.depthMode === 'rated' && !diveChartOf(lure)) || k.depthMode === 'surface') {
       const d = ratedDepthOf(lure) || { min: 0, max: 1 };
       if (hasFloor && d.min > floor) {
         say(`the bill runs it ${d.min}-${d.max} ft and there is no oxygen below ${floor} ft — `
@@ -1644,7 +1677,7 @@ export function trollableBaits(inventory, o = {}) {
                  // reason.
                  jigheadOz: (!(Number(bought.weightOz) > 0) && Number(lure.weightOz) > 0)
                    ? lure.weightOz : null,
-                 controlledBy: 'lead length + speed + weight' });
+                 controlledBy: diveChartOf(lure) ? 'the line out (its dive chart)' : 'lead length + speed + weight' });
   }
   return { legal, refused };
 }

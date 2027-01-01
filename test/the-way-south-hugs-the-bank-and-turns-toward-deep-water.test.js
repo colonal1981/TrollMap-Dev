@@ -113,12 +113,13 @@ test('the Hit Stick 12 runs 17-20 ft on his rods; the box\'s 26-33 is kept besid
   assert.deepEqual(hs12.ratedDepthFt, { min: 26, max: 33 }, 'the box');
   assert.deepEqual(hisRunningDepthFt(hs12), { min: 17, max: 20 });
   assert.deepEqual(ratedDepthOf(hs12), { min: 17, max: 20 });
+  // 12/31, his: "yes the chart should replace my guess". The depth is its chart's for the line out (the 17-20 is still
+  // what the water pick's crank list reads, plan-areas.js runCrankbaits(), until that is done after his 1/1 trip)
   const w = depthWindow(hs12, { speedMph: 2, leadFt: 100 });
-  assert.equal(w.min, 17);
-  assert.equal(w.max, 20);
-  // no lead takes it under 20 ft
-  assert.equal(leadForDepth(hs12, 30, 2), leadForDepth(hs12, 20, 2));
-  assert.equal(depthLabel(hs12), '17–20ft (yours)');
+  assert.deepEqual([w.chart, w.min, w.max], [true, 21, 26]);
+  // past its chart's deepest (about 29 ft on his braid) the line is the chart's end
+  assert.equal(leadForDepth(hs12, 30, 2), 179);
+  assert.equal(depthLabel(hs12), 'Line out, to 29ft');
   // only what he has said: the Hit Stick 9 keeps its box, and the table names his baits by id
   assert.deepEqual(ratedDepthOf(TACKLE_INVENTORY.find((l) => l.id === 'cb_hitstick_9')), { min: 18, max: 24 });
   assert.equal(hisRunningDepthFt({ name: 'Berkley Deep Hit Stick 12' }), null);

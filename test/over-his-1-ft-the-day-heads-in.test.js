@@ -11,8 +11,7 @@
 //      first hour it comes, said in his words;
 //   2. no sweep is laid into the hour the waves on it reach his 1 ft, and the day ends there; the day says when and why,
 //      and the time it leaves is not spent out there;
-//   3. water already over his 1 ft when the first sweep would start lays no day, and says why and when the forecast has it
-//      under 1 ft on that water.
+//   (3, water already over his 1 ft at the first sweep, is in-water-over-his-1-ft-no-day-is-laid.test.js.)
 // (Split from the-far-sweeps-wait-for-the-calm-hours.test.js: together the days they lay ran past the suite's 45 s a file
 // on GitHub's machine.)
 
@@ -76,17 +75,4 @@ test('with 20 mph from the north from 09:00, no sweep is laid into it and the da
   const said = optionLines(d, op).join(' ');
   assert.match(said, /The day ends at \d\d:\d\d: from 09:00 the next sweep would have waves to 1\.\d ft, over your 1 ft \(20 mph from the N\), and by your word you'd be heading in \("If the waves are over 1 ft I have already called it quits and started back to the ramp"\)/);
   assert.doesNotMatch(said, /more is yours/);
-});
-
-test('water over his 1 ft when the first sweep would start lays no day, and says why and when it comes down', () => {
-  const all = day({ windByHour: hours(22, 0), rays: RAYS });
-  assert.equal(all.options.length, 0);
-  assert.match(all.error, /^at 06:38 the water within reach would already have waves to 1\.\d ft, over your 1 ft \(22 mph from the N\), and by your word you would not be fishing \("If the waves are over 1 ft I have already called it quits and started back to the ramp"\); the forecast has them no lower in your hours$/);
-  const W = Array.from({ length: 24 }, (_, h) => ({ hour: h, mph: h < 9 ? 22 : 4, deg: 0 }));
-  const later = day({ windByHour: W, rays: RAYS });
-  assert.equal(later.options.length, 0);
-  assert.match(later.error, /the forecast has the waves there under 1 ft from 09:00$/);
-  // the Water tab says it as it says any day it cannot lay (12/28: no day rather than another planner's)
-  const ui = readFileSync(new URL('../js/modules/plan-water-ui.js', import.meta.url), 'utf8');
-  assert.match(ui, /T\.areaSaid = day && day\.error \? day\.error/);
 });

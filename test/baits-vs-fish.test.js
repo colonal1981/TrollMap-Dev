@@ -18,6 +18,8 @@
 import { describe, it } from './expect-shim.mjs';
 import assert from 'node:assert/strict';
 import { readBite, gapFt, planRods, speedAt, readDay } from '../Scripts/baits_vs_fish.mjs';
+import { lureByName } from '../js/data/tackle-inventory.js';
+import { depthWindow, leadForDepth } from '../js/data/lure-knowledge.js';
 
 const marks = (zs, arch = []) => zs.map((z, i) => [-80 + i, z, arch.includes(i)]);
 
@@ -28,15 +30,25 @@ describe('baits against the fish', () => {
     assert.deepEqual(gapFt([20, 24], [22, 25, 28]), [0, 0]);
   });
 
-  it('runs a crankbait at his own reading of it, the box beside it', () => {
+  it('runs a crank with a dive chart by its line: at his most line, and the line that would have put it at the fish', () => {
+    // 12/31, his: "yes the chart should replace my guess" (the Hit Stick's 17-20, 12/2)
+    const hs = lureByName('Berkley Deep Hit Stick 12');
     const r = readBite({ trip: '2026-11-30', time: '08:55:27', lure: 'Berkley Deep Hit Stick 12', mph: 2.2,
                          bottom_ft: [30.9, 31.8, 32.3], marks: marks([27, 28, 28.5, 29, 29.5], [1, 2]) });
-    assert.equal(r.bait, 'box');
-    assert.deepEqual(r.bait_ft, [17, 20]);
-    assert.equal(r.his_word, true);
-    assert.deepEqual(r.box_ft, [26, 33]);
-    assert.ok(r.above_ft[0] > 0, 'his 17-20 is above fish at 28-29');
+    assert.equal(r.bait, 'line');
+    const at120 = depthWindow(hs, { speedMph: 2.2, leadFt: 120 });
+    assert.deepEqual(r.at_most_line_ft, [at120.min, at120.max]);
+    assert.equal(r.line_for_fish_ft, leadForDepth(hs, r.fish_ft[1], 2.2));
+    assert.equal(r.his_word, undefined);
     assert.deepEqual(r.arches_ft, [28, 28.5]);
+  });
+
+  it('runs a crank with no chart at its box', () => {
+    const r = readBite({ trip: '2026-11-30', time: '08:55:27', lure: 'Berkley Deep Hit Stick 9', mph: 2.2,
+                         bottom_ft: [30.9, 31.8, 32.3], marks: marks([27, 28, 28.5, 29, 29.5], [1, 2]) });
+    assert.equal(r.bait, 'box');
+    assert.deepEqual(r.bait_ft, [18, 24]);
+    assert.ok(r.above_ft[0] > 0, 'its 18-24 is above fish at 28-29');
   });
 
   it('never runs a bait under the bottom', () => {
@@ -84,8 +96,8 @@ describe("every arch against the day's baits", () => {
     const track = Array.from({ length: 121 }, (_, i) => [-80, 33.2 + (i * 5 * 0.894) / 110540, 22, t0 + i * 5]);
     const summary = { track, arch_spots: [[-80, 33.2, 30, t0 + 100], [-80, 33.2, 18.5, t0 + 200], [-80, 33.2, 10, t0 + 300]] };
     const [hs] = readDay(summary, [{ lure: 'Berkley Deep Hit Stick 12', leadFt: 76, from: 'plan' }]);
-    // his 17-20 over 22 ft of water: the bait above the 30 ft arch, among the 18.5, below the 10
-    assert.deepEqual([hs.n, hs.above, hs.among, hs.below], [3, 1, 1, 1]);
+    // on 76 ft its chart runs it 19-23 ft, over 22 ft of water 19-22: above the 30 ft arch, below the 18.5 and the 10
+    assert.deepEqual([hs.n, hs.above, hs.among, hs.below], [3, 1, 0, 2]);
     const [x] = readDay(summary, [{ lure: 'Not A Lure', leadFt: null, from: 'catch' }]);
     assert.equal(x.why, 'the lure is not in the box list');
   });

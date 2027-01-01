@@ -46,11 +46,11 @@ describe('the rods he has out', () => {
 });
 
 describe('where a bait runs', () => {
-  it('runs his Hit Stick at his own 17-20, never under the bottom', () => {
+  it("runs his Hit Stick by its dive chart on the plan's line, never under the bottom (12/31)", () => {
     const b = baitAt({ lure: HS, leadFt: 76 }, 2.0, 40);
-    assert.deepEqual([b.lo, b.hi, b.leadFt, b.onBottom], [17, 20, null, false]);
+    assert.deepEqual([b.lo, b.hi, b.leadFt, b.onBottom], [19, 23, 76, false]);
     const s = baitAt({ lure: HS, leadFt: 76 }, 2.0, 18.5);
-    assert.deepEqual([s.lo, s.hi, s.onBottom], [17, 18.5, true]);
+    assert.deepEqual([s.lo, s.hi, s.onBottom], [18.5, 18.5, true]);
   });
   it("runs an A-rig on the plan's line, or his most where the plan gives none", () => {
     const a = baitAt({ lure: AR, leadFt: 80 }, 2.0, 60), m = baitAt({ lure: AR, leadFt: null }, 2.0, 60);
@@ -94,7 +94,7 @@ describe('as they come', () => {
     assert.equal(a.z, 24.5);
     assert.equal(a.baits.length, 2);
     const line = archLogLine(a);
-    assert.match(line, /^ARCH 24\.5 ft over 31\.2 ft at 2 mph: Berkley Deep Hit Stick 12 17-20 ft, 4\.5 ft above it; A-Rig/);
+    assert.match(line, /^ARCH 24\.5 ft over 31\.2 ft at 2 mph: Berkley Deep Hit Stick 12 on 76 ft 19-23 ft, 1\.5 ft above it; A-Rig/);
     assert.match(line, /on 80 ft/);
   });
 
@@ -114,7 +114,7 @@ describe('as they come', () => {
     const lines = archLines(true, now);
     assert.equal(lines.length, 3, 'the fish, then a line a bait');
     assert.equal(lines[0], 'Fish 24-26 ft · 4 in 15 min · last one 25 ft over 31 ft, 50 s ago');
-    assert.equal(lines[1], 'Deep Hit Stick 12 17-20 ft · 4-9 ft above them', 'a crankbait: its depth, no line out');
+    assert.equal(lines[1], 'Deep Hit Stick 12 19-23 ft · 1-7 ft above them · 76 ft back', 'a crank with a chart: its depth and its line out');
     assert.match(lines[2], /^A-rig \d+-\d+ ft · .+ · 80 ft back$/);
   });
 
@@ -122,7 +122,7 @@ describe('as they come', () => {
     addArch({ t: now - 70000, z: 26.4, bottom: 40 }, { mph: 2.0, rods }, now);
     const lines = archLines(true, now);
     assert.equal(lines[0], 'Fish 26 ft · 1 in 15 min · over 40 ft, 70 s ago');
-    assert.equal(lines[1], 'Deep Hit Stick 12 17-20 ft · 6 ft above it');
+    assert.equal(lines[1], 'Deep Hit Stick 12 19-23 ft · 3 ft above it · 76 ft back');
   });
 
   it('says when there has been none for 15 minutes', () => {

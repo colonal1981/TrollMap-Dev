@@ -97,7 +97,9 @@ test('the floor from his crankbaits: his last day here and this day, rods in the
   const elsewhere = plan('2026-12-21', [{ id: 'R1', lure: 'Bandit Walleye Deep' }], '2026-12-20T01:00:00Z', 'lake_moultrie');
   assert.deepEqual(riggedPlansFor([NOV30, DEC5, today, later, elsewhere], want), [DEC5, today]);
   const f = baitFloorFrom([NOV30, DEC5, today, later, elsewhere], want, lureByName, depthOf);
-  assert.deepEqual(f, { ft: 20, bait: 'Berkley Deep Hit Stick 12', date: '2026-12-05' }, 'his own 17-20 ft');
+  // 12/31: a crank with a dive chart is brought up by a shorter line, so his Hit Sticks set no floor; the deepest bill
+  // bait left is this day's jointed minnow
+  assert.deepEqual(f, { ft: 18, bait: 'Jointed Minnow Crankbait ~5" (no label)', date: '2026-12-22' });
   // staged or cast rods, and weighted baits, set nothing
   const staged = plan('2026-12-05', [{ id: 'R1', lure: 'Bandit Walleye Deep', staged: true },
     { id: 'R2', lure: 'Bandit Walleye Deep', role: 'cast' }, { id: 'R3', lure: 'A-Rig – five 1/2oz heads (~4.1oz)' }], '2026-12-04T00:00:00Z');
