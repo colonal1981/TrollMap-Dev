@@ -8,7 +8,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { hisMarksOnWater, sameSpot, marksToAsk, markRecord, SAME_MARK_S, SAME_MARK_M } from '../js/modules/garmin-marks.js';
+import { hisMarksOnWater, sameSpot, marksToAsk, markRecord, SAME_MARK_S, SAME_MARK_M, unitSnapshot, missingFromTheUnit }
+  from '../js/modules/garmin-marks.js';
+import { markedWaypoints } from '../js/utils/catch-waypoints.js';
 import { markWaypoints } from '../js/modules/plan-tracks.js';
 import { buildGPX } from '../js/utils/parsers.js';
 import { marksForTheUnit, readyMarksForTheUnit, withHisMarks, slugOf, hisMarksReady } from '../js/modules/marks-for-the-unit.js';
@@ -98,12 +100,38 @@ test('coming home again under the app\'s name and ActiveCaptain\'s minute, a kep
   assert.deepEqual(ask.map((x) => x.name), ['0005']);
 });
 
+test('what the unit holds: an ActiveCaptain export is all of it; only marks made before it and missing from it go back', () => {
+  const wps = [
+    { name: '0043', sym: 'Fishing Area', time: '2026-11-15T18:50:36Z', lat: 33.31, lon: -80.61 },
+    { name: '0004', sym: 'Fishing Area', time: '2027-01-01T16:13:31Z', lat: 33.32, lon: -80.62 },
+    { name: 'Launch', sym: 'Boat Ramp', time: '2027-01-01T14:26:47Z', lat: 33.30, lon: -80.60 },
+  ];
+  // His 1/1 file: the plan's launch came back with a time of its own, and is the app's, not a mark.
+  assert.deepEqual(markedWaypoints(wps).marked.map((w) => w.name), ['0043', '0004']);
+  assert.deepEqual(markedWaypoints(wps).loaded.map((w) => w.name), ['Launch']);
+  assert.equal(unitSnapshot('<gpx creator="TrollMap GPX Studio">', wps), null, 'only his unit\'s own export');
+  const snap = unitSnapshot('<gpx creator="ActiveCaptain" version="1.1">', wps, new Date('2027-01-01T22:30:00Z'));
+  assert.equal(snap.marks.length, 2);
+  const mine = [
+    { epochS: Date.parse('2026-11-15T18:50:36Z') / 1000, lat: 33.31, lon: -80.61 },   // still on the unit
+    { epochS: Date.parse('2026-12-30T16:25:31Z') / 1000, lat: 33.33, lon: -80.63 },   // 12/30: gone from it
+    { epochS: Date.parse('2027-01-02T15:00:00Z') / 1000, lat: 33.34, lon: -80.64 },   // made since: on it
+  ];
+  assert.deepEqual(missingFromTheUnit(mine, snap).map((m) => m.lat), [33.33]);
+  assert.deepEqual(missingFromTheUnit(mine, null), [], 'no export seen, none');
+});
+
 test('the app: worked out when the day is laid, added to the file Send the plan saves, the map left alone', () => {
   state.GARMIN_MARKS = [kept('0009', '2026-12-30T17:52:00Z', 33.30, -80.60, 'fish_on_sonar', 49.0, 51.2),
-                        kept('0001', '2026-12-30T15:00:00Z', 33.31, -80.40, 'missed_bite', 20, 51)];
+                        kept('0001', '2026-12-30T15:00:00Z', 33.31, -80.40, 'missed_bite', 20, 51),
+                        kept('0043', '2026-11-15T18:50:36Z', 33.31, -80.61, 'skip', 28.8, 62.7)];
+  // his last export: 0043 still on the unit, 0009 not
+  state.UNIT_MARKS_SEEN = { kind: 'unit_marks', savedAt: '2027-01-01T22:30:00Z',
+    marks: [{ epochS: Date.parse('2026-11-15T18:50:36Z') / 1000, lat: 33.31, lon: -80.61 }] };
   const plan = { meta: { slug: 'made_up_lake', water: 'Made Up Lake' }, legs: [] };
   assert.equal(slugOf(plan), 'made_up_lake');
-  assert.equal(marksForTheUnit(state.GARMIN_MARKS, [], null).length, 0, 'no chart, no marks');
+  assert.equal(marksForTheUnit(state.GARMIN_MARKS, [], null, state.UNIT_MARKS_SEEN).length, 0, 'no chart, no marks');
+  assert.equal(marksForTheUnit(state.GARMIN_MARKS, [], depthAt, null).length, 0, 'no export seen, no marks');
   assert.equal(readyMarksForTheUnit(plan, depthAt), 1);
   assert.equal(hisMarksReady(plan), 1);
   const data = { waypoints: [{ name: 'Launch', lat: 33.3, lon: -80.6 }], tracks: [] };
@@ -121,5 +149,8 @@ test('the app: worked out when the day is laid, added to the file Send the plan 
                          ['../js/main.js', /readyMarksForTheUnitLater\(plan\)/]]) {
     assert.match(readFileSync(new URL(f, import.meta.url), 'utf8'), re, f);
   }
+  const drop = readFileSync(new URL('../js/modules/catch-journal.js', import.meta.url), 'utf8');
+  assert.match(drop, /const snap = unitSnapshot\(gpxText, read\);/);
   state.GARMIN_MARKS = [];
+  state.UNIT_MARKS_SEEN = undefined;
 });

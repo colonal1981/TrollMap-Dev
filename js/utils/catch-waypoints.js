@@ -75,6 +75,11 @@ function localDay(epochS) {
  */
 export function markedWaypoints(waypoints) {
   const at = (w) => Date.parse(w && w.time ? w.time : '');
+  // THE APP'S OWN POINTS ARE LOADED, WHATEVER THEIR TIME (1/1/27). Since 12/30 a plan puts only its launch and casting
+  // stops on the unit, so a day with no stops leaves one point, the launch, with a time of its own, and it came back in
+  // his 1/1 ActiveCaptain export looking like a mark. plan-tracks.js planWaypoints() and optionWaypoints() name them.
+  const ours = (w) => !!w && ((w.name === 'Launch' && w.sym === 'Boat Ramp')
+    || /^Cast( stop ?)?\d+$/i.test(String(w.name || '')) || w.sym === 'Flag, Yellow');
   const count = new Map();
   for (const w of waypoints || []) {
     const t = at(w);
@@ -84,7 +89,7 @@ export function markedWaypoints(waypoints) {
   for (const w of waypoints || []) {
     const t = at(w);
     if (!Number.isFinite(t)) untimed.push(w);
-    else if (count.get(t) > 1) loaded.push(w);
+    else if (count.get(t) > 1 || ours(w)) loaded.push(w);
     else marked.push({ ...w, epochS: t / 1000 });
   }
   marked.sort((a, b) => a.epochS - b.epochS);

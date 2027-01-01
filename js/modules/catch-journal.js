@@ -27,7 +27,7 @@ import { parseGPX } from '../utils/parsers.js';
 import { distMiFromCoords } from '../utils/geo.js';
 import { groupPhotosByWaypoint, fishAtMark, waypointReadings, localIso, fmtGap } from '../utils/catch-waypoints.js';
 import { isDayLog, marksFromDayLogs } from '../utils/fish-press-marks.js';
-import { marksToAsk, markRecord, saveMark, loadMarks, MARK_LABELS } from './garmin-marks.js';
+import { marksToAsk, markRecord, saveMark, loadMarks, MARK_LABELS, unitSnapshot, saveUnitSnapshot, loadUnitSnapshot } from './garmin-marks.js';
 import { claudeStatus, claudeLook } from './claude-bridge.js';
 import { SORT_PX, MEASURE_PX, jsonOf, sortPrompt, photoLabel, boardsOf, measurePrompt, aiFromMeasure } from '../utils/claude-fish-id.js';
 import { flattenJournal, stampJournal, PHOTO_FIELDS } from '../utils/journal-merge.js';
@@ -513,6 +513,7 @@ export async function loadCatches() {
     if (q) setQueue(q.data || []);
     // His labelled Garmin marks, for the plan's `yourHistory` (garmin-marks.js). Never throws.
     state.GARMIN_MARKS = await loadMarks();
+    state.UNIT_MARKS_SEEN = await loadUnitSnapshot();
   } catch (err) {
     // NOT best-effort. Swallowing here renders an empty journal that looks like "no catches
     // yet" rather than "your catches could not be read", which is the difference between a
@@ -1554,7 +1555,13 @@ async function handleNightlyPhotoUpload(files, body) {
   const gpxUnread = [];
   for (const g of gpxFiles) {
     try {
-      waypoints.push(...parseGPX(await g.text()).waypoints.map(w => ({ ...w, file: g.name })));
+      const gpxText = await g.text();
+      const read = parseGPX(gpxText).waypoints;
+      waypoints.push(...read.map(w => ({ ...w, file: g.name })));
+      // WHAT HIS ECHOMAP HOLDS NOW (1/1/27): an ActiveCaptain export is all of it, so Send the plan puts back only
+      // what it is missing (garmin-marks.js unitSnapshot()).
+      const snap = unitSnapshot(gpxText, read);
+      if (snap) { state.UNIT_MARKS_SEEN = snap; saveUnitSnapshot(snap); }
     } catch (err) {
       // Said in the status line: a GPX that did not read means every catch below fell back to
       // the phone's position, and that must not look like the waypoints were used.
@@ -2034,7 +2041,10 @@ function wireButtons() {
 
 // Marks labelled on another device arrive through the cloud pull (type `mark`, garmin-marks.js).
 if (typeof window !== 'undefined' && window.addEventListener) {
-  window.addEventListener('trollmap:data-synced', async () => { state.GARMIN_MARKS = await loadMarks(); });
+  window.addEventListener('trollmap:data-synced', async () => {
+    state.GARMIN_MARKS = await loadMarks();
+    state.UNIT_MARKS_SEEN = await loadUnitSnapshot();
+  });
 }
 
 wireButtons();

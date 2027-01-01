@@ -9,8 +9,9 @@
  * the things you just said. I don't create other waypoints normally". Then: "You can build that and how the app will
  * handle it".
  *
- * WHICH MARKS: every one of his on the plan's water (garmin-marks.js hisMarksOnWater()): the ones kept from his GPX drops
- * and the ones the phone heard the ECHOMAP make. ON THE WATER is where the plan's own chart has a depth (depth_areas, the
+ * WHICH MARKS: his on the plan's water (garmin-marks.js hisMarksOnWater()), the ones kept from his GPX drops and the ones
+ * the phone heard the ECHOMAP make, that his last ActiveCaptain export shows the unit no longer holds
+ * (missingFromTheUnit()): his 1/1 export still had 70-odd of his marks on it, and putting them all back would double them. ON THE WATER is where the plan's own chart has a depth (depth_areas, the
  * sampler the day was laid with, or the same file fetched again for a day loaded from a file or kept on the phone).
  *
  * WHEN: worked out as the plan is built or loaded, because Send the plan saves the file in the tap itself, before anything
@@ -18,7 +19,7 @@
  */
 
 import { state, CF_WORKER_URL } from '../core/state.js';
-import { hisMarksOnWater } from './garmin-marks.js';
+import { hisMarksOnWater, missingFromTheUnit } from './garmin-marks.js';
 import { loadMarks as loadHeardMarks } from '../utils/echomap-marks.js';
 import { markWaypoints } from './plan-tracks.js';
 import { depthSampler } from './plan-water-index.js';
@@ -33,11 +34,14 @@ export function slugOf(plan) {
   try { return m.water ? resolveR2Key(m.water) || null : null; } catch (_) { return null; }
 }
 
-/** His marks on the water `depthAt` charts, as waypoints for the unit (pure, for the tests and the two callers below). */
-export function marksForTheUnit(records, heard, depthAt) {
+/**
+ * His marks on the water `depthAt` charts that the unit no longer holds by `snap` (his last ActiveCaptain export), as
+ * waypoints for the unit. Pure, for the tests and the callers below.
+ */
+export function marksForTheUnit(records, heard, depthAt, snap) {
   if (typeof depthAt !== 'function') return [];
   const onWater = (lon, lat) => { try { return depthAt([lon, lat]) != null; } catch (_) { return false; } };
-  return markWaypoints(hisMarksOnWater(records, heard, onWater));
+  return markWaypoints(missingFromTheUnit(hisMarksOnWater(records, heard, onWater), snap));
 }
 
 function heardHere() {
@@ -49,7 +53,7 @@ export function readyMarksForTheUnit(plan, depthAt) {
   const slug = slugOf(plan);
   if (!slug || typeof depthAt !== 'function') return 0;
   S.slug = slug; S.depthAt = depthAt;
-  S.wps = marksForTheUnit(state.GARMIN_MARKS || [], heardHere(), depthAt);
+  S.wps = marksForTheUnit(state.GARMIN_MARKS || [], heardHere(), depthAt, state.UNIT_MARKS_SEEN);
   return S.wps.length;
 }
 
@@ -65,11 +69,12 @@ export async function readyMarksForTheUnitLater(plan) {
       S.depthAt = depthSampler(fc.features);
       S.slug = slug;
     }
-    if (!Array.isArray(state.GARMIN_MARKS)) {
-      const { loadMarks } = await import('./garmin-marks.js');
-      state.GARMIN_MARKS = await loadMarks();
+    if (!Array.isArray(state.GARMIN_MARKS) || state.UNIT_MARKS_SEEN === undefined) {
+      const { loadMarks, loadUnitSnapshot } = await import('./garmin-marks.js');
+      if (!Array.isArray(state.GARMIN_MARKS)) state.GARMIN_MARKS = await loadMarks();
+      if (state.UNIT_MARKS_SEEN === undefined) state.UNIT_MARKS_SEEN = await loadUnitSnapshot();
     }
-    S.wps = marksForTheUnit(state.GARMIN_MARKS || [], heardHere(), S.depthAt);
+    S.wps = marksForTheUnit(state.GARMIN_MARKS || [], heardHere(), S.depthAt, state.UNIT_MARKS_SEEN);
     return S.wps.length;
   } catch (e) {
     console.warn('[marks-for-the-unit]', e && e.message);
@@ -84,7 +89,8 @@ export async function readyMarksForTheUnitLater(plan) {
 export function withHisMarks(data, plan) {
   const slug = slugOf(plan);
   if (!data || !slug || S.slug !== slug) return data;
-  const wps = typeof S.depthAt === 'function' ? marksForTheUnit(state.GARMIN_MARKS || [], heardHere(), S.depthAt) : S.wps;
+  const wps = typeof S.depthAt === 'function'
+    ? marksForTheUnit(state.GARMIN_MARKS || [], heardHere(), S.depthAt, state.UNIT_MARKS_SEEN) : S.wps;
   if (!wps.length) return data;
   return { ...data, waypoints: [...(data.waypoints || []), ...wps] };
 }

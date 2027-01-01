@@ -24,7 +24,7 @@
  */
 
 import { markedWaypoints, waypointReadings, localIso } from '../utils/catch-waypoints.js';
-import { getAll as dbGetAll, put as dbPut } from '../utils/db.js';
+import { getAll as dbGetAll, put as dbPut, get as dbGet } from '../utils/db.js';
 
 export const MARK_KIND = 'garmin_mark';
 export const MARK_SYNC_TYPE = 'mark';
@@ -153,6 +153,32 @@ export function hisMarksOnWater(records, live = [], onWater = () => true) {
   return out.sort((a, b) => a.epochS - b.epochS);
 }
 
+// ── WHAT HIS UNIT STILL HOLDS (1/1/27) ──────────────────────────────────────────────────────────────
+//
+// His 1/1 ActiveCaptain export held 70-odd of his marks from 9/27 on, all still on the ECHOMAP; only 12/30's were gone.
+// Putting every mark on the water back with each plan would double the rest on the unit. ActiveCaptain exports every
+// waypoint the unit holds, so his last export says what is there: the file Send the plan saves puts back only his marks
+// made before that export and missing from it. One made since is still on the unit. No export yet, none.
+
+export const UNIT_KIND = 'unit_marks';
+export const UNIT_KEY = 'unit_marks_seen';
+
+/** What the unit held, from an ActiveCaptain export he dropped; null for any other GPX. */
+export function unitSnapshot(gpxText, waypoints, now = new Date()) {
+  if (!/creator\s*=\s*"ActiveCaptain"/.test(String(gpxText || ''))) return null;
+  const { marked } = markedWaypoints(waypoints);
+  return { key: UNIT_KEY, id: UNIT_KEY, kind: UNIT_KIND, savedAt: now.toISOString(),
+           marks: marked.map((w) => ({ epochS: w.epochS, lat: Number(w.lat), lon: Number(w.lon) })) };
+}
+
+/** Of his marks (hisMarksOnWater()), the ones the unit no longer holds by `snap`; none without one. */
+export function missingFromTheUnit(marks, snap) {
+  if (!snap || !Array.isArray(snap.marks)) return [];
+  const at = Date.parse(snap.savedAt) / 1000;
+  if (!Number.isFinite(at)) return [];
+  return (marks || []).filter((m) => m.epochS < at && !snap.marks.some((s) => sameSpot(s, m)));
+}
+
 // ── the browser half ─────────────────────────────────────────────────────────────────────────
 // Nothing here runs at import, so the pure half above runs under node:test with no IndexedDB.
 
@@ -165,6 +191,20 @@ export async function loadMarks() {
   } catch (_) {
     return [];
   }
+}
+
+/** The last ActiveCaptain export's record, or null. Never throws. */
+export async function loadUnitSnapshot() {
+  if (typeof indexedDB === 'undefined') return null;
+  try { const r = await dbGet('settings', UNIT_KEY); return r && r.kind === UNIT_KIND ? r : null; } catch (_) { return null; }
+}
+
+/** Keep the unit's record and send it to the cloud with his marks, so the phone's Send the plan knows it. */
+export async function saveUnitSnapshot(record) {
+  if (!record) return false;
+  try { await dbPut('settings', record); } catch (err) { console.error('[garmin-marks] could not keep the unit', err); return false; }
+  try { (await import('./cloud-sync.js')).pushItemOnSave(MARK_SYNC_TYPE, record.id, record); } catch (_) { /* kept here */ }
+  return true;
 }
 
 /** Keep one labelled mark here and send it to the cloud. Returns false when it did not save. */

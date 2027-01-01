@@ -571,7 +571,9 @@ function saveGpxForUnit() {
   const data = withHisMarks(state.DATA, window._planV2);
   const marks = (data.waypoints || []).filter((w) => w && w.hisMark).length;
   const name = downloadGpx(data, gpxFileName(window._planV2));
-  if (name) say(`${name} saved to the phone for ActiveCaptain${marks ? `, with ${marks} of your marks on this water` : ''}.`);
+  const more = marks ? `, with ${marks} of your marks on this water that the ECHOMAP no longer has`
+    : state.UNIT_MARKS_SEEN ? '' : '. Add your ActiveCaptain export in the Catch tab and the next one puts back any marks the ECHOMAP has lost';
+  if (name) say(`${name} saved to the phone for ActiveCaptain${more}.`);
   return name;
 }
 
