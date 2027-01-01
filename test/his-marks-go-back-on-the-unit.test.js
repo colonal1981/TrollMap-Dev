@@ -8,7 +8,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { hisMarksOnWater, sameSpot, marksToAsk, markRecord, SAME_MARK_S, SAME_MARK_M, unitSnapshot, missingFromTheUnit }
+import { hisMarksOnWater, sameSpot, marksToAsk, markRecord, SAME_MARK_S, SAME_MARK_M, unitSnapshot, missingFromTheUnit,
+  putBack }
   from '../js/modules/garmin-marks.js';
 import { markedWaypoints } from '../js/utils/catch-waypoints.js';
 import { markWaypoints } from '../js/modules/plan-tracks.js';
@@ -119,6 +120,13 @@ test('what the unit holds: an ActiveCaptain export is all of it; only marks made
   ];
   assert.deepEqual(missingFromTheUnit(mine, snap).map((m) => m.lat), [33.33]);
   assert.deepEqual(missingFromTheUnit(mine, null), [], 'no export seen, none');
+  // Send the plan carried the lost one: it counts as on the unit again, once, and the export's time is kept
+  const file = markWaypoints([{ epochS: mine[1].epochS, lat: 33.33, lon: -80.63, label: 'skip' }]);
+  const after = putBack(snap, [{ name: 'Launch', sym: 'Boat Ramp' }, ...file]);
+  assert.equal(after.marks.length, 3);
+  assert.equal(after.savedAt, snap.savedAt);
+  assert.deepEqual(missingFromTheUnit(mine, after), [], 'the next file does not carry it again');
+  assert.equal(putBack(after, file), after, 'already there, nothing changes');
 });
 
 test('the app: worked out when the day is laid, added to the file Send the plan saves, the map left alone', () => {
@@ -133,6 +141,9 @@ test('the app: worked out when the day is laid, added to the file Send the plan 
   assert.equal(marksForTheUnit(state.GARMIN_MARKS, [], null, state.UNIT_MARKS_SEEN).length, 0, 'no chart, no marks');
   assert.equal(marksForTheUnit(state.GARMIN_MARKS, [], depthAt, null).length, 0, 'no export seen, no marks');
   assert.equal(readyMarksForTheUnit(plan, depthAt), 1);
+  const panelSrc = readFileSync(new URL('../js/modules/autopilot-panel.js', import.meta.url), 'utf8');
+  assert.match(panelSrc, /state\.UNIT_MARKS_SEEN = putBack\(state\.UNIT_MARKS_SEEN, data\.waypoints\);\s+saveUnitSnapshot/);
+  assert.doesNotMatch(panelSrc, /in the Catch tab and the next one/, 'he does not drop GPX files in the Catch tab any more');
   assert.equal(hisMarksReady(plan), 1);
   const data = { waypoints: [{ name: 'Launch', lat: 33.3, lon: -80.6 }], tracks: [] };
   const out = withHisMarks(data, plan);

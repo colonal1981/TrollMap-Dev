@@ -183,6 +183,21 @@ export function missingFromTheUnit(marks, snap) {
 // Nothing here runs at import, so the pure half above runs under node:test with no IndexedDB.
 
 /** Every labelled mark on this device. Never throws: no IndexedDB, or a failed read, is none. */
+/**
+ * A LOST MARK GOES BACK ONCE (1/1/27). Ryan that night: "I told you all I was missing was Wednesday", and "I don't upload
+ * gpx for catches anymore". The ECHOMAP tells the phone each mark as he makes it, so his exports are not a thing he
+ * does; the one he sent on 1/1 was put in from the PC. So once Send the plan's file has carried a lost mark it is
+ * counted as on the unit again; else every file after it would carry it again and ActiveCaptain would add another.
+ * savedAt stays the export's, so a mark made since is still taken as on the unit. `wps`: the file's waypoints.
+ */
+export function putBack(snap, wps) {
+  if (!snap || !Array.isArray(snap.marks)) return snap;
+  const back = (wps || []).filter((w) => w && w.hisMark)
+    .map((w) => ({ epochS: Date.parse(w.time) / 1000, lat: Number(w.lat), lon: Number(w.lon) }))
+    .filter((m) => Number.isFinite(m.epochS) && !snap.marks.some((s) => sameSpot(s, m)));
+  return back.length ? { ...snap, marks: [...snap.marks, ...back] } : snap;
+}
+
 export async function loadMarks() {
   if (typeof indexedDB === 'undefined') return [];
   try {

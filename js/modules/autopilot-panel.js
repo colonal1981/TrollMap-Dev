@@ -96,6 +96,7 @@ import { FISHING_STYLE } from '../data/fishing-style-profile.js';
 import { keepDay, keptDay } from '../utils/kept-day.js';
 import { downloadGpx, gpxFileName, tappedRouteGpx } from '../utils/gpx-download.js';
 import { withHisMarks } from './marks-for-the-unit.js';
+import { putBack, saveUnitSnapshot } from './garmin-marks.js';
 import { pairBattery, disconnectBattery, batteryState, batteryLine, BATTERY_STALE_MS } from './ble-motor.js';
 import { echomapState, echomapLine, echomapWarn, setEchomapEnabled, echomapWantsWifi, askEchomapWifi, echomapMph, echomapMphForBox, markPlaceFrom, PICTURE_STALE_MS } from './echomap-depth.js';
 import { legSpeedNear } from '../utils/plan-speed.js';
@@ -571,8 +572,12 @@ function saveGpxForUnit() {
   const data = withHisMarks(state.DATA, window._planV2);
   const marks = (data.waypoints || []).filter((w) => w && w.hisMark).length;
   const name = downloadGpx(data, gpxFileName(window._planV2));
-  const more = marks ? `, with ${marks} of your marks on this water that the ECHOMAP no longer has`
-    : state.UNIT_MARKS_SEEN ? '' : '. Add your ActiveCaptain export in the Catch tab and the next one puts back any marks the ECHOMAP has lost';
+  // Once in a file they count as back on the unit, so the next file does not carry them again (garmin-marks putBack()).
+  if (name && marks && state.UNIT_MARKS_SEEN) {
+    state.UNIT_MARKS_SEEN = putBack(state.UNIT_MARKS_SEEN, data.waypoints);
+    saveUnitSnapshot(state.UNIT_MARKS_SEEN);
+  }
+  const more = marks ? `, with ${marks} of your marks on this water that the ECHOMAP no longer has` : '';
   if (name) say(`${name} saved to the phone for ActiveCaptain${more}.`);
   return name;
 }
