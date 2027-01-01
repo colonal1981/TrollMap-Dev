@@ -69,7 +69,9 @@ test('the lure choices are every lure in the box, with the fish\'s own selected,
   const { lureChoices } = await import('../js/utils/lure-choices.js');
   const { TACKLE_INVENTORY } = await import('../js/data/tackle-inventory.js');
   const all = TACKLE_INVENTORY.filter((l) => l.trollable || l.castable).map((l) => l.name);   // journalLureNames()
-  assert.ok(src.includes('return TACKLE_INVENTORY.filter((l) => l.trollable || l.castable).map((l) => l.name);'));
+  // Since 12/31 the baits he says are in the water today come first (in-the-water.js), then every lure in the box.
+  assert.ok(src.includes('const all = TACKLE_INVENTORY.filter((l) => l.trollable || l.castable).map((l) => l.name);'));
+  assert.ok(src.includes('return [...wet, ...all.filter((n) => !wet.includes(n))];'));
   const html = lureChoices('A-Rig – four 3/4oz heads, 1oz middle (~5.6oz)', all);
   assert.equal((html.match(/<option /g) || []).length, all.length);
   assert.match(html, /<option value="A-Rig – four 3\/4oz heads, 1oz middle \(~5\.6oz\)" selected>/);

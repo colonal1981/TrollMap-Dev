@@ -17,6 +17,7 @@ import { getLoadedRegistry, lakeRecordFor, workerBase } from '../data/lake-regis
 import { describeCatchDepth, ON_CONTOUR_MI } from '../utils/catch-depth.js';
 import { loadAccessIndex, nearestLakeByAccessPoint } from '../data/access-index.js';
 import { TACKLE_INVENTORY } from '../data/tackle-inventory.js';
+import { baitsInWaterNow } from '../utils/in-the-water.js';
 import { colorsOf } from '../data/tackle-inventory.js';
 import { get as dbGet, tryPut } from '../utils/db.js';
 
@@ -930,7 +931,10 @@ function renderQueueDetail(el, q) {
  * but nothing is caught on one. Still a free-text box: a lure not in the inventory can be typed.
  */
 export function journalLureNames() {
-  return TACKLE_INVENTORY.filter((l) => l.trollable || l.castable).map((l) => l.name);
+  // The baits he says are in the water today first (12/31, in-the-water.js), an A-rig by its heads.
+  const wet = baitsInWaterNow();
+  const all = TACKLE_INVENTORY.filter((l) => l.trollable || l.castable).map((l) => l.name);
+  return [...wet, ...all.filter((n) => !wet.includes(n))];
 }
 function lureOptions(current) {
   const options = journalLureNames().map((l) => `<option value="${esc(l)}">`).join('');

@@ -11,15 +11,29 @@
  * Kept in IndexedDB's `settings` store under `on_the_boat` (no new store, no version bump) and synced as type `boat`, so
  * what he sets on the PC the night before is what the phone's plan reads at the ramp, and the other way round.
  */
-import { TACKLE_INVENTORY, colorsOf, lureByName, trailersFor } from '../data/tackle-inventory.js';
+import { TACKLE_INVENTORY, colorsOf, lureByName, trailersFor, trailerFits, arigHeadChoices, arigBuilt, arigSlots,
+  ARIG_FRAME_OZ } from '../data/tackle-inventory.js';
 import { ROD_IDS, ROD_RIG } from './plan-prompt.js';
 import { get as dbGet, put as dbPut } from '../utils/db.js';
 import { BOAT_KEY, BOAT_SYNC_TYPE, newBoat, reconcileBoat, moveBait, moveColour, colourPlace, placeOf, boatSummary,
   tiedOnFromBoat, aboardInventory, planReads, everyTrayAboard, boatSnapshot, PLAN_FROM, ROD_KEEP_EMPTY,
-  rigKind, rigCarries } from '../utils/on-the-boat.js';
+  rigKind, rigCarries, localDay } from '../utils/on-the-boat.js';
+import { LINE_CHOICES, colourSay, inWaterToday, waterRods, waterLine, setBoatForWater } from '../utils/in-the-water.js';
+import { baitAt, baitShort } from '../utils/live-fish.js';
+import { keepLine } from '../utils/autopilot-log.js';
+import { ozLabel } from '../utils/oz.js';
 
 /** The rod list's choice for "empty, and leave it that way" (12/2). */
 const KEEP_EMPTY_VALUE = '__keep_empty__';
+
+// HIS A-RIG ON THE LIST (12/31, in-the-water.js and tackle-inventory.js): one "A-Rig" in place of the four set weights,
+// its heads picked under it. His "the app just says a rig then I choose what weights and then what swimbaits are where".
+const ARIG_VALUE = '__arig__';
+const ARIG_LABEL = `A-Rig (your frame, 4 blades, ${ARIG_FRAME_OZ} oz)`;
+const DEFAULT_HEAD = 'jighead_half';     // mine: the head a new A-rig starts on, his five 1/2 oz rig
+const isArig = (l) => !!(l && l.type === 'umbrella_rig' && l.headsOz);
+// The speeds a bait's depth is said at on the list (mine): about his trolling speeds.
+const RUN_MPH = [1.8, 2.0, 2.2];
 
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const byName = (a, b) => String(a.name).localeCompare(String(b.name));
@@ -28,6 +42,7 @@ const lureOf = (id) => LURES.find((l) => l.id === id) || null;
 
 let boat = null;
 let pushTimer = 0;
+let lastWaterLine = null;   // the day log's last "RODS in the water" line, so a line is kept only when it changes
 const openColours = new Set();   // "tray|lure" colour lists he has open, kept open across redraws
 
 /** The record as kept, or null when he has never opened the card (the plan is then what it always was). */
@@ -56,6 +71,11 @@ export async function boatForPlan(inventory, { date } = {}) {
 async function save(msg) {
   boat = { ...boat, savedAt: new Date().toISOString() };
   try { await dbPut('settings', boat); } catch (e) { say(`Not saved on this device: ${e.message}`, true); return; }
+  setBoatForWater(boat);
+  // WHAT IS IN THE WATER, in the day log each time it changes (12/31), for the trip review.
+  const wl = waterLine(waterRods(boat));
+  if (lastWaterLine !== null && wl !== lastWaterLine) keepLine(wl, 'in');
+  lastWaterLine = wl;
   say(msg || 'Saved.');
   clearTimeout(pushTimer);
   pushTimer = setTimeout(async () => {
@@ -100,17 +120,28 @@ function rigRows(id, r, aboard) {
   const kind = rigKind(r.lure ? lureByName(r.lure) : null);
   if (!kind) return '';
   if (kind === 'arig') {
-    const heads = (lureByName(r.lure) || {}).headsOz || {};
+    // HIS A-RIG BUILT ON THE ROD (12/31): each slot a head he owns (every jighead and bare underspin head), then a
+    // swimbait that fits that head and its colour; the weight added up under it.
+    const rig = lureByName(r.lure) || {};
+    const heads = rig.headsOz || {};
+    const slots = arigSlots(rig) || {};
+    const choices = arigHeadChoices();
     const t = r.trailers || {};
-    return [['outside', 'Outside (4)'], ['middle', 'Middle']].map(([slot, label]) => {
+    const rows = [['outside', 'Outside (4)'], ['middle', 'Middle']].map(([slot, label]) => {
+      const headSel = `<select data-boat-head="${id}" data-slot="${slot}" style="flex:1;min-width:120px" aria-label="${esc(label)} head">`
+        + (slots[slot] ? '' : opt('', `${ozLabel(heads[slot])} head`, true))
+        + choices.map((h) => opt(h.id, h.label, h.id === slots[slot])).join('') + '</select>';
       const fits = trailersFor(heads[slot]).filter((x) => aboard.some((l) => l.name === x.name));
       const now = t[slot] || null;
       if (now && now.lure && !fits.some((x) => x.name === now.lure)) fits.unshift({ name: now.lure, colors: colorsOf(now.lure) });
       const colours = now && now.lure ? ((fits.find((x) => x.name === now.lure) || {}).colors || []) : [];
-      return subRow(label, `<select data-boat-trailer="${id}" data-slot="${slot}" style="flex:2;min-width:160px">`
+      return subRow(label, headSel + `<select data-boat-trailer="${id}" data-slot="${slot}" style="flex:2;min-width:140px">`
         + opt('', '— swimbait —', !(now && now.lure)) + fits.map((x) => opt(x.name, x.name, now && x.name === now.lure)).join('')
         + '</select>' + colourSelect('data-boat-trailer-colour', id, ` data-slot="${slot}"`, now, colours));
     }).join('');
+    const w = Number(rig.weightOz);
+    return rows + (w > 0 ? subRow('Weighs', `<span style="font-size:12px"><b>${Number(w.toFixed(2))} oz</b> <span class="muted">`
+      + `= ${ARIG_FRAME_OZ} frame + 4 × ${esc(ozLabel(heads.outside))} + ${esc(ozLabel(heads.middle))} (plastics not counted)</span></span>`) : '');
   }
   const b = r.behind || null;
   const can = aboard.filter((l) => rigCarries(kind, l));
@@ -120,20 +151,59 @@ function rigRows(id, r, aboard) {
     + '</select>' + colourSelect('data-boat-behind-colour', id, '', b, b && b.lure ? coloursAboard(b.lure, aboard) : []));
 }
 
+/** The line out under a rod in the water, in colours, and where the app puts its bait (12/31, in-the-water.js). */
+function lineRow(id, r) {
+  const ft = Number(r.lineFt) > 0 ? Math.round(Number(r.lineFt)) : null;
+  const sel = `<select data-boat-line="${id}" style="flex:0 1 auto;min-width:150px" aria-label="Line out">`
+    + opt('', '— line out —', !ft)
+    + LINE_CHOICES.map((c) => opt(String(c.ft), colourSay(c.ft), c.ft === ft)).join('')
+    + (ft && !LINE_CHOICES.some((c) => c.ft === ft) ? opt(String(ft), colourSay(ft), true) : '') + '</select>';
+  return subRow('Line out', sel + `<span style="font-size:11px;color:var(--ok,#3fb950)">${esc(runsSay(id))}</span>`);
+}
+
+/** Where the app puts a rod's bait in the water: "runs about 26-30 ft", or by speed for one whose depth is the line. */
+function runsSay(id) {
+  const row = waterRods(boat).find((x) => x.id === id);
+  if (!row) return '';
+  const at = RUN_MPH.map((s) => [s, baitAt(row, s, null)]).filter(([, b]) => b);
+  if (!at.length) return '';
+  if (row.leadFt == null && at[0][1].leadFt != null) return 'say the line out to see how deep it runs';
+  const rg = (b) => `${Math.round(b.lo)}-${Math.round(b.hi)} ft`;
+  if (at.every(([, b]) => rg(b) === rg(at[0][1]))) return `runs about ${rg(at[0][1])}`;
+  return at.map(([s, b]) => `${rg(b)} at ${s.toFixed(1)} mph`).join(' · ');
+}
+
+/** The line under the list: what is in the water today, or that the app goes by the plan's rods. */
+function waterSay() {
+  const rows = waterRods(boat);
+  if (!rows.length) return 'In the water: nothing ticked today, so the app goes by the plan\u2019s rods.';
+  return 'In the water: ' + rows.map((r) => `${r.id} ${baitShort(r.lure)}${r.leadFt ? ` on ${colourSay(r.leadFt)}` : ''}`).join(', ') + '.';
+}
+
 function rodRow(id) {
   const r = (boat.rods && boat.rods[id]) || {};
-  const aboard = aboardInventory(LURES, boat).slice().sort(byName);
-  if (r.lure && !aboard.some((l) => l.name === r.lure)) aboard.unshift({ id: `tied-${id}`, name: r.lure });
-  const colours = coloursAboard(r.lure, aboard);
+  const all = aboardInventory(LURES, boat).slice().sort(byName);
+  const onArig = isArig(r.lure ? lureByName(r.lure) : null);
+  // The four set A-rigs are one "A-Rig" here, its heads picked under it (12/31).
+  const aboard = all.filter((l) => !isArig(l));
+  const arigOffered = onArig || all.some(isArig);
+  if (r.lure && !onArig && !aboard.some((l) => l.name === r.lure)) aboard.unshift({ id: `tied-${id}`, name: r.lure });
+  const colours = onArig ? [] : coloursAboard(r.lure, aboard);
+  const wet = inWaterToday(boat, id, localDay());
   return `<div style="display:flex;gap:6px;align-items:center;margin-top:5px;flex-wrap:wrap">`
     + `<b style="width:74px;font-size:12px">${id} <span style="font-weight:400;color:var(--muted)">${ROD_RIG[id] === 'snap' ? 'snap' : 'leader'}</span></b>`
+    // IN THE WATER (12/31): his word of which rods are fishing, today only.
+    + `<label style="display:flex;gap:4px;align-items:center;font-size:12px;white-space:nowrap">`
+    + `<input type="checkbox" data-boat-water="${id}"${wet ? ' checked' : ''}${r.lure ? '' : ' disabled'}> In the water</label>`
     // AN EMPTY ROD IS EMPTY (12/2): "empty needs to mean empty and available for rig... or empty and stay that way"
     + `<select data-boat-rod="${id}" style="flex:2;min-width:160px">`
     + opt('', 'Empty: free to rig', !r.lure && r.empty !== ROD_KEEP_EMPTY)
     + opt(KEEP_EMPTY_VALUE, 'Empty: leave it empty', !r.lure && r.empty === ROD_KEEP_EMPTY)
+    + (arigOffered ? opt(ARIG_VALUE, ARIG_LABEL, onArig) : '')
     + aboard.map((l) => opt(l.name, l.name, l.name === r.lure)).join('') + `</select>`
     + colourSelect('data-boat-colour', id, '', r, colours) + `</div>`
-    + rigRows(id, r, aboard);
+    + rigRows(id, r, all)
+    + (wet ? lineRow(id, r) : '');
 }
 
 /**
@@ -208,6 +278,7 @@ function draw() {
       + ` <span class="muted" style="font-size:11px">${(t.items || []).length} baits${visiting(t.id) ? ` + ${visiting(t.id)} colours` : ''}</span></label>`).join('')
     + `<div style="font-size:12px;font-weight:700;margin-top:10px">Tied on now</div>`
     + ROD_IDS.map(rodRow).join('')
+    + `<div class="muted" style="font-size:12px;margin-top:6px">${esc(waterSay())}</div>`
     + `<details id="onTheBoatSetup" style="margin-top:10px"${setupOpen ? ' open' : ''}><summary style="cursor:pointer;font-size:12px;font-weight:700">Set up the trays (once)</summary>`
     + `<p class="muted" style="font-size:12px;margin:4px 0">Filled the way you described them to start with. Move anything that is in the wrong place; a bait you never bring goes "At home". Open a bait's colours to send one colour somewhere else on its own: a pack that stays home, or one that rides in another tray. Rename a tray in its box.</p>`
     + [...boat.trays, home].map((t) => `<div style="margin-top:8px;padding:6px;border:1px solid var(--line);border-radius:8px">`
@@ -234,14 +305,59 @@ async function onChange(e) {
   } else if (t.matches('[data-boat-rod]')) {
     const id = t.getAttribute('data-boat-rod');
     const rods = { ...(boat.rods || {}) };
-    if (t.value === KEEP_EMPTY_VALUE) rods[id] = { lure: '', color: '', empty: ROD_KEEP_EMPTY };
-    else if (t.value) rods[id] = { lure: t.value, color: '' };
+    const prev = rods[id] || {};
+    // A rod in the water stays in the water with its line out when the bait on it changes (12/31).
+    const wet = prev.inWater ? { inWater: true, ...(prev.lineFt ? { lineFt: prev.lineFt } : {}) } : {};
+    let value = t.value;
+    if (value === ARIG_VALUE) {
+      if (isArig(prev.lure ? lureByName(prev.lure) : null)) { draw(); return; }
+      value = (arigBuilt(DEFAULT_HEAD, DEFAULT_HEAD) || {}).name || '';
+    }
+    if (value === KEEP_EMPTY_VALUE) rods[id] = { lure: '', color: '', empty: ROD_KEEP_EMPTY };
+    else if (value) rods[id] = { lure: value, color: '', ...wet };
     else delete rods[id];
     boat = { ...boat, rods };
-    const kind = t.value && t.value !== KEEP_EMPTY_VALUE ? rigKind(lureByName(t.value)) : null;
-    await save(t.value === KEEP_EMPTY_VALUE ? `${id}: empty, and no plan puts anything on it.`
-      : kind === 'arig' ? `${id}: ${t.value}. Pick its trailers.` : kind ? `${id}: ${t.value}. Pick what is behind it.`
-      : t.value ? `${id}: ${t.value}. Pick its colour.` : `${id}: empty, free to rig.`);
+    const kind = value && value !== KEEP_EMPTY_VALUE ? rigKind(lureByName(value)) : null;
+    await save(value === KEEP_EMPTY_VALUE ? `${id}: empty, and no plan puts anything on it.`
+      : kind === 'arig' ? `${id}: A-Rig. Pick its heads, then its swimbaits.` : kind ? `${id}: ${value}. Pick what is behind it.`
+      : value ? `${id}: ${value}. Pick its colour.` : `${id}: empty, free to rig.`);
+  } else if (t.matches('[data-boat-head]')) {
+    // an A-rig's head on the outside four or the middle (12/31)
+    const id = t.getAttribute('data-boat-head'), slot = t.getAttribute('data-slot');
+    const rods = { ...(boat.rods || {}) };
+    const slots = rods[id] && arigSlots(lureByName(rods[id].lure));
+    if (!slots || !['outside', 'middle'].includes(slot) || !t.value) { draw(); return; }
+    const next = { ...slots, [slot]: t.value };
+    const built = arigBuilt(next.outside || DEFAULT_HEAD, next.middle || DEFAULT_HEAD);
+    if (!built) { draw(); return; }
+    const tr = { ...(rods[id].trailers || {}) };
+    const off = [];
+    for (const s of ['outside', 'middle']) {
+      if (tr[s] && tr[s].lure && !trailerFits(tr[s].lure, built.headsOz[s]).ok) { off.push(`${tr[s].lure} (${s})`); tr[s] = null; }
+    }
+    rods[id] = { ...rods[id], lure: built.name, trailers: tr };
+    boat = { ...boat, rods };
+    await save(`${id}: ${built.name}.${off.length ? ` Off it, as it does not fit that head: ${off.join(', ')}.` : ''}`);
+  } else if (t.matches('[data-boat-water]')) {
+    // IN THE WATER (12/31): today's word; a tick from another day counts for nothing and is cleared.
+    const id = t.getAttribute('data-boat-water');
+    const today = localDay();
+    const bare = (v) => { const { inWater: _w, ...rest } = v || {}; return rest; };
+    let rods = { ...(boat.rods || {}) };
+    if (boat.waterDay !== today) rods = Object.fromEntries(Object.entries(rods).map(([k, v]) => [k, v && v.inWater ? bare(v) : v]));
+    if (!rods[id] || !String(rods[id].lure || '').trim()) { draw(); return; }
+    rods[id] = t.checked ? { ...rods[id], inWater: true } : bare(rods[id]);
+    boat = { ...boat, rods, waterDay: today };
+    await save(t.checked ? `${id}: in the water. Say the line out under it.` : `${id}: out of the water.`);
+  } else if (t.matches('[data-boat-line]')) {
+    const id = t.getAttribute('data-boat-line');
+    const rods = { ...(boat.rods || {}) };
+    if (!rods[id]) return;
+    const ft = Number(t.value);
+    if (ft > 0) rods[id] = { ...rods[id], lineFt: Math.round(ft) };
+    else { const { lineFt: _l, ...rest } = rods[id]; rods[id] = rest; }
+    boat = { ...boat, rods };
+    await save(ft > 0 ? `${id}: ${colourSay(ft)} out.` : `${id}: line out not said.`);
   } else if (t.matches('[data-boat-behind]')) {
     // the bait behind his diver, spreader or inline weight (12/27)
     const id = t.getAttribute('data-boat-behind');
@@ -346,10 +462,12 @@ export async function initOnTheBoat() {
   }, true);
   const open = async () => {
     boat = (await loadBoat()) || newBoat(LURES);
+    setBoatForWater(boat);
+    lastWaterLine = waterLine(waterRods(boat));
     draw();
   };
   card.addEventListener('toggle', () => { if (card.open) open(); });
-  // The heading's summary, before he opens it.
+  // The heading's summary, before he opens it; and what is in the water, for the fish readout and the catch log.
   const b = await loadBoat();
-  if (b) { boat = b; draw(); }
+  if (b) { boat = b; setBoatForWater(b); lastWaterLine = waterLine(waterRods(b)); draw(); }
 }

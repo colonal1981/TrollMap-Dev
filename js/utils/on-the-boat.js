@@ -412,6 +412,12 @@ export function aboardInventory(inventory, boat) {
     if (keep.length === colours.length) out.push(l);
     else if (keep.length || tied) out.push({ ...l, colors: keep });
   }
+  // HIS A-RIG BUILT ON THE ROD (12/31): a head pair that is none of the four set rigs is in no tray, and is tied on.
+  const listed = new Set(out.map((l) => String(l.name || '').toLowerCase()));
+  for (const k of tiedColour.keys()) {
+    const b = listed.has(k) ? null : lureByName(k);
+    if (b && b.built) { out.push(b); listed.add(k); }
+  }
   return out;
 }
 

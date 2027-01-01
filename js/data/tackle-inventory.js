@@ -681,6 +681,7 @@ export function lureByName(name) {
   const alias = LURE_ALIASES[n] || Object.keys(LURE_ALIASES).filter((a) => n.includes(a))
     .sort((a, b) => b.length - a.length).map((a) => LURE_ALIASES[a])[0];
   return TACKLE_INVENTORY.find(l => l.name.toLowerCase() === n)
+      || arigFromName(name)   // his A-rig built head by head on the rod (12/31), before any name inside a longer one
       || TACKLE_INVENTORY.find(l => n.includes(l.name.toLowerCase()))
       || (alias && TACKLE_INVENTORY.find(l => l.id === alias))
       || null;
@@ -930,6 +931,80 @@ export function arigHeadsOz(name) {
   return l && l.headsOz ? l.headsOz : null;
 }
 
+// ── HIS A-RIG, BUILT ON THE ROD (12/31) ──────────────────────────────────────────────────────────────────────────────
+// Ryan, 12/31: "For the a rigs... I can put any jighead on any arm... Can we make it so that the app just says a rig then
+// I choose what weights and then what swimbaits are where? Then compute it's weight from that... Like right now the a rig
+// I was using had 4 1/2oz jigheads with 4 inch threadfin and the center is a 3/4oz underspin"; "4 outside I almost always
+// rig the same... Let's just go simpler for now"; and "Go ahead and build it that way ensuring I can actually choose the
+// jigheads I have". So an A-rig on a rod is his frame (ARIG_FRAME_OZ, his 11/4 "a 1.6 oz frame with 4 blades and 5
+// baits") with a head on the four outside arms and one in the middle, each any head he owns: the `type:'jighead'`
+// entries (his 8/30 list) and his bare underspin heads. Its weight is the frame and the five heads; the plastics are not
+// weighed, as the four set rigs above. A head pair that is one of those four is that rig, by its own name.
+export const ARIG_FRAME_OZ = 1.6;
+const isBareUnderspinHead = (l) => l && l.type === 'underspin' && Number(l.takesBodyOz) > 0 && Number(l.weightOz) > 0;
+
+/** The heads an A-rig arm can carry: every jighead and bare underspin head he owns, lightest first, jigheads first. */
+export function arigHeadChoices() {
+  return TACKLE_INVENTORY.filter((l) => (l.type === 'jighead' && Number(l.weightOz) > 0) || isBareUnderspinHead(l))
+    .map((l) => ({ id: l.id, oz: Number(l.weightOz), underspin: l.type === 'underspin',
+                   label: `${ozLabel(Number(l.weightOz))} ${l.type === 'underspin' ? 'underspin' : 'jighead'}` }))
+    .sort((a, b) => (a.underspin - b.underspin) || (a.oz - b.oz));
+}
+
+const headById = (id) => arigHeadChoices().find((h) => h.id === id) || null;
+const headSaid = (h) => `${ozLabel(h.oz)}${h.underspin ? ' underspin' : ''}`;
+const ozShort = (v) => String(Number(v.toFixed(2)));
+const builtCache = new Map();
+
+function builtArig(o, m) {
+  const w = ARIG_FRAME_OZ + 4 * o.oz + m.oz;
+  const fixed = !o.underspin && !m.underspin && TACKLE_INVENTORY.find((l) => l.type === 'umbrella_rig' && l.headsOz
+    && Math.abs(l.headsOz.outside - o.oz) < 1e-9 && Math.abs(l.headsOz.middle - m.oz) < 1e-9);
+  if (fixed) return fixed;
+  const name = o.oz === m.oz && o.underspin === m.underspin
+    ? `A-Rig – five ${headSaid(o)} heads (~${ozShort(w)}oz)`
+    : `A-Rig – four ${headSaid(o)} heads, ${headSaid(m)} middle (~${ozShort(w)}oz)`;
+  if (!builtCache.has(name)) {
+    builtCache.set(name, Object.freeze({
+      id: `arig_built_${o.id || o.oz}_${m.id || m.oz}`, name, type: 'umbrella_rig', trollable: true, castable: true, built: true,
+      weightOz: Math.round(w * 1000) / 1000, headsOz: Object.freeze({ outside: o.oz, middle: m.oz }),
+      heads: Object.freeze({ outside: o.id || null, middle: m.id || null }),
+    }));
+  }
+  return builtCache.get(name);
+}
+
+/** His A-rig with these heads on the outside four and the middle (head ids from arigHeadChoices()); null for a head he lacks. */
+export function arigBuilt(outsideId, middleId) {
+  const o = headById(outsideId), m = headById(middleId);
+  return o && m ? builtArig(o, m) : null;
+}
+
+/** The heads on an A-rig (a set one or one built on the rod), {outside, middle} head ids, or null. */
+export function arigSlots(lure) {
+  if (!lure || lure.type !== 'umbrella_rig' || !lure.headsOz) return null;
+  if (lure.heads) return { outside: lure.heads.outside, middle: lure.heads.middle };
+  const jig = (oz) => (arigHeadChoices().find((h) => !h.underspin && Math.abs(h.oz - oz) < 1e-9) || {}).id || null;
+  return { outside: jig(lure.headsOz.outside), middle: jig(lure.headsOz.middle) };
+}
+
+const BUILT_NAME = /^a-rig – (?:five (\S+?)( underspin)? heads|four (\S+?)( underspin)? heads, (\S+?)( underspin)? middle) \(~[\d.]+oz\)$/i;
+
+/** A name arigBuilt() gives, read back into that rig; null for any other name. */
+export function arigFromName(name) {
+  const m = BUILT_NAME.exec(String(name || '').trim());
+  if (!m) return null;
+  const head = (label, us) => {
+    const oz = ozFromLabel(label);
+    if (oz == null) return null;
+    const h = arigHeadChoices().find((x) => x.underspin === !!us && Math.abs(x.oz - oz) < 1e-9);
+    return h || { id: null, oz, underspin: !!us };
+  };
+  const o = m[1] ? head(m[1], m[2]) : head(m[3], m[4]);
+  const mid = m[1] ? o : head(m[5], m[6]);
+  return o && mid ? builtArig(o, mid) : null;
+}
+
 /**
  * Whether the swimbait by this name fits a head of `headOz`, and why not: {ok, why}. Pure but for the inventory.
  */
@@ -1093,6 +1168,6 @@ export const RIGGED_TROLLING_WEIGHT_OZ =
 // were called by nothing. Both went with scoreLureForContext() on 2026-09-25.
 import { trollsBehindTheBoat, jigheadRangeOz } from './lure-knowledge.js';
 import { COLORS_BY_ID } from './tackle-colors.js';
-import { ozLabel } from '../utils/oz.js';
+import { ozLabel, ozFromLabel } from '../utils/oz.js';
 
 console.log(`[tackle-inventory] ${TACKLE_INVENTORY.filter(l=>l.trollable).length} trollable lures loaded`);

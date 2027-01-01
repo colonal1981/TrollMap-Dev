@@ -91,6 +91,7 @@ import { planPopups, popupsDue, nextAfter, setPopupsLive } from './plan-popups.j
 // WHERE HIS LURES ARE (12/26): "however much line i have out minus about 5 feet", for the line on past a mark.
 import { longestLeadFt, timelineOf } from './plan-popups.js';
 import { addArch, archLines, archLogLine, rodsFromTimeline, rodsFromSpread } from '../utils/live-fish.js';
+import { rodsInWaterNow } from '../utils/in-the-water.js';
 import { FISHING_STYLE } from '../data/fishing-style-profile.js';
 import { keepDay, keptDay } from '../utils/kept-day.js';
 import { downloadGpx, gpxFileName, tappedRouteGpx } from '../utils/gpx-download.js';
@@ -823,6 +824,9 @@ async function backToRoute() {
  * is about a minute after the boat went over it (live-fish.js). It goes in the day's log at the time the boat went over.
  */
 function rodsNow() {
+  // WHAT HE SAYS IS IN THE WATER TODAY comes first (12/31, the "Tied on now" list's ticks and line out, in-the-water.js).
+  const wet = rodsInWaterNow();
+  if (wet.length) return wet;
   const plan = (S.day && S.day.plan) || (typeof window !== 'undefined' ? window._planV2 : null);
   const tl = timelineOf(plan);
   if (tl.length) {
