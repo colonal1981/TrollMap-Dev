@@ -95,6 +95,7 @@ import { rodsInWaterNow } from '../utils/in-the-water.js';
 import { FISHING_STYLE } from '../data/fishing-style-profile.js';
 import { keepDay, keptDay } from '../utils/kept-day.js';
 import { downloadGpx, gpxFileName, tappedRouteGpx } from '../utils/gpx-download.js';
+import { withHisMarks } from './marks-for-the-unit.js';
 import { pairBattery, disconnectBattery, batteryState, batteryLine, BATTERY_STALE_MS } from './ble-motor.js';
 import { echomapState, echomapLine, echomapWarn, setEchomapEnabled, echomapWantsWifi, askEchomapWifi, echomapMph, echomapMphForBox, markPlaceFrom, PICTURE_STALE_MS } from './echomap-depth.js';
 import { legSpeedNear } from '../utils/plan-speed.js';
@@ -565,8 +566,12 @@ async function sendRoute(coords, { loop, label, follow = true, of = '' }) {
  */
 function saveGpxForUnit() {
   if (!dayPieces(window._planV2).length) return null;
-  const name = downloadGpx(state.DATA, gpxFileName(window._planV2));
-  if (name) say(`${name} saved to the phone for ActiveCaptain.`);
+  // HIS OWN MARKS ON THE DAY'S WATER GO IN TOO (1/1/27, marks-for-the-unit.js): "when I hit send the plan the gpx I get
+  // can have all those previous points and the new from the plan?". Only the file; the map is left as it is.
+  const data = withHisMarks(state.DATA, window._planV2);
+  const marks = (data.waypoints || []).filter((w) => w && w.hisMark).length;
+  const name = downloadGpx(data, gpxFileName(window._planV2));
+  if (name) say(`${name} saved to the phone for ActiveCaptain${marks ? `, with ${marks} of your marks on this water` : ''}.`);
   return name;
 }
 

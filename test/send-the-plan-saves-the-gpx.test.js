@@ -44,7 +44,10 @@ test('Send the plan saves it in the tap, before the day is sent; Save GPX uses t
   // 12/18: one Send for the plan and a tapped route; with no tapped points it is the plan's, saved before it is sent.
   assert.match(panel, /else if \(what === 'send'\) sendWhatIsOnTheMap\(\);/);
   assert.match(panel, /const saved = tapped \? saveTapped\(\) : saveGpxForUnit\(\);\n  if \(S\.linkState === 'on'\) \{ if \(tapped\) sendTapped\(\); else startDay\(\); return; \}/);
-  assert.match(panel, /function saveGpxForUnit\(\) \{\n  if \(!dayPieces\(window\._planV2\)\.length\) return null;\n  const name = downloadGpx\(state\.DATA, gpxFileName\(window\._planV2\)\);/);
+  // 1/1/27: with his own marks on the day's water added to the file (marks-for-the-unit.js), still in the tap, nothing awaited
+  assert.match(panel, /function saveGpxForUnit\(\) \{\n  if \(!dayPieces\(window\._planV2\)\.length\) return null;\n[\s\S]*?  const data = withHisMarks\(state\.DATA, window\._planV2\);\n[\s\S]*?  const name = downloadGpx\(data, gpxFileName\(window\._planV2\)\);/);
+  const body = panel.slice(panel.indexOf('function saveGpxForUnit() {'));
+  assert.doesNotMatch(body.slice(0, body.indexOf('\n}\n')), /await/);
   const io = read('../js/modules/file-io.js');
   assert.match(io, /downloadGpx\(state\.DATA, fname\);/);
   assert.doesNotMatch(io, /URL\.revokeObjectURL\(a\.href\);/, 'no second copy of the writer');

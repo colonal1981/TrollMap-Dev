@@ -178,6 +178,8 @@ async function boot() {
           const plan = await keptPlan(state.DATA && state.DATA.tracks);
           if (plan) {
             window._planV2 = plan;
+            // his own marks on this water, for the GPX Send the plan saves (1/1/27, marks-for-the-unit.js)
+            import('./modules/marks-for-the-unit.js').then((m) => m.readyMarksForTheUnitLater(plan)).catch(() => {});
             console.log('[main] the plan for the steering box is back from the phone:', plan.legs.length, 'legs');
             window.dispatchEvent(new CustomEvent('trollmap:plan-back'));
           }

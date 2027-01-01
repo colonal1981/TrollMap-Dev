@@ -141,7 +141,10 @@ test('12/18 with the pin out: the box steering hard and the bow not coming round
   echoNorth(lc, 0, 80000, 2.0);
   for (let i = 0; i <= 72; i++) {
     const h = (98 + i * 5) % 360;   // the bow round 360 degrees, 5 a second
-    line(lc, s, `HOLD 98 h${h} e+5 r+0 m+15 g1.0`, 1000 + i * 1000);
+    // the hold's error is the held heading less the bow, as the box writes it (this fixture had e+5 throughout, which
+    // a boat going round never shows; since 1/1/27 a bow near its heading for 10 s is the first good turn)
+    const e = ((((98 - h) + 180) % 360) + 360) % 360 - 180;
+    line(lc, s, `HOLD 98 h${h} e${e >= 0 ? '+' : ''}${e} r+5 m+15 g1.0`, 1000 + i * 1000);
   }
   assert.ok(Math.abs(turnedDeg(lc)) >= 360);
   const ci = item(launchItems(lc, s, 73000), 'turning');
@@ -154,11 +157,42 @@ test('a good hold at speed: steering ok, and the line says all good', () => {
   echoNorth(lc, 0, 30000, 2.0);
   line(lc, s, 'HDG 98 47uT r0 q0 GPS s9 2.0mph c0 h0.9 34.30000,-80.70000', 15000);
   line(lc, s, '1650mV IS12 S50', 15100);
-  line(lc, s, 'HOLD 98 h97 e+1 r+0 m+2 g1.0', 16000);
-  const items = launchItems(lc, s, 16500);
+  // settled on its heading for the 10 s the first good turn takes (STEER_SETTLED_MS, 1/1/27)
+  for (let t = 16000; t <= 26000; t += 1000) line(lc, s, 'HOLD 98 h97 e+1 r+0 m+2 g1.0', t);
+  line(lc, s, '1650mV IS12 S50', 26100);
+  const items = launchItems(lc, s, 26500);
   assert.equal(item(items, 'turning').state, 'ok');
   assert.equal(item(items, 'freeze').state, 'ok');
   assert.deepEqual(launchLine(items), { cls: 'ok', text: 'Ramp check: all good' });
+});
+
+test('1/1/27 on Wateree: once the bow has come round once, a far-end turn that lags is not a card', () => {
+  // Ryan: "This popped up but it was turning fine", then "It's almost impossible for a pulled pin now... the pin has an R
+  // clip in it now", and to watching only until the first good turn, "That sounds good". The turn at 15:31:45-15:32:18:
+  // the held heading swung 3 degrees a second, the bow 2-2.5 with the motor at its cap, the gap 22 to 36 and back.
+  const lc = newLaunchCheck(0), s = newStatus();
+  echoNorth(lc, 0, 90000, 2.0);
+  line(lc, s, 'HDG 98 47uT r0 q0 GPS s9 2.0mph c0 h0.9 34.30000,-80.70000', 1000);
+  for (let t = 2000; t <= 12000; t += 1000) line(lc, s, 'HOLD 98 h97 e+1 r+0 m+2 g1.0', t);   // the first good hold
+  assert.equal(item(launchItems(lc, s, 12500), 'turning').state, 'ok');
+  const gaps = [22, 25, 28, 31, 32, 35, 36, 34, 33, 31, 31, 30, 29, 28, 27, 26, 25, 24, 23, 23, 22, 22, 21, 21, 21, 21,
+    21, 21, 21, 21, 21, 21, 21, 20, 20];
+  gaps.forEach((e, i) => line(lc, s, `HOLD 107 h${107 + e} e-${e} r-3 m-15 g1.0`, 13000 + i * 1000));
+  const it = item(launchItems(lc, s, 13000 + gaps.length * 1000), 'turning');
+  assert.notEqual(it.state, 'bad');
+  assert.deepEqual(newProblems(lc, launchItems(lc, s, 13000 + gaps.length * 1000)).filter((p) => p.id === 'turning'), []);
+  // A bow near its heading for a moment is not yet the first good turn.
+  const lc3 = newLaunchCheck(0), s3 = newStatus();
+  echoNorth(lc3, 0, 30000, 2.0);
+  line(lc3, s3, 'HDG 98 47uT r0 q0 GPS s9 2.0mph c0 h0.9 34.30000,-80.70000', 1000);
+  for (let t = 2000; t <= 6000; t += 1000) line(lc3, s3, 'HOLD 98 h97 e+1 r+0 m+2 g1.0', t);
+  assert.equal(item(launchItems(lc3, s3, 6500), 'turning').state, 'wait');
+  // The same lag with no good hold first is still the pin left out.
+  const lc2 = newLaunchCheck(0), s2 = newStatus();
+  echoNorth(lc2, 0, 90000, 2.0);
+  line(lc2, s2, 'HDG 98 47uT r0 q0 GPS s9 2.0mph c0 h0.9 34.30000,-80.70000', 1000);
+  gaps.forEach((e, i) => line(lc2, s2, `HOLD 107 h${107 + e} e-${e} r-3 m-15 g1.0`, 3000 + i * 1000));
+  assert.equal(item(launchItems(lc2, s2, 3000 + gaps.length * 1000), 'turning').state, 'bad');
 });
 
 test('the panel: a card per problem (no sound), the line under Connect, fed by the box and the ECHOMAP', () => {

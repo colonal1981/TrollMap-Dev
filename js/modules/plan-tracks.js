@@ -267,6 +267,57 @@ export function planWaypoints(plan, launch = null, runId = null) {
   return out;
 }
 
+// ── HIS OWN MARKS, BACK ON THE UNIT (1/1/27) ────────────────────────────────────────────────────────────
+//
+// Ryan: "when I hit send the plan the gpx I get can have all those previous points and the new from the plan?", of his
+// marks on that water (garmin-marks.js hisMarksOnWater(), which says whose and why). They go only in the GPX Send the plan
+// saves, never on the app's map ("no map dots for depths, temperatures or fish").
+//
+// THE NAME IS WHEN HE MARKED IT, `1230 1125` (month, day, hour, minute, local): his ECHOMAP gives the lowest number free,
+// so 12/30's 0004 and 1/1's 0004 were two places under one name. The comment says what it was and the sounder's depth and
+// water there, `Sonar 45ft 51F`, in the unit's twenty. The time, depth and water go in as his ECHOMAP writes its own
+// (<time>, gpxx:Depth in metres, gpxx:Temperature in C); whether the unit keeps depth and water on a point loaded from a
+// file is not known yet.
+
+const MARK_WORDS = {
+  missed_bite: ['Missed bite', 'Miss'],
+  fish_on_sonar: ['Fish on sonar', 'Sonar'],
+  hazard: ['Hazard', 'Hazard'],
+};
+const MARK_SAY = { missed_bite: 'Missed bite', fish_on_sonar: 'Fish on sonar', hazard: 'Hazard' };
+
+/** His marks (hisMarksOnWater()) as waypoints for the unit. */
+export function markWaypoints(marks) {
+  const p2 = (n) => String(n).padStart(2, '0');
+  const used = new Set();
+  const out = [];
+  for (const m of marks || []) {
+    if (!m || !Number.isFinite(m.lat) || !Number.isFinite(m.lon) || !Number.isFinite(m.epochS)) continue;
+    const d = new Date(m.epochS * 1000);
+    let name = `${p2(d.getMonth() + 1)}${p2(d.getDate())} ${p2(d.getHours())}${p2(d.getMinutes())}`;
+    for (let k = 0; used.has(name) && k < 25; k++) name = `${name.slice(0, 9)}${String.fromCharCode(98 + k)}`;
+    used.add(name);
+    const [long, short] = MARK_WORDS[m.label] || ['Mark', 'Mark'];
+    const ft = Number.isFinite(m.depthFt) ? `${Math.round(m.depthFt)}ft` : '';
+    const f = Number.isFinite(m.waterTempF) ? `${Math.round(m.waterTempF)}F` : '';
+    const rest = [ft, f].filter(Boolean).join(' ');
+    const h = d.getHours(), when = `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()} ${((h + 11) % 12) + 1}:${p2(d.getMinutes())} ${h < 12 ? 'AM' : 'PM'}`;
+    out.push({
+      name,
+      cmt: fitUnit([`${long} ${rest}`, `${short} ${rest}`, `${short} ${ft}`, short], UNIT_CHARS.comment),
+      lat: m.lat, lon: m.lon, sym: 'Fishing Area',
+      time: d.toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      depthM: Number.isFinite(m.depthFt) ? Math.round(m.depthFt * 0.3048 * 100) / 100 : null,
+      tempC: Number.isFinite(m.waterTempF) ? Math.round(((m.waterTempF - 32) * 5 / 9) * 100) / 100 : null,
+      tacticalNote: [`${MARK_SAY[m.label] || 'His mark'}, ${when}`,
+        Number.isFinite(m.depthFt) ? `${m.depthFt} ft` : '', Number.isFinite(m.waterTempF) ? `${m.waterTempF} F` : '']
+        .filter(Boolean).join(', '),
+      hisMark: true,
+    });
+  }
+  return out;
+}
+
 // ── THE DAY'S OTHER OPTIONS, ON THE UNIT ──────────────────────────────────────────────────────
 //
 // Ryan, 2026-10-05, on the day laid as options (plan-options.js): Option 1 is the day, the rest are

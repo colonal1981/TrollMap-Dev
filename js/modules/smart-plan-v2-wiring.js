@@ -50,6 +50,7 @@ import { syncClarityIntelData } from './lake-intel.js';
 import { planIssuesHtml } from './plan-issues.js';
 import { renderAll } from '../core/map-init.js';
 import { marksForPlan } from './garmin-marks.js';
+import { readyMarksForTheUnitLater } from './marks-for-the-unit.js';
 import { stepTimer, timingNote } from '../utils/step-timer.js';
 import { tiedOnNow } from '../utils/tied-on.js';
 import { boatForPlan } from './on-the-boat-ui.js';
@@ -695,6 +696,8 @@ export async function runSmartPlanV2(opts = {}) {
   // having been chosen by the model: the tracks, the launch and the casting stops (no charted
   // structure since 12/30, his "Clutter"; planWaypoints() in plan-tracks.js).
   const gpx = materialisePlan(r.plan, { launch: ramp, win: window });
+  // His own marks on this water, for the GPX Send the plan saves (1/1/27, marks-for-the-unit.js); it fetches the chart.
+  readyMarksForTheUnitLater(r.plan);
   // planCues() and weatherCues() go to the thing that can actually reach him. The phone is not the
   // interface; the Echomap is.
   // THE NWS HAZARDS RIDE THE SAME /conditions RESPONSE `waterState` ALREADY CAME FROM, so this

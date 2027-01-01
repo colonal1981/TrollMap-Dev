@@ -963,6 +963,8 @@ function restorePlanView(p) {
   const planBack = box || p.plan;
   window._planV2 = planBack;
   keepPlan(planBack);
+  // His own marks on this water, for the GPX Send the plan saves (1/1/27, marks-for-the-unit.js).
+  import('./marks-for-the-unit.js').then((m) => m.readyMarksForTheUnitLater(planBack)).catch(() => {});
   window._planV2Result = {
     plan: planBack, request: (m && m.request) || null, response: (m && m.response) || null,
     exchange: (m && m.exchange) || null, problems: (m && Array.isArray(m.problems)) ? m.problems : [],

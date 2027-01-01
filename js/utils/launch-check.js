@@ -20,6 +20,14 @@
  *                   for the whole test while the ECHOMAP had 1-2.4 mph)
  *   steering turns  holding or following at speed: the bow comes round to where the box steers it. 12/18 with the pin
  *   the boat        out: the motor sat turned to one side, the boat spun, and the box steered on into nothing.
+ *                   ONCE, AT THE RAMP (1/1/27). It watches only until the bow has first come onto where the box steers
+ *                   it, then is quiet for the day. On Wateree it put up its card at 15:32:21 in a far-end turn that was
+ *                   going fine: the follow swings its heading at up to 3 degrees a second, the bow came round at 2-2.5
+ *                   with the motor at its cap, and the gap stood over 20 degrees for 30 s. Ryan: "This popped up but it
+ *                   was turning fine", then "It's almost impossible for a pulled pin now. Only way it can happen now is
+ *                   if I don't install the pin when put the motor on. There is no longer a pull cord and the pin has an
+ *                   R clip in it now", and to watching only until the first good turn, "That sounds good". A pin left
+ *                   out shows on the first heading held off the ramp, before the bow has ever come round.
  *
  * The fixes it names are the ones that worked: the SAE plug out 10-15 s (12/18: a quick restart did not bring the
  * compass back, a long one did), the yellow wire's plug (12/18 garage), the pin.
@@ -33,6 +41,10 @@ export const FREEZE_MS = 15000;         // the box's GPS at 0.0 this long while 
 export const STEER_ERR_DEG = 20;        // the bow this far off what the box steers to...
 export const STEER_STUCK_MS = 30000;    // ...this long (12/18's good hold: 86% of seconds within 5 degrees)...
 export const STEER_GAIN_DEG = 10;       // ...without coming 10 degrees closer
+// THE FIRST GOOD TURN: the bow within 5 degrees of where the box steers it for this long. A boat spinning with the pin
+// out passes through that 10-degree window too, once a turn; at 1 degree a second or faster it is through it within
+// 10 s, so only a bow that has settled on its heading gets this far.
+export const STEER_SETTLED_MS = 10000;
 export const CIRCLE_DEG = 360;          // the bow turning a full circle...
 export const CIRCLE_MS = 120000;        // ...within two minutes while the box holds one heading
 const ECHO_KEEP_MS = 30000;
@@ -41,7 +53,7 @@ const fin = (v) => typeof v === 'number' && Number.isFinite(v);
 const wrap180 = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
 
 export function newLaunchCheck(now = Date.now()) {
-  return { since: now, echo: [], heads: [], gone: null, froze: null, err: null, steerOk: false, raised: new Map() };
+  return { since: now, echo: [], heads: [], gone: null, froze: null, err: null, okSince: null, steerOk: false, raised: new Map() };
 }
 
 /** One ECHOMAP position (the app's reading, every second). */
@@ -84,11 +96,12 @@ export function feedBox(lc, s, bow, now = Date.now()) {
   if (steering && moving && fin(s.errDeg)) {
     const e = Math.abs(s.errDeg);
     if (e >= STEER_ERR_DEG) { if (!lc.err) lc.err = { t: now, e }; }
-    else {
-      lc.err = null;
-      if (e <= 5) lc.steerOk = true;
-    }
-  } else lc.err = null;
+    else lc.err = null;
+    if (e <= 5) {
+      if (lc.okSince == null) lc.okSince = now;
+      if (now - lc.okSince >= STEER_SETTLED_MS) lc.steerOk = true;
+    } else lc.okSince = null;
+  } else { lc.err = null; lc.okSince = null; }
   // Circling while it holds one heading: the bow's turn added up over the last two minutes.
   if (s.mode === 'holding' && steering && moving && fin(bow)) {
     const last = lc.heads[lc.heads.length - 1];
@@ -131,8 +144,9 @@ export function launchItems(lc, s, now = Date.now()) {
     state: froze ? 'bad' : moved && s.fix && s.mph > 0.3 ? 'ok' : 'wait',
     text: froze ? `The box's GPS is stuck at 0 mph while the ECHOMAP has you at ${em.toFixed(1)} mph: speed hold and `
       + "backing will go wrong. Unplug the box's SAE plug for 15 seconds." : '' });
-  const stuck = lc.err && now - lc.err.t >= STEER_STUCK_MS && lc.err.e - Math.abs(s.errDeg) < STEER_GAIN_DEG;
-  const circling = Math.abs(turnedDeg(lc)) >= CIRCLE_DEG;
+  // Once the bow has come onto where the box steers it, the pin is in: nothing after that is judged (1/1/27, above).
+  const stuck = !lc.steerOk && lc.err && now - lc.err.t >= STEER_STUCK_MS && lc.err.e - Math.abs(s.errDeg) < STEER_GAIN_DEG;
+  const circling = !lc.steerOk && Math.abs(turnedDeg(lc)) >= CIRCLE_DEG;
   out.push({ id: 'turning', label: 'Steering turns the boat',
     state: stuck || circling ? 'bad' : lc.steerOk ? 'ok' : 'wait',
     text: circling ? 'The boat is going round in circles while the box holds one heading. Is the release pin in?'

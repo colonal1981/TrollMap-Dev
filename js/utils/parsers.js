@@ -200,9 +200,12 @@ export function buildGPX(data) {
   for (const w of data.waypoints) {
     const sym = w.castingStop ? 'Fishing Area' : (w.sym || 'Waypoint');
     const typeVal = w.castingStop ? 'CAST'
+                  : w.hisMark ? 'MARK'
                   : (w.role === 'launch_ramp' ? 'LAUNCH' : 'TROLL');
+    lines.push(`  <wpt lat="${w.lat.toFixed(7)}" lon="${w.lon.toFixed(7)}">`);
+    // HIS OWN MARKS (1/1/27, plan-tracks.js markWaypoints()) carry the time he made them, as his ECHOMAP writes it.
+    if (w.hisMark && w.time) lines.push(`    <time>${esc(w.time)}</time>`);
     lines.push(
-      `  <wpt lat="${w.lat.toFixed(7)}" lon="${w.lon.toFixed(7)}">`,
       `    <name>${esc(w.name)}</name>`,
       `    <sym>${esc(sym)}</sym>`,
       `    <type>${esc(typeVal)}</type>`,
@@ -215,6 +218,13 @@ export function buildGPX(data) {
       : w.structureType ? `${w.structureType}${w.depth ? ` ${w.depth}ft` : ''}` : null;
     if (cmt) lines.push(`    <cmt>${esc(cmt)}</cmt>`);
     if (w.tacticalNote) lines.push(`    <desc>${esc(String(w.tacticalNote).slice(0, 200))}</desc>`);
+    // ...and the sounder's water and depth there, in his ECHOMAP's own order and units (degrees C, metres).
+    if (w.hisMark && (Number.isFinite(w.tempC) || Number.isFinite(w.depthM))) {
+      lines.push(`    <extensions><gpxx:WaypointExtension>`
+        + (Number.isFinite(w.tempC) ? `<gpxx:Temperature>${w.tempC}</gpxx:Temperature>` : '')
+        + (Number.isFinite(w.depthM) ? `<gpxx:Depth>${w.depthM}</gpxx:Depth>` : '')
+        + `</gpxx:WaypointExtension></extensions>`);
+    }
     lines.push(`  </wpt>`);
   }
 

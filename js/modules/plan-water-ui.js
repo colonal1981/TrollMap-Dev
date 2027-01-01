@@ -66,6 +66,7 @@ import { joinedPiece } from './plan-pieces.js';
 import { planFromWater } from './plan-from-water.js';
 import { trollShape, asTrolled } from './plan-troll-day.js';
 import { marksForPlan } from './garmin-marks.js';
+import { readyMarksForTheUnit } from './marks-for-the-unit.js';
 import { loadTurnSpots, turnSpotsFor, linesInFor, launchFor } from './turn-spots.js';
 import { soundingFeatures } from '../data/his-soundings.js';
 import { hisDepthFeatures } from '../utils/his-depths.js';
@@ -2483,6 +2484,9 @@ export async function buildFromPicked() {
   keepPlan(r.plan);
   const gpx = materialisePlan(r.plan, { launch: T.ramp, win: window, options: laid });
   window._planV2Gpx = gpx;
+  // HIS OWN MARKS ON THIS WATER, ready for the GPX Send the plan saves (1/1/27, marks-for-the-unit.js), off the chart
+  // the day was laid on.
+  try { readyMarksForTheUnit(r.plan, T.depthAt); } catch (e) { console.warn('[pick-water] his marks:', e && e.message); }
   renderAll();
 
   // WHAT THE DAY HAS TO SAY, HANDED TO THE THING THAT CAN SAY IT. The phone is not the interface:

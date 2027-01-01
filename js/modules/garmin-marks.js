@@ -63,6 +63,9 @@ export function marksToAsk(waypoints, { withPhotos = [], journal = [], known = [
   return marked
     .filter((w) => !caught.some((c) => sameMark(c, w)))
     .filter((w) => !knownIds.has(markId(w)))
+    // ONE OF HIS MARKS THE APP PUT BACK ON THE UNIT (1/1/27, marksForTheUnit below) comes home under the app's name
+    // ("1230 1125") and ActiveCaptain's minute: the same time and place as one already kept is that one.
+    .filter((w) => !(known || []).some((k) => k && k.kind === MARK_KIND && sameSpot(k, w)))
     .sort((a, b) => b.epochS - a.epochS);
 }
 
@@ -87,6 +90,67 @@ export function markRecord(w, label, now = new Date()) {
 export function marksForPlan(records) {
   return (records || []).filter((m) => m && m.kind === MARK_KIND && m.label !== 'skip'
     && LABEL_IDS.has(m.label) && Number.isFinite(Number(m.lat)) && Number.isFinite(Number(m.lon)));
+}
+
+// ── HIS MARKS BACK ON THE UNIT (1/1/27) ───────────────────────────────────────────────────────────
+//
+// Ryan on Wateree, after his Moultrie marks of 12/30 went from both the ECHOMAP and ActiveCaptain: "This is why I wanted a
+// better way to keep track of this stuff and better integration", then "when I hit send the plan the gpx I get can have
+// all those previous points and the new from the plan?", and of which: "I really only mark the things you just said. I
+// don't create other waypoints normally". So every mark of his on the day's water goes in the GPX Send the plan saves:
+// the ones kept from his GPX drops (any answer, skip too: they are still his marks) and the ones the phone heard the
+// ECHOMAP make (echomap-marks.js), which is where 12/30's five are.
+
+/** Two readings of one mark: ActiveCaptain keeps the minute (his 12/26 file: every <time> ends :00Z), so under 60 s. */
+export const SAME_MARK_S = 60;
+/**
+ * ...and the same place: both are the ECHOMAP's own position, written to the metre or better. 15 m leaves room for that
+ * and is well short of two marks a minute apart at trolling speed (2 mph is 54 m a minute).
+ */
+export const SAME_MARK_M = 15;
+
+const rad = (d) => (d * Math.PI) / 180;
+function metresApart(a, b) {
+  const x = rad(Number(b.lon) - Number(a.lon)) * Math.cos(rad((Number(a.lat) + Number(b.lat)) / 2));
+  const y = rad(Number(b.lat) - Number(a.lat));
+  return Math.hypot(x, y) * 6371000;
+}
+const epochOf = (m) => (Number.isFinite(m && m.epochS) ? m.epochS : Date.parse(m && m.time) / 1000);
+/** One mark read twice: within SAME_MARK_S and SAME_MARK_M. */
+export function sameSpot(a, b) {
+  const ta = epochOf(a), tb = epochOf(b);
+  return Number.isFinite(ta) && Number.isFinite(tb) && Math.abs(ta - tb) < SAME_MARK_S
+    && Number.isFinite(Number(a.lat)) && Number.isFinite(Number(b.lat)) && metresApart(a, b) <= SAME_MARK_M;
+}
+
+/**
+ * Every mark of his on the water `onWater(lon, lat)` says, oldest first, each once:
+ * {lat, lon, epochS, label (null for one the phone heard and he has not labelled), depthFt, waterTempF, uuid}.
+ *
+ * records: his kept marks (loadMarks() here); live: the phone's list (echomap-marks.js loadMarks()), {uuid, t (ms),
+ * lat, lon, depthM, tempC}. A kept one wins over the phone's reading of the same mark: it carries his label.
+ */
+export function hisMarksOnWater(records, live = [], onWater = () => true) {
+  const fin = Number.isFinite;
+  const out = [];
+  const add = (m) => { if (!out.some((o) => sameSpot(o, m))) out.push(m); };
+  for (const r of records || []) {
+    if (!r || r.kind !== MARK_KIND || !LABEL_IDS.has(r.label)) continue;
+    const lat = Number(r.lat), lon = Number(r.lon), epochS = Date.parse(r.time) / 1000;
+    if (!fin(lat) || !fin(lon) || !fin(epochS) || !onWater(lon, lat)) continue;
+    add({ lat, lon, epochS, label: r.label, depthFt: fin(r.depthFt) ? r.depthFt : null,
+          waterTempF: fin(r.waterTempF) ? r.waterTempF : null, uuid: null });
+  }
+  for (const k of live || []) {
+    const lat = Number(k && k.lat), lon = Number(k && k.lon), t = Number(k && k.t);
+    const epochS = t > 1e11 ? t / 1000 : t;   // the app's list keeps milliseconds
+    if (!fin(lat) || !fin(lon) || !fin(epochS) || !onWater(lon, lat)) continue;
+    const r1 = (x) => Math.round(x * 10) / 10;
+    add({ lat, lon, epochS, label: null,
+          depthFt: fin(k.depthM) ? r1(k.depthM / 0.3048) : null,
+          waterTempF: fin(k.tempC) ? r1(k.tempC * 9 / 5 + 32) : null, uuid: k.uuid || null });
+  }
+  return out.sort((a, b) => a.epochS - b.epochS);
 }
 
 // ── the browser half ─────────────────────────────────────────────────────────────────────────
