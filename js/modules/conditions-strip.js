@@ -251,7 +251,12 @@ function cardHtml(rec, c) {
       + '<span class="cond-sub"> — tidally filtered, USGS 72137. The raw discharge on a tidal '
       + 'river reverses twice a day; this is what is actually leaving.</span>'));
   }
-  if (c.salinityPpt != null || c.conductanceUsCm != null) {
+  // SALT IS FOR WATER WITH A TIDE (1/1/27). On Lake Marion the gauge's conductance, 115, read "Salt" on a freshwater lake.
+  // Ryan: "it reads to a lay fisherman as saltwater... i have no idea what the actual number means... or half of the words
+  // used in that sentence". So conductance shows only where the water has a tide or a salinity of its own.
+  const tidal = !!(c.nextTide || c.tideStation || c.currentType || c.tidalFlowCfs != null || c.salinityPpt != null
+    || c.salinityPsu != null || (c.ndbc && c.ndbc.ocean && Number.isFinite(c.ndbc.ocean.salinity_psu)));
+  if (c.salinityPpt != null || (c.conductanceUsCm != null && tidal)) {
     const v = c.salinityPpt != null
       ? `${c.salinityPpt} ppt<span class="cond-sub"> — salinity, USGS 00480`
       : `${c.conductanceUsCm.toLocaleString()} µS/cm<span class="cond-sub"> — specific conductance, `
@@ -353,8 +358,10 @@ function cardHtml(rec, c) {
     out.push(row('Rain chance', `${c.popPct}%`
       + '<span class="cond-sub"> — first forecast period.</span>'));
   }
-  if (c.unpublished) {
-    out.push(row('Not published', c.unpublished.map((u) => esc(u.label)).join(', ')
+  // ...and a lake's list of what no gauge publishes leaves out the tide's and the salt's (1/1/27, the Salt row above).
+  const unpub = (c.unpublished || []).filter((u) => tidal || !/tidal|conductance|salinity/i.test(String(u && u.label)));
+  if (unpub.length) {
+    out.push(row('Not published', unpub.map((u) => esc(u.label)).join(', ')
       + '<span class="cond-sub"> — no USGS site bound to this water reports these, per the site '
       + 'catalogue. An empty field with a reason is a gap somebody can close.</span>'));
   }

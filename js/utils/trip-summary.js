@@ -88,10 +88,14 @@ export function addDays(day, n) {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
 
-/** Two spellings of one water compared: no "(...)", no state suffix, no punctuation, no case. */
+/**
+ * Two spellings of one water compared: no "(...)", no state suffix, no punctuation, no case, and no word "lake" (1/1/27:
+ * the conditions card names it "Wateree Lake (Kershaw Co, SC)" and the access points "Lake Wateree", so his own
+ * ECHOMAP's water never showed on Wateree's card; access-index.js strips the same word for the same reason).
+ */
 export function waterKey(name) {
   return String(name || '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/,\s*[a-z]{2}\s*$/, '')
-    .replace(/[^a-z0-9]+/g, '');
+    .replace(/\blake\b/g, ' ').replace(/[^a-z0-9]+/g, '');
 }
 
 /** The points the trip is placed by, as [lat, lon]: its launch first, then the dozen along the way. */
