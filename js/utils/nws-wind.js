@@ -14,8 +14,8 @@
  * show, and the default model's is kept beside it and said when it is clearly windier: over open water the wind can
  * run stronger than at the towns, and the call is his.
  *
- * The blend reaches about ten days ahead. Past that, or when it answers nothing, the default model is used and the
- * plan says which.
+ * The blend reaches about ten days ahead. Past that, or when it answers nothing twice, the default model is used and
+ * the plan says which.
  */
 
 export const NBM = 'ncep_nbm_conus';
@@ -29,23 +29,34 @@ const has = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(
  * {hourly: {time, windspeed_10m, winddirection_10m, windgusts_10m}, daily: {...}|null}, or null when it has none.
  * Never throws.
  */
-export async function nbmWind(lat, lon, dateStr, { fetchImpl = (typeof fetch !== 'undefined' ? fetch : null), timeoutMs = 4500 } = {}) {
+export async function nbmWind(lat, lon, dateStr, { fetchImpl = (typeof fetch !== 'undefined' ? fetch : null), timeoutMs = 4500, tries = 2 } = {}) {
   if (!fetchImpl || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon)) || !/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr))) return null;
-  try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}`
-      + '&daily=windspeed_10m_max,winddirection_10m_dominant'
-      + '&hourly=windspeed_10m,winddirection_10m,windgusts_10m'
-      + `&models=${NBM}&timezone=auto&start_date=${dateStr}&end_date=${dateStr}`;
-    const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined;
-    const res = await fetchImpl(url, { signal });
-    if (!res || !res.ok) return null;
-    const j = await res.json();
-    const h = j && j.hourly;
-    if (!h || !Array.isArray(h.time) || !(h.windspeed_10m || []).some(has)) return null;
-    return { hourly: h, daily: (j && j.daily) || null };
-  } catch (e) {
-    return null;
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}`
+    + '&daily=windspeed_10m_max,winddirection_10m_dominant'
+    + '&hourly=windspeed_10m,winddirection_10m,windgusts_10m'
+    + `&models=${NBM}&timezone=auto&start_date=${dateStr}&end_date=${dateStr}`;
+  // A SECOND TRY BEFORE THE DEFAULT MODEL (1/1/27): the blend did not answer for 2 of his 3 plans from 12/30 to 1/1, and each
+  // of them went out on the GFS (said so). A try that fails (no answer in the time, or not OK) is asked once more; one that
+  // answers with no wind (past the blend's ten days) is not, since asking again gets the same. Mine: two tries.
+  for (let k = 0; k < Math.max(1, tries); k++) {
+    let res;
+    try {
+      const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined;
+      res = await fetchImpl(url, { signal });
+    } catch (e) {
+      continue;
+    }
+    if (!res || !res.ok) continue;
+    try {
+      const j = await res.json();
+      const h = j && j.hourly;
+      if (!h || !Array.isArray(h.time) || !(h.windspeed_10m || []).some(has)) return null;
+      return { hourly: h, daily: (j && j.daily) || null };
+    } catch (e) {
+      continue;
+    }
   }
+  return null;
 }
 
 /** The blend's daily maximum and its direction, in km/h and degrees, where it gives them; else null. */

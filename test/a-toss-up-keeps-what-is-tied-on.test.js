@@ -169,8 +169,10 @@ test('3b. the answer is held to it: kept, changed with a reason, and what to try
   assert.equal(rod('R6').fromLast.kept, false);
   assert.equal(rod('R6').fromLast.was, `${SB5} · Plum/Chart Tail`);
   assert.match(rod('R6').fromLast.why, /flash carries farther/);
-  assert.equal(rod('R4').fromLast.kept, false);
-  assert.ok(args.problems.some((p) => /^R4: changed from 3" Lipless Crankbait · sexy shad to 3" Lipless Crankbait · firetiger with no reason given/.test(p)),
+  // the same bait in another colour with no reason given is a toss-up, so what is on stays (1/2/27)
+  assert.deepEqual(rod('R4').fromLast, { kept: true });
+  assert.equal(rod('R4').color, 'sexy shad');
+  assert.ok(args.problems.some((p) => /^R4: kept as tied \(3" Lipless Crankbait · sexy shad\): the plan asked for 3" Lipless Crankbait · firetiger with no reason given/.test(p)),
     args.problems.join('\n'));
   // what to try: his, in his colours, legal on the rod, not already on the boat, two at most
   assert.deepEqual(rod('R1').tryInstead.map((a) => [a.lure, a.color]), [[DEEP, 'bone']]);
@@ -203,19 +205,19 @@ test('3b. the answer is held to it: kept, changed with a reason, and what to try
   ];
   const p = { plan: { loadout: args.loadout }, timeline };
   const ral = rodsAtLaunch(p);
-  assert.deepEqual(ral.tiedOn.keep, ['R1', 'R2', 'R3', 'R5']);
-  assert.deepEqual(ral.tiedOn.retie, ['R4', 'R6']);
-  assert.match(tiedOnLine(ral.tiedOn), /^From what your plan saved .* tied on: keep R1, R2, R3, R5 as tied · re-tie R4, R6\.$/);
+  assert.deepEqual(ral.tiedOn.keep, ['R1', 'R2', 'R3', 'R4', 'R5']);
+  assert.deepEqual(ral.tiedOn.retie, ['R6']);
+  assert.match(tiedOnLine(ral.tiedOn), /^From what your plan saved .* tied on: keep R1, R2, R3, R4, R5 as tied · re-tie R6\.$/);
   const r6 = ral.rods.find((r) => r.id === 'R6');
   assert.match(retieSaid(r6), /^Re-tie: was Swimbait 5" – Jighead · Plum\/Chart Tail — the pressure has fallen/);
   assert.equal(tryInsteadSaid(r6), `Not producing? Try ${SB5} · Plum/Chart Tail or ${LIP} · blue back chartreuse scale`);
   assert.match(tryInsteadSaid(r6, true), /Plum\/Chart Tail \(what was on\) or/);
   const panel = rodsAtLaunchPanelHtml(p, esc);
-  assert.match(panel, /re-tie R4, R6/);
+  assert.match(panel, /re-tie R6/);
   assert.match(panel, /Re-tie: was Swimbait 5&quot; – Jighead · Plum\/Chart Tail/);
   assert.match(panel, /Not producing\? Try Swimbait 5&quot; – Jighead · Plum\/Chart Tail or 3&quot; Lipless Crankbait/);
   const report = rodsAtLaunchHtml(p, esc);
-  assert.match(report, /<b>From what your plan saved .* re-tie R4, R6\.<\/b>/);
+  assert.match(report, /<b>From what your plan saved .* re-tie R6\.<\/b>/);
   assert.match(report, /Not producing\? Try .*\(what was on\)/);
   // the bag to re-tie from goes in the boat
   assert.ok(ral.pack.some((x) => x.bag === 'Saltwater Assassin Sea Shad 5"' && x.uses.includes('R6 if not producing')),

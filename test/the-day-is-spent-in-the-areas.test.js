@@ -285,14 +285,15 @@ test('the one troll is laid in the areas where the reports name them, and the ma
   const ui = read('../js/modules/plan-water-ui.js');
   assert.match(ui, /T\.reportAreas = areasFromReports\(tw, T\.species, \{ ramp: T\.ramp, reachM: runReachM \}\);/);
   // 12/21: laid with his crankbaits' floor first, and without it where no day fits (bait-floor.js)
-  assert.match(ui, /const lay = \(withBait\) => layAreas\(\{/);
+  assert.match(ui, /const lay = \(withBait, mph = T\.layMph\) => layAreas\(\{/);
   assert.match(ui, /day = lay\(true\);/);
   assert.match(ui, /export function layAreaOption\(i\)/);
   const lom = read('../js/modules/loop-on-map.js');
   // a pick is not a click on the water: stopped at the bar, and laid once the click is done (live check, 11/6)
   assert.match(lom, /else if \(what === 'area-opt'\) \{\s+[\s\S]{0,400}e\.stopPropagation\(\);\s+const i = Number\(a\.dataset\.i\);\s+setTimeout\(\(\) => pickArea\(i\), 0\);/);
   assert.match(lom, /if \(loop\.mode === 'areas'\) drawAreas\(loop, g, pts\);/);
-  assert.match(lom, /'Build this day<\/button><\/div>'/);
+  // no Build button since 1/2/27: Plan it as one troll builds the day it lays
+  assert.doesNotMatch(lom, /'Build this day<\/button><\/div>'/);
 });
 
 // "faster you go the shallower the sinking lures run": between 1.6 and 2.2 mph the old steps said speed changed nothing.

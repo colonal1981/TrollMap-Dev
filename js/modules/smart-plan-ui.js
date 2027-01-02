@@ -13,6 +13,7 @@
  *  🏠 TROLL — Phase 2 Inbound (Heading Home)
  */
 
+import { colourSay } from '../utils/in-the-water.js';
 import { state } from '../core/state.js';
 import { esc } from '../utils/escape.js';
 import { LURE_PRESETS, autoCalculateLead } from './spread-builder.js';
@@ -143,7 +144,11 @@ export function rodDepthCell(side, rod) {
   const runs = rod.depth ? `${esc(String(rod.depth))} ft` : '—';
   const gap = clearanceLabel(rod);
   const head = rod.jigWeight ? ` · ${esc(rod.jigWeight)} head` : '';
-  return `${side} ${runs}${gap ? ` · ${esc(gap)}` : ''}${head}`;
+  // THE LINE OUT AGAIN, IN HIS COLOURS (1/2/27). It came off the card when it was a guess (his 8/31: "i don't have a
+  // ruler"); his 12/31, now the depth for a line out comes from his baits' charts and his own A-rig tap: "this needs to
+  // now show the colors since we have something to actually put for the lead". The plan's line outs are whole colours.
+  const line = Number(rod.lead) > 0 ? `${esc(colourSay(rod.lead))} · ` : '';
+  return `${side} ${line}${runs}${gap ? ` · ${esc(gap)}` : ''}${head}`;
 }
 
 function rodSlotHtml(rod, cardIdx, slotIdx) {

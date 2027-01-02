@@ -114,9 +114,10 @@ test("the trip report's table gets the blend's wind where it has one, and keeps 
   assert.deepEqual(m.winddirection_10m, [20, 10]);
   assert.deepEqual(m.temperature_2m, [15, 16]);
   assert.equal(withNbmWind(h, null), h);
+  // the report's weather table went with the one page (1/2/27); the plan's hourly wind is still the blend (plan-preflight.js)
   const src = readFileSync(new URL('../js/modules/plan-builder.js', import.meta.url), 'utf8');
-  assert.match(src, /const nbm = await nbmWind\(lat, lon, date\);/);
-  assert.match(src, /data\.hourly = withNbmWind\(data\.hourly, nbm\)/);
+  assert.doesNotMatch(src, /nbmWind\(/);
+  assert.match(readFileSync(new URL('../js/modules/plan-preflight.js', import.meta.url), 'utf8'), /const nbm = await nbmWind\(lat, lon, dateStr\);/);
 });
 
 test('the plan carries whose wind it is, and the model is told to give both numbers', () => {

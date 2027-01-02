@@ -474,6 +474,8 @@ export async function runSmartPlanV2(opts = {}) {
       // plan-prompt.js for what it says now, and why the shallow end is the one to trust.
       // His A-rig built head by head on the rod too: see lureNamed() in tackle-inventory.js (1/2/27).
       lureByName: lureNamed,
+      // Every line out in whole colours of his colour line (1/2/27; his 12/31: "no half of a color is difficult to judge").
+      wholeColours: true,
       fetchJson: packFetcher(CF_WORKER_URL),
       // Transits go over the water graph instead of straight through whatever is in the way.
       // Worker/water.js has answered POST /water/<slug>/route since it was written and nothing

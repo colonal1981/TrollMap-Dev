@@ -25,19 +25,25 @@ export const COLOUR_M = 10;                               // his colour line, ab
 export const COLOUR_FT = COLOUR_M / 0.3048;
 export const MOST_COLOURS = 6;                             // mine: the longest choice on the list (about 197 ft)
 
-/** The line-out choices: half a colour to MOST_COLOURS, a half at a time, {colours, ft}. */
-export const LINE_CHOICES = Object.freeze(Array.from({ length: MOST_COLOURS * 2 }, (_, i) => (i + 1) / 2)
+/**
+ * The line-out choices: 1 colour to MOST_COLOURS, whole colours only, {colours, ft}. Half colours went 1/2/27, his 12/31: "no
+ * half of a color is difficult to judge... can we just use full colors to get close?"
+ */
+export const LINE_CHOICES = Object.freeze(Array.from({ length: MOST_COLOURS }, (_, i) => i + 1)
   .map((c) => Object.freeze({ colours: c, ft: Math.round(c * COLOUR_FT) })));
 
 const half = (c) => (Math.abs(c - Math.round(c)) < 1e-9 ? String(Math.round(c)) : `${Math.floor(c) || ''}\u00bd`);
 
-/** "4 colours (131 ft)", "2\u00bd colours (82 ft)", "\u00bd colour (16 ft)"; a length off the list is said in feet. */
+/**
+ * "4 colours (131 ft)"; a half colour set before 1/2/27, "2\u00bd colours (82 ft)", "\u00bd colour (16 ft)"; any other length in
+ * feet.
+ */
 export function colourSay(ft) {
   const v = Number(ft);
   if (!(v > 0)) return '';
-  const c = LINE_CHOICES.find((x) => x.ft === Math.round(v));
-  if (!c) return `${Math.round(v)} ft`;
-  return `${half(c.colours)} colour${c.colours === 1 || c.colours === 0.5 ? '' : 's'} (${c.ft} ft)`;
+  const c = Math.round((v / COLOUR_FT) * 2) / 2;
+  if (!(c > 0) || Math.round(c * COLOUR_FT) !== Math.round(v)) return `${Math.round(v)} ft`;
+  return `${half(c)} colour${c === 1 || c === 0.5 ? '' : 's'} (${Math.round(v)} ft)`;
 }
 
 /** Whether rod `id` is in the water today by his word. */

@@ -105,7 +105,11 @@ export async function planAsOneTroll() {
     // (catch-plot.js; Ryan, 10/4: "i am seeing fish on land in this area still"). Not awaited.
     if (now.lake) window.loadSupplementalForLake?.(now.lake);
     S.on = true;                // only now is a click on the water a turn
-    await relay({ fit: true });
+    const laid = await relay({ fit: true });
+    // ONE PRESS DOES THE WHOLE DAY (1/2/27). Ryan, 12/30: "i don't need to see the loops before anymore with this new
+    // change... since i am not choosing spots on the map right now... the one button should do it all in whatever order
+    // makes the most sense". So the day laid goes straight on to the build; the card on the map has no button.
+    if (laid) { watch(false); await build(); }
   } finally {
     watch(false);
   }
@@ -113,9 +117,10 @@ export async function planAsOneTroll() {
 
 /** Lay the loop through the turns, as often as clicks came in while it was being laid. */
 async function relay({ fit = false } = {}) {
-  if (S.busy) { S.again = true; return; }
+  if (S.busy) { S.again = true; return null; }
   S.busy = true;
   watch(true);
+  let laid = null;
   try {
     do {
       S.again = false;
@@ -154,11 +159,13 @@ async function relay({ fit = false } = {}) {
       drawTurns();
       drawSpots();
       setBar({ loop, snap });
+      laid = loop;
     } while (S.again);
   } finally {
     S.busy = false;
     watch(false);
   }
+  return laid;
 }
 
 async function build() {
@@ -181,7 +188,7 @@ async function build() {
   if (snap.loop && S.lines) {
     S.on = true;
     setBar({ loop: snap.loop, snap });
-    setBar({ note: `The plan did not build: ${why}` });
+    setBar({ note: `The plan did not build: ${why}. Press Plan it as one troll to try again.` });
   } else {
     setBar({ error: `The plan did not build: ${why}` });
   }
@@ -651,9 +658,8 @@ function setBar(o) {
       + `<details style="margin-top:6px"><summary style="cursor:pointer;color:#9fb3c3">Why this loop</summary>`
       + `<div style="margin-top:4px;color:#c9d6df;max-height:9em;overflow:auto">${esc(snap.status)}</div></details>`
       + hint
-      + '<div style="margin-top:8px"><button data-lom="build" class="primary" style="width:100%;height:34px;font-weight:700">'
-      + 'Build this loop</button></div>'
-      + '<div style="margin-top:4px;color:#9fb3c3;font-size:11px">Baits, stops and times: about two minutes on Claude.</div>';
+      // NO BUILD BUTTON (1/2/27): Plan it as one troll builds the day it lays
+      + '<div style="margin-top:6px;color:#9fb3c3;font-size:11px">Plan it as one troll builds this: baits, line out and speed, about two minutes on Claude.</div>';
   }
   S.barEl.innerHTML = head + body;
 }
@@ -730,9 +736,8 @@ function areasBar(loop, snap) {
     + (snap.areaSaid ? `<div style="margin-top:4px;color:#9fb3c3">${esc(snap.areaSaid)}</div>` : '')
     + `<details style="margin-top:6px"><summary style="cursor:pointer;color:#9fb3c3">Why this day</summary>`
     + `<div style="margin-top:4px;color:#c9d6df;max-height:9em;overflow:auto">${esc(snap.status)}</div></details>`
-    + '<div style="margin-top:8px"><button data-lom="build" class="primary" style="width:100%;height:34px;font-weight:700">'
-    + 'Build this day</button></div>'
-    + '<div style="margin-top:4px;color:#9fb3c3;font-size:11px">Baits, stops and times: about two minutes on Claude.</div>';
+    // NO BUILD BUTTON (1/2/27): Plan it as one troll builds the day it lays
+    + '<div style="margin-top:6px;color:#9fb3c3;font-size:11px">Plan it as one troll builds this: baits, line out and speed, about two minutes on Claude.</div>';
 }
 
 /** The bar for a day laid as options: what each one is, in number order, and Build for Option 1. */
@@ -763,7 +768,6 @@ function optionsBar(loop, snap) {
       + 'troll from this ramp than Option 1.</div>' : '')
     + `<details style="margin-top:6px"><summary style="cursor:pointer;color:#9fb3c3">Why these options</summary>`
     + `<div style="margin-top:4px;color:#c9d6df;max-height:9em;overflow:auto">${esc(snap.status)}</div></details>`
-    + '<div style="margin-top:8px"><button data-lom="build" class="primary" style="width:100%;height:34px;font-weight:700">'
-    + 'Build Option 1</button></div>'
-    + '<div style="margin-top:4px;color:#9fb3c3;font-size:11px">Baits, stops and times: about two minutes on Claude.</div>';
+    // NO BUILD BUTTON (1/2/27): Plan it as one troll builds the day it lays
+    + '<div style="margin-top:6px;color:#9fb3c3;font-size:11px">Plan it as one troll builds this: baits, line out and speed, about two minutes on Claude.</div>';
 }

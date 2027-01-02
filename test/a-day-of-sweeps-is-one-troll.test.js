@@ -170,7 +170,8 @@ test('the Plan tab, the print, the saved copy, the rigging list and the map read
   assert.match(ui, /if \(entry\.type === 'troll' && entry\.trollCont\) return;/);
   assert.match(ui, /\$\{entry\.trollLegIds \? '<div [^']*>Water on this troll<\/div>'/);
   const pb = read('../js/modules/plan-builder.js');
-  assert.match(pb, /if \(e\.type === 'troll' && e\.trollCont\) return '';/);
+  // the one-page report (1/2/27)
+  assert.match(read('../js/modules/plan-one-page.js'), /if \(!e \|\| \(e\.type === 'troll' && e\.trollCont\)\) continue;/);
   assert.match(pb, /\.\.\.\(e\.trollCont \? \{ trollCont: e\.trollCont \} : \{\}\),/);
   assert.match(pb, /const tm = \/\^Troll\(\?: \(\\d\+\)\)\?\$\/\.exec\(legId\);/);
   const ral = read('../js/modules/rods-at-launch.js');

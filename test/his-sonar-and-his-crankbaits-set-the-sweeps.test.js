@@ -135,5 +135,5 @@ test('Pick Water wires his squares and his crankbaits in, and lays the day witho
   assert.match(src, /depthSampler\(\[\.\.\.daFc\.features, \.\.\.soundingFeatures\(r2Key\), \.\.\.hisSq\]\)/);
   assert.match(src, /\.\.\.soundingFeatures\(r2Key\), \.\.\.hisSq,/);
   assert.match(src, /baitFloorFrom\(await dbGetAll\('plans'\), \{ slug: T\.r2Key, date: T\.dateStr \},/);
-  assert.match(src, /day = lay\(true\);\s*if \(bait && \(!day \|\| day\.error \|\| !\(day\.options \|\| \[\]\)\.length\)\) day = lay\(false\);/);
+  assert.match(src, /day = lay\(true\);\s*if \(bait && \(!day \|\| day\.error \|\| !\(day\.options \|\| \[\]\)\.length\)\) \{ day = lay\(false\); usedBait = false; \}/);
 });

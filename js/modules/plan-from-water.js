@@ -43,6 +43,8 @@ import { trollShape, asTrolled } from './plan-troll-day.js';
 import { launchRouteFor } from '../data/launch-reach.js';
 import { trollGroups } from '../utils/one-troll.js';
 import { dayCost, dayOrder, priceSpots, TROLL_MPH, TRANSIT_MPH } from './plan-water.js';
+import { LURE_KNOWLEDGE } from '../data/lure-knowledge.js';
+import { asRigged } from '../utils/as-rigged.js';
 
 /** The point on a line nearest a given position, and how far along the line it is. */
 function positionOn(coords, cum, fraction) {
@@ -400,6 +402,79 @@ function trollLeg(leg, s, ramp, wind, trollMph = TROLL_MPH) {
  * @param {function} o.askModel    ({system,user}) => Promise<string|{content, meta}>
  * @param {function} [o.routeWater] transit router; a straight line is marked `unrouted`
  */
+/**
+ * HOW MUCH A TROLL TURNS EACH WAY: the bends along its lines in the order fished, and at each join. {left, right} in whole
+ * degrees, and `mostly` 'left' or 'right' where one way is half again the other and at least a quarter turn, else null.
+ * Mine: a bend under 5 degrees between two points is the line wandering, not a turn.
+ */
+export function turnsEachWay(lines) {
+  const brg = (a, b) => (Math.atan2((b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * Math.PI / 180), b[1] - a[1]) * 180) / Math.PI;
+  const pts = [];
+  for (const line of lines || []) for (const q of line || []) if (Array.isArray(q) && q.length >= 2) pts.push(q);
+  let left = 0, right = 0, prev = null;
+  for (let i = 1; i < pts.length; i++) {
+    if (pts[i][0] === pts[i - 1][0] && pts[i][1] === pts[i - 1][1]) continue;
+    const b = brg(pts[i - 1], pts[i]);
+    if (prev != null) {
+      const d = ((b - prev + 540) % 360) - 180;
+      if (d >= 5) right += d; else if (d <= -5) left -= d;
+    }
+    prev = b;
+  }
+  left = Math.round(left); right = Math.round(right);
+  const mostly = right >= 90 && right >= 1.5 * left ? 'right' : left >= 90 && left >= 1.5 * right ? 'left' : null;
+  return { left, right, mostly };
+}
+
+/** What a rod's bait weighs as rigged, in ounces, where it is a bait that sinks (the line sets its depth); else null. */
+export function sinkingOz(rod, lureByName) {
+  if (!rod || rod.diver || typeof lureByName !== 'function') return null;
+  const lure = lureByName(rod.lure);
+  const k = lure && LURE_KNOWLEDGE[lure.type];
+  if (!k || k.depthMode !== 'lead') return null;
+  const r = asRigged(lure, { inlineWeightOz: Number(rod.inlineWeightOz) > 0 ? Number(rod.inlineWeightOz) : null,
+                             snapWeightOz: Number(rod.snapWeightOz) > 0 ? Number(rod.snapWeightOz) : null });
+  const oz = (Number(r.weightOz) || 0) + (Number(r.inlineWeightOz) || 0) + (Number(r.snapWeightOz) || 0);
+  return oz > 0 ? Math.round(oz * 100) / 100 : null;
+}
+
+/**
+ * HIS HEAVIEST SINKING BAIT ON THE OUTSIDE OF EACH TROLL'S TURNS (12/30): swaps the pair's sides on every leg of a troll
+ * that turns mostly one way with the heavier sinking bait on the inside. Changes `deploy` in place; returns what it said.
+ */
+export function heavyToTheOutside(legs, deploy, rods, lureByName) {
+  if (!deploy || typeof lureByName !== 'function') return [];
+  const rodsById = new Map((rods || []).map((r) => [r.id, r]));
+  const troll = new Map();
+  for (const l of legs || []) {
+    if (!l || !l.oneTroll) continue;
+    if (!troll.has(l.oneTroll.firstRunId)) troll.set(l.oneTroll.firstRunId, []);
+    troll.get(l.oneTroll.firstRunId).push(l);
+  }
+  const said = [];
+  for (const [first, g] of troll) {
+    const d = deploy[first];
+    if (!d || !d.port || !d.starboard) continue;
+    const way = turnsEachWay(g.map((l) => l.coordinates || []));
+    const outside = way.mostly === 'right' ? 'port' : way.mostly === 'left' ? 'starboard' : null;
+    if (!outside) continue;
+    const po = sinkingOz(rodsById.get(d.port), lureByName), so = sinkingOz(rodsById.get(d.starboard), lureByName);
+    if (po == null && so == null) continue;
+    const heavySide = so == null || (po != null && po > so) ? 'port' : po == null || so > po ? 'starboard' : null;
+    if (!heavySide || heavySide === outside) continue;
+    const { port, starboard } = d;
+    for (const l of g) {
+      const x = deploy[l.runId];
+      if (x && x.port === port && x.starboard === starboard) deploy[l.runId] = { port: starboard, starboard: port };
+    }
+    const heavy = rodsById.get(heavySide === 'port' ? port : starboard);
+    const other = way.mostly === 'right' ? 'left' : 'right';
+    said.push(`The heaviest sinking bait on the outside of the turns (yours, 12/30): ${heavy.id} (${heavy.lure}) goes `
+      + `${outside}, because this troll turns ${way.mostly} ${way[way.mostly]}° and ${other} ${way[other]}°.`);
+  }
+  return said;
+}
+
 export async function planFromWater(o) {
   const picked = o.picked || [];
   if (!picked.length) {
@@ -415,124 +490,135 @@ export async function planFromWater(o) {
   // his four stops had already spent 60 of them. Blank on the card means no stops were asked for.
   const stopsAsked = Number(o.castStopsWanted ?? (o.planArgs || {}).castStopsWanted);
   const stopMin = Number.isFinite(stopsAsked) && stopsAsked > 0 ? stopsAsked * DEFAULT_STOP_MIN : 0;
-  const chosen = dayOrder(picked, { ramp: o.ramp, usableAh: o.usableAh, windowMin: o.windowMin,
-                                    wind, stopMin });
-  const overridden = Array.isArray(o.order) && o.order.length === picked.length;
-  const order = overridden ? o.order : chosen.order;
-  const ordered = order.map((i) => picked[i]);
+  // THE DAY AS LAID, AT A SPEED (1/2/27): the order, the price, the legs and their spots, from the pieces laid. Once for the
+  // laying the model is shown, and again where the sweeps are laid again at the speed it returns (below).
+  const dayFrom = (picked, oOrder, oTroll, mphIn, mphWhyIn) => {
+    const chosen = dayOrder(picked, { ramp: o.ramp, usableAh: o.usableAh, windowMin: o.windowMin,
+                                      wind, stopMin });
+    const overridden = Array.isArray(oOrder) && oOrder.length === picked.length;
+    const order = overridden ? oOrder : chosen.order;
+    const ordered = order.map((i) => picked[i]);
 
-  // THE ONLY REFUSAL, and it is checked against the CHEAPEST possible ordering, not this one --
-  // so "it does not fit" means no ordering fits, and the answer is to drop water rather than to
-  // shuffle it. § 9.
-  // ONE READER OF "WHICH HOUR IS THIS DAY COSTED AGAINST". Reduced here and handed to both the
-  // refusal and every leg, rather than letting dayCost() reduce it privately and legFrom() price in
-  // calm -- which is exactly how the budget and the legs came to disagree.
-  const cheapest = chosen.cheapest;
-  // WHAT THE DAY AS BUILT COSTS -- the order above, not the cheapest one. This is the number the
-  // prompt quotes as the app's price for the water.
-  // THE DAY AS ONE TROLL, when that is what was built: trollDay()'s own steps, so each piece is run
-  // the way the troll reaches it and a gap the troll crossed with the baits in is trolled, not run.
-  // Absent, or not matching this order piece for piece, and the day is built exactly as before.
-  const shape = overridden && Array.isArray(o.troll) ? trollShape(o.troll) : null;
-  const trolled = !!(shape && ordered.length && ordered.every((p) => shape.has(p.key)));
-  const asBuilt = trolled
-    ? dayCost(ordered.map((p) => asTrolled(p, shape.get(p.key))),
-              { ramp: o.ramp, usableAh: o.usableAh, windowMin: o.windowMin, wind,
-                order: ordered.map((_, i) => i), stopMin })
-    : overridden
-    ? dayCost(picked, { ramp: o.ramp, usableAh: o.usableAh, windowMin: o.windowMin, wind, order,
-                        stopMin })
-    : chosen.cost;
-  if (!cheapest.fits) {
-    return {
-      plan: null,
-      problems: [`${cheapest.reason}. That is the best possible ordering, so no order of this `
-               + `water fits the battery — drop a piece.`],
-      dayCost: cheapest,
+    // THE ONLY REFUSAL, and it is checked against the CHEAPEST possible ordering, not this one --
+    // so "it does not fit" means no ordering fits, and the answer is to drop water rather than to
+    // shuffle it. § 9.
+    // ONE READER OF "WHICH HOUR IS THIS DAY COSTED AGAINST". Reduced here and handed to both the
+    // refusal and every leg, rather than letting dayCost() reduce it privately and legFrom() price in
+    // calm -- which is exactly how the budget and the legs came to disagree.
+    const cheapest = chosen.cheapest;
+    // WHAT THE DAY AS BUILT COSTS -- the order above, not the cheapest one. This is the number the
+    // prompt quotes as the app's price for the water.
+    // THE DAY AS ONE TROLL, when that is what was built: trollDay()'s own steps, so each piece is run
+    // the way the troll reaches it and a gap the troll crossed with the baits in is trolled, not run.
+    // Absent, or not matching this order piece for piece, and the day is built exactly as before.
+    const shape = overridden && Array.isArray(oTroll) ? trollShape(oTroll) : null;
+    const trolled = !!(shape && ordered.length && ordered.every((p) => shape.has(p.key)));
+    const asBuilt = trolled
+      ? dayCost(ordered.map((p) => asTrolled(p, shape.get(p.key))),
+                { ramp: o.ramp, usableAh: o.usableAh, windowMin: o.windowMin, wind,
+                  order: ordered.map((_, i) => i), stopMin })
+      : overridden
+      ? dayCost(picked, { ramp: o.ramp, usableAh: o.usableAh, windowMin: o.windowMin, wind, order,
+                          stopMin })
+      : chosen.cost;
+
+    // Spots priced against the water he actually picked -- a spot in a picked corridor is a free
+    // stop, one outside every corridor is a trip. § 6. Priced BEFORE the legs are built now, because
+    // each leg carries the spots on it as passes the model can stop at. See legFrom().
+    const spots = priceSpots(o.spots || [], picked, { ramp: o.ramp });
+    const freeSpots = spots.filter((s) => s.free);
+    // HIS PICKS OUTRANK THE APP'S OFFER. A spot he ticked is part of the day whether it sits on the
+    // water he chose or costs a run out to it -- that was his call and the plan carries it.
+    const chosenKeys = new Set(o.chosenSpotKeys || []);
+    const chosenSpots = spots.filter((s) => chosenKeys.has(s.key));
+    // Which leg each spot belongs to: the piece whose corridor it sits in, and for a spot he ticked
+    // off every picked corridor, the picked piece nearest it -- that is the leg he leaves to go to it.
+    const spotsOn = new Map();
+    const nearestPiece = (s) => {
+      let best = null, bestM = Infinity;
+      for (const p of picked) {
+        for (const c of (p.coords || [])) {
+          const m = metresBetween(s.at, c);
+          if (m < bestM) { bestM = m; best = p.key; }
+        }
+      }
+      return best;
     };
-  }
+    for (const s of spots) {
+      const key = s.onPiece || (chosenKeys.has(s.key) ? nearestPiece(s) : null);
+      if (!key) continue;
+      if (!spotsOn.has(key)) spotsOn.set(key, []);
+      spotsOn.get(key).push(s);
+    }
 
-  // Spots priced against the water he actually picked -- a spot in a picked corridor is a free
-  // stop, one outside every corridor is a trip. § 6. Priced BEFORE the legs are built now, because
-  // each leg carries the spots on it as passes the model can stop at. See legFrom().
-  const spots = priceSpots(o.spots || [], picked, { ramp: o.ramp });
-  const freeSpots = spots.filter((s) => s.free);
-  // HIS PICKS OUTRANK THE APP'S OFFER. A spot he ticked is part of the day whether it sits on the
-  // water he chose or costs a run out to it -- that was his call and the plan carries it.
-  const chosenKeys = new Set(o.chosenSpotKeys || []);
-  const chosenSpots = spots.filter((s) => chosenKeys.has(s.key));
-  // Which leg each spot belongs to: the piece whose corridor it sits in, and for a spot he ticked
-  // off every picked corridor, the picked piece nearest it -- that is the leg he leaves to go to it.
-  const spotsOn = new Map();
-  const nearestPiece = (s) => {
-    let best = null, bestM = Infinity;
-    for (const p of picked) {
-      for (const c of (p.coords || [])) {
-        const m = metresBetween(s.at, c);
-        if (m < bestM) { bestM = m; best = p.key; }
+    // THE SPEED THE DAY WAS LAID FOR (12/27): its legs are timed and priced at it.
+    const trollMph = Number(mphIn) > 0 ? Number(mphIn) : TROLL_MPH;
+    const legs = ordered.map((p, i) => legFrom(p, i, o.ramp, o.slug, wind, {
+      structures: o.structures || null, spots: spotsOn.get(p.key) || [], chosenKeys, trollMph,
+    }));
+    if (trolled) legs.forEach((l, i) => trollLeg(l, shape.get(ordered[i].key), o.ramp, wind, trollMph));
+    markRepeats(legs);
+    // ONE TROLL, ONE CEILING (12/1, one-troll.js): the lap legs of a day in the areas follow on with the lines in, and he
+    // rigs them once, so every bait on them clears the shallowest water of the whole troll, and each leg says which troll
+    // it is a piece of (the prompt rigs the first and the rest follow, below).
+    trollGroups(legs).forEach((g, n) => {
+      const floors = g.map((i) => Number(legs[i].maxRunDepthFt ?? legs[i].depthFt)).filter(Number.isFinite);
+      const low = floors.length ? Math.min(...floors) : null;
+      g.forEach((i, k) => {
+        legs[i].oneTroll = { troll: n + 1, legs: g.length, first: k === 0, firstRunId: legs[g[0]].runId, mph: trollMph,
+                             ...(mphWhyIn ? { mphWhy: mphWhyIn } : {}),
+                             // laid again at the speed the model returns (1/2/27): the prompt's clock is then the app's
+                             ...(typeof o.relayAt === 'function' ? { laidAgain: true } : {}) };
+        if (low != null) legs[i].maxRunDepthFt = low;
+      });
+    });
+    // HIS FISH ON EACH LEG, AND THE WEATHER THEY CAME IN. `support` was null on every leg this planner
+    // built, so neither the model nor the plan card heard what he had caught along the water -- only
+    // the loop's own count did. catchSupport() is the lane list's own reader, so a leg here says it the
+    // way a lane there does. His catches of the day's species, on this water's chart (`o.catches`).
+    if (Array.isArray(o.catches) && o.catches.length) {
+      for (const l of legs) {
+        l.support = catchSupport(l.coordinates || [], o.catches,
+                                 { species: o.catchSpecies, month: o.month });
       }
     }
-    return best;
-  };
-  for (const s of spots) {
-    const key = s.onPiece || (chosenKeys.has(s.key) ? nearestPiece(s) : null);
-    if (!key) continue;
-    if (!spotsOn.has(key)) spotsOn.set(key, []);
-    spotsOn.get(key).push(s);
-  }
-
-  // THE SPEED THE DAY WAS LAID FOR (12/27): its legs are timed and priced at it.
-  const trollMph = Number(o.trollMph) > 0 ? Number(o.trollMph) : TROLL_MPH;
-  const legs = ordered.map((p, i) => legFrom(p, i, o.ramp, o.slug, wind, {
-    structures: o.structures || null, spots: spotsOn.get(p.key) || [], chosenKeys, trollMph,
-  }));
-  if (trolled) legs.forEach((l, i) => trollLeg(l, shape.get(ordered[i].key), o.ramp, wind, trollMph));
-  markRepeats(legs);
-  // ONE TROLL, ONE CEILING (12/1, one-troll.js): the lap legs of a day in the areas follow on with the lines in, and he
-  // rigs them once, so every bait on them clears the shallowest water of the whole troll, and each leg says which troll
-  // it is a piece of (the prompt rigs the first and the rest follow, below).
-  trollGroups(legs).forEach((g, n) => {
-    const floors = g.map((i) => Number(legs[i].maxRunDepthFt ?? legs[i].depthFt)).filter(Number.isFinite);
-    const low = floors.length ? Math.min(...floors) : null;
-    g.forEach((i, k) => {
-      legs[i].oneTroll = { troll: n + 1, legs: g.length, first: k === 0, firstRunId: legs[g[0]].runId, mph: trollMph,
-                           ...(o.trollMphWhy ? { mphWhy: o.trollMphWhy } : {}) };
-      if (low != null) legs[i].maxRunDepthFt = low;
-    });
-  });
-  // HIS FISH ON EACH LEG, AND THE WEATHER THEY CAME IN. `support` was null on every leg this planner
-  // built, so neither the model nor the plan card heard what he had caught along the water -- only
-  // the loop's own count did. catchSupport() is the lane list's own reader, so a leg here says it the
-  // way a lane there does. His catches of the day's species, on this water's chart (`o.catches`).
-  if (Array.isArray(o.catches) && o.catches.length) {
+    // Which pass each spot became, so the prompt's spot lists name a leg and an id the model can
+    // return, rather than the tab's own piece key.
+    const passOfSpot = new Map();
     for (const l of legs) {
-      l.support = catchSupport(l.coordinates || [], o.catches,
-                               { species: o.catchSpecies, month: o.month });
+      for (const h of (l.passes || [])) if (h.spotKey) passOfSpot.set(h.spotKey, { id: h.id, runId: l.runId });
     }
-  }
-  // Which pass each spot became, so the prompt's spot lists name a leg and an id the model can
-  // return, rather than the tab's own piece key.
-  const passOfSpot = new Map();
-  for (const l of legs) {
-    for (const h of (l.passes || [])) if (h.spotKey) passOfSpot.set(h.spotKey, { id: h.id, runId: l.runId });
-  }
 
-  // What the ordering costs, leg to leg, for the order actually chosen -- and what it costs if the
-  // leg is fished back, when he finishes at the end he came in by.
-  for (let i = 0; i < legs.length; i++) {
-    const to = {}, back = {};
-    const co = legs[i].coordinates;
-    for (let j = 0; j < legs.length; j++) {
-      if (i === j) continue;
-      const start = legs[j].coordinates[0];
-      to[legs[j].runId] = Math.round(metresBetween(co[co.length - 1], start));
-      back[legs[j].runId] = Math.round(metresBetween(co[0], start));
+    // What the ordering costs, leg to leg, for the order actually chosen -- and what it costs if the
+    // leg is fished back, when he finishes at the end he came in by.
+    for (let i = 0; i < legs.length; i++) {
+      const to = {}, back = {};
+      const co = legs[i].coordinates;
+      for (let j = 0; j < legs.length; j++) {
+        if (i === j) continue;
+        const start = legs[j].coordinates[0];
+        to[legs[j].runId] = Math.round(metresBetween(co[co.length - 1], start));
+        back[legs[j].runId] = Math.round(metresBetween(co[0], start));
+      }
+      legs[i].transitToM = to;
+      // A troll fishes each piece once -- turning back is the next piece over -- so there is no
+      // second-pass table to offer. See trollLeg().
+      legs[i].transitToMIfFishedBack = trolled ? undefined : back;
     }
-    legs[i].transitToM = to;
-    // A troll fishes each piece once -- turning back is the next piece over -- so there is no
-    // second-pass table to offer. See trollLeg().
-    legs[i].transitToMIfFishedBack = trolled ? undefined : back;
+    return { chosen, overridden, order, ordered, cheapest, shape, trolled, asBuilt, spots, freeSpots, chosenKeys, chosenSpots,
+             spotsOn, trollMph, legs, passOfSpot };
+  };
+  let D = dayFrom(picked, o.order, o.troll, o.trollMph, o.trollMphWhy);
+  if (!D.cheapest.fits) {
+    return {
+      plan: null,
+      problems: [`${D.cheapest.reason}. That is the best possible ordering, so no order of this `
+               + `water fits the battery — drop a piece.`],
+      dayCost: D.cheapest,
+    };
   }
+  let { chosen, overridden, order, ordered, cheapest, shape, trolled, asBuilt, spots, freeSpots, chosenKeys, chosenSpots,
+        spotsOn, trollMph, legs, passOfSpot } = D;
 
   // THE ROUTER IS ASYNC AND THE ASSEMBLER IS NOT, SO THE ROUTES ARE FETCHED FIRST.
   //
@@ -742,115 +828,186 @@ export async function planFromWater(o) {
   // AND WHICH BAITS GO ON A SNAP ROD FIRST (the A-rig, 11/6). Handed in by plan-water-ui.js and, until 11/6 evening,
   // dropped here: the one-troll Build the day, the path his 11/8 Moultrie plan was built on, seated the A-rig by the
   // model's order on a leader rod all the same.
-  const args = planArgsFrom(res, legs, { tackle: o.tackle, connectionOf: o.connectionOf, snapFirstOf: o.snapFirstOf, trollMph,
-                                        // no casting stops unless he asked for them (12/28, stopsSkipped())
-                                        skipStops: stopsSkipped({ castStopsWanted: stopsAsked, chosenCastSpots: chosenSpots }),
-                                        // what is tied on now (11/28), handed in with the prompt's fields
-                                        tiedOn: o.tiedOn || pa.tiedOn || null });
+  // THE MODEL'S ANSWER ON THE DAY AS LAID (1/2/27): a function, so the same answer goes on the sweeps laid again (below).
+  const riggedOn = (D, res) => {
+    const { legs, trolled, trollMph, chosenSpots, passOfSpot } = D;
+    const args = planArgsFrom(res, legs, { tackle: o.tackle, connectionOf: o.connectionOf, snapFirstOf: o.snapFirstOf, trollMph,
+                                          // no casting stops unless he asked for them (12/28, stopsSkipped())
+                                          skipStops: stopsSkipped({ castStopsWanted: stopsAsked, chosenCastSpots: chosenSpots }),
+                                          // what is tied on now (11/28), handed in with the prompt's fields
+                                          tiedOn: o.tiedOn || pa.tiedOn || null });
 
-  // A SPOT HE TICKED IS A STOP, WHETHER OR NOT THE MODEL WROTE ONE FOR IT. The prompt calls them
-  // "not yours to drop", and a prompt is a request. One the model left out goes in at the default
-  // length with no rod named -- the card says so -- rather than vanishing from a day he built
-  // around it.
-  const stopped = new Set((args.stops || []).map((s) => `${s.runId}|${s.structureId}`));
-  for (const s of chosenSpots) {
-    const p = passOfSpot.get(s.key);
-    if (!p || stopped.has(`${p.runId}|${p.id}`)
-        || (s.structureId && stopped.has(`${p.runId}|${s.structureId}`))) continue;
-    args.stops = [...(args.stops || []), {
-      runId: p.runId, structureId: p.id, rods: [], durationMin: DEFAULT_STOP_MIN,
-      why: 'You ticked this spot yourself. The model wrote no stop for it, so it is here at the '
-         + 'default length with no rod named — pick the cast rod on the day.',
-      presentation: null, positioning: null,
-    }];
-    args.problems = [...(args.problems || []), `the model left out a spot you ticked (${s.what}) — `
-                   + `put in as a ${DEFAULT_STOP_MIN} min stop on ${p.runId} with no rod named`];
-  }
-
-  // A LEG THE MODEL NEVER MENTIONED IS A LEG TROLLED EMPTY, AND NOTHING SAID WHY.
-  //
-  // Ryan, 2026-08-31, on a nine-piece Pick Water day: five legs came back with no rods in the
-  // water, `wateree_lake#46` among them at 2.0 miles -- the longest piece he picked. The app's
-  // problem list said nothing about any of them, because planArgsFrom() can only complain about
-  // legs the model DID list: a leg named with a broken `deploy` is refused out loud, and a leg
-  // the model simply skipped is invisible to it.
-  //
-  // On the Smart Plan path that cannot happen -- the day IS the model's leg list, so a leg it
-  // omits is water it declined and nothing is missing. HERE the day is Ryan's list and the
-  // model's answer is only the rigging for it, so an omission is a hole in the middle of a day he
-  // chose. Same silence, opposite meaning, and only this path can tell them apart.
-  //
-  // It reports and stops there. Carrying the previous leg's rods forward would paper over a wrong
-  // plan and make it look complete, which is the one thing worse than an empty leg -- the same
-  // call assemblePlan() made in 2026-08-11 and for the same reason.
-  const answered = new Set((Array.isArray(res.legs) ? res.legs : [])
-    .map((l) => l && l.runId).filter(Boolean));
-  const skipped = legs.filter((l) => !answered.has(l.runId));
-  if (skipped.length) {
-    args.problems.push(`the model rigged ${legs.length - skipped.length} of the ${legs.length} `
-      + `pieces you picked and never mentioned ${skipped.map((l) => l.runId).join(', ')} — `
-      + `${(skipped.reduce((t, l) => t + l.lengthM, 0) / 1609.34).toFixed(1)} mi of the day is in `
-      + 'the plan with nothing in the water. It was asked to rig every one.');
-  }
-
-  // HIS ORDER, THE MODEL'S ANSWERS. Both, which is the thing this path was not doing.
-  //
-  // planArgsFrom() returns `candidates` with the model's per-leg answers merged on, in the
-  // MODEL'S order -- and the order here is Ryan's, off a map, and is not the model's to change.
-  // So this path took `deploy`, which is keyed by runId and therefore order-blind, and threw the
-  // rest away. It threw the answers away with the ordering.
-  //
-  // Measured off his plan of 2026-08-31: the model asked for a second pass on `#1762`, `#1480`
-  // and `#1422` and the day fished every leg once, and it wrote a sentence of `why` for all ten
-  // legs and every card came out blank. Both had been computed, validated, and discarded one line
-  // apart from the `deploy` map that was kept.
-  //
-  // Keyed by runId for the same reason `deploy` is: a runId is what a leg IS, and the order it
-  // sits in is a separate fact. MODEL_LEG_FIELDS is the list, and it lives where the fields are
-  // set so the next one added cannot be lost here the way these were.
-  const said = new Map((args.candidates || []).map((c) => [c.runId, c]));
-  const candidates = legs.map((l) => {
-    const c = said.get(l.runId);
-    if (!c) return l;
-    const out = { ...l };
-    for (const k of MODEL_LEG_FIELDS) {
-      // ONE PASS EACH ON A TROLL. A second pass on a leg that runs on into the next piece would
-      // troll back over the gap and leave him a run across the water he just fished.
-      if (trolled && k === 'trollPasses') continue;
-      if (c[k] !== undefined) out[k] = c[k];
+    // A SPOT HE TICKED IS A STOP, WHETHER OR NOT THE MODEL WROTE ONE FOR IT. The prompt calls them
+    // "not yours to drop", and a prompt is a request. One the model left out goes in at the default
+    // length with no rod named -- the card says so -- rather than vanishing from a day he built
+    // around it.
+    const stopped = new Set((args.stops || []).map((s) => `${s.runId}|${s.structureId}`));
+    for (const s of chosenSpots) {
+      const p = passOfSpot.get(s.key);
+      if (!p || stopped.has(`${p.runId}|${p.id}`)
+          || (s.structureId && stopped.has(`${p.runId}|${s.structureId}`))) continue;
+      args.stops = [...(args.stops || []), {
+        runId: p.runId, structureId: p.id, rods: [], durationMin: DEFAULT_STOP_MIN,
+        why: 'You ticked this spot yourself. The model wrote no stop for it, so it is here at the '
+           + 'default length with no rod named — pick the cast rod on the day.',
+        presentation: null, positioning: null,
+      }];
+      args.problems = [...(args.problems || []), `the model left out a spot you ticked (${s.what}) — `
+                     + `put in as a ${DEFAULT_STOP_MIN} min stop on ${p.runId} with no rod named`];
     }
-    return out;
-  });
 
-  // ── ONE TROLL, RIGGED ONCE (12/1, one-troll.js) ───────────────────────────────────────────────
-  //
-  // The prompt asks for the troll's pair, speed, reason and "if they are not producing" on its first leg and nothing
-  // different on the rest. A prompt is a request, so here the first leg's go onto every leg of the troll whatever came
-  // back, and a lure change the model put inside a troll goes: a change is his, made on the water when the two out are
-  // not producing. Said in the plan's decisions when it moved anything.
-  const followOf = new Map(candidates.filter((c) => c.oneTroll && !c.oneTroll.first).map((c) => [c.runId, c.oneTroll.firstRunId]));
-  if (followOf.size) {
-    const byRun = new Map(candidates.map((c) => [c.runId, c]));
-    const moved = new Set();
-    for (let i = 0; i < candidates.length; i++) {
-      const c = candidates[i], f = followOf.get(c.runId);
-      const first = f ? byRun.get(f) : null;
-      if (!first) continue;
-      const d0 = args.deploy && args.deploy[f], d = args.deploy && args.deploy[c.runId];
-      if (d0 && args.deploy) {
-        if (!d || d.port !== d0.port || d.starboard !== d0.starboard) moved.add(c.runId);
-        args.deploy[c.runId] = { port: d0.port, starboard: d0.starboard };
+    // A LEG THE MODEL NEVER MENTIONED IS A LEG TROLLED EMPTY, AND NOTHING SAID WHY.
+    //
+    // Ryan, 2026-08-31, on a nine-piece Pick Water day: five legs came back with no rods in the
+    // water, `wateree_lake#46` among them at 2.0 miles -- the longest piece he picked. The app's
+    // problem list said nothing about any of them, because planArgsFrom() can only complain about
+    // legs the model DID list: a leg named with a broken `deploy` is refused out loud, and a leg
+    // the model simply skipped is invisible to it.
+    //
+    // On the Smart Plan path that cannot happen -- the day IS the model's leg list, so a leg it
+    // omits is water it declined and nothing is missing. HERE the day is Ryan's list and the
+    // model's answer is only the rigging for it, so an omission is a hole in the middle of a day he
+    // chose. Same silence, opposite meaning, and only this path can tell them apart.
+    //
+    // It reports and stops there. Carrying the previous leg's rods forward would paper over a wrong
+    // plan and make it look complete, which is the one thing worse than an empty leg -- the same
+    // call assemblePlan() made in 2026-08-11 and for the same reason.
+    const answered = new Set((Array.isArray(res.legs) ? res.legs : [])
+      .map((l) => l && l.runId).filter(Boolean));
+    // A LEG OF A TROLL WHOSE FIRST LEG WAS ANSWERED IS RIGGED BY IT (the one-troll rule below), so it is no hole (1/2/27).
+    const skipped = legs.filter((l) => !answered.has(l.runId)
+      && !(l.oneTroll && !l.oneTroll.first && answered.has(l.oneTroll.firstRunId)));
+    if (skipped.length) {
+      args.problems.push(`the model rigged ${legs.length - skipped.length} of the ${legs.length} `
+        + `pieces you picked and never mentioned ${skipped.map((l) => l.runId).join(', ')} — `
+        + `${(skipped.reduce((t, l) => t + l.lengthM, 0) / 1609.34).toFixed(1)} mi of the day is in `
+        + 'the plan with nothing in the water. It was asked to rig every one.');
+    }
+
+    // HIS ORDER, THE MODEL'S ANSWERS. Both, which is the thing this path was not doing.
+    //
+    // planArgsFrom() returns `candidates` with the model's per-leg answers merged on, in the
+    // MODEL'S order -- and the order here is Ryan's, off a map, and is not the model's to change.
+    // So this path took `deploy`, which is keyed by runId and therefore order-blind, and threw the
+    // rest away. It threw the answers away with the ordering.
+    //
+    // Measured off his plan of 2026-08-31: the model asked for a second pass on `#1762`, `#1480`
+    // and `#1422` and the day fished every leg once, and it wrote a sentence of `why` for all ten
+    // legs and every card came out blank. Both had been computed, validated, and discarded one line
+    // apart from the `deploy` map that was kept.
+    //
+    // Keyed by runId for the same reason `deploy` is: a runId is what a leg IS, and the order it
+    // sits in is a separate fact. MODEL_LEG_FIELDS is the list, and it lives where the fields are
+    // set so the next one added cannot be lost here the way these were.
+    const said = new Map((args.candidates || []).map((c) => [c.runId, c]));
+    const candidates = legs.map((l) => {
+      const c = said.get(l.runId);
+      if (!c) return l;
+      const out = { ...l };
+      for (const k of MODEL_LEG_FIELDS) {
+        // ONE PASS EACH ON A TROLL. A second pass on a leg that runs on into the next piece would
+        // troll back over the gap and leave him a run across the water he just fished.
+        if (trolled && k === 'trollPasses') continue;
+        if (c[k] !== undefined) out[k] = c[k];
       }
-      if (first.speedMph !== undefined && c.speedMph !== first.speedMph) moved.add(c.runId);
-      candidates[i] = { ...c, why: first.why, ifNotProducing: first.ifNotProducing, speedMph: first.speedMph };
+      return out;
+    });
+
+    // ── ONE TROLL, RIGGED ONCE (12/1, one-troll.js) ───────────────────────────────────────────────
+    //
+    // The prompt asks for the troll's pair, speed, reason and "if they are not producing" on its first leg and nothing
+    // different on the rest. A prompt is a request, so here the first leg's go onto every leg of the troll whatever came
+    // back, and a lure change the model put inside a troll goes: a change is his, made on the water when the two out are
+    // not producing. Said in the plan's decisions when it moved anything.
+    const followOf = new Map(candidates.filter((c) => c.oneTroll && !c.oneTroll.first).map((c) => [c.runId, c.oneTroll.firstRunId]));
+    if (followOf.size) {
+      const byRun = new Map(candidates.map((c) => [c.runId, c]));
+      const moved = new Set();
+      for (let i = 0; i < candidates.length; i++) {
+        const c = candidates[i], f = followOf.get(c.runId);
+        const first = f ? byRun.get(f) : null;
+        if (!first) continue;
+        const d0 = args.deploy && args.deploy[f], d = args.deploy && args.deploy[c.runId];
+        if (d0 && args.deploy) {
+          if (!d || d.port !== d0.port || d.starboard !== d0.starboard) moved.add(c.runId);
+          args.deploy[c.runId] = { port: d0.port, starboard: d0.starboard };
+        }
+        if (first.speedMph !== undefined && c.speedMph !== first.speedMph) moved.add(c.runId);
+        candidates[i] = { ...c, why: first.why, ifNotProducing: first.ifNotProducing, speedMph: first.speedMph };
+      }
+      const changes = Array.isArray(args.changes) ? args.changes : [];
+      const kept = changes.filter((ch) => !followOf.has(ch.beforeRunId));
+      args.changes = kept;
+      const said = [];
+      if (moved.size) said.push(`${moved.size} of its legs came back with other rods or another speed and now carry the first leg's`);
+      if (kept.length < changes.length) said.push(`${changes.length - kept.length} lure change${changes.length - kept.length === 1 ? '' : 's'} inside it dropped (a change is yours, when the two out are not producing)`);
+      if (said.length) args.decisions = [...(args.decisions || []), `One troll, rigged once: ${said.join('; ')}.`];
     }
-    const changes = Array.isArray(args.changes) ? args.changes : [];
-    const kept = changes.filter((ch) => !followOf.has(ch.beforeRunId));
-    args.changes = kept;
-    const said = [];
-    if (moved.size) said.push(`${moved.size} of its legs came back with other rods or another speed and now carry the first leg's`);
-    if (kept.length < changes.length) said.push(`${changes.length - kept.length} lure change${changes.length - kept.length === 1 ? '' : 's'} inside it dropped (a change is yours, when the two out are not producing)`);
-    if (said.length) args.decisions = [...(args.decisions || []), `One troll, rigged once: ${said.join('; ')}.`];
+    return { args, candidates };
+  };
+  let { args, candidates } = riggedOn(D, res);
+
+  // ── THE SWEEPS LAID AGAIN AT THE SPEED THE PLAN FISHES (1/2/27) ──────────────────────────────────────────────────────
+  //
+  // Ryan, 12/30, of a Wateree day laid at 2.0 mph and fished at 1.8 for 50°F water and a front (23 minutes longer, 8 of
+  // them out of his hour): "which is why you can't choose a speed based on lures or whatever when there is more to it than
+  // that... the one button should do it all in whatever order makes the most sense... probably laying the sweeps last so
+  // that they are layed at the actual speed". The first laying (at the speed his A-rig needs, plan-water-ui.js) shows the
+  // model the water; the model picks the baits, the line out and the speed; the laps are laid again at that speed, so how
+  // many fit and how far the last one goes are the day's, and everything after (the floor each lead clears, the clock,
+  // the battery) is worked on what was laid. The model's answer is kept: one troll is rigged once, on its first leg.
+  // Mine: 0.05 mph is a change worth laying again for.
+  let relaid = null;
+  const fishedMph = (() => {
+    const f = candidates.find((c) => c && c.oneTroll && c.oneTroll.first && Number(c.speedMph) > 0);
+    return f ? Math.round(Number(f.speedMph) * 100) / 100 : null;
+  })();
+  if (typeof o.relayAt === 'function' && trolled && fishedMph && Math.abs(fishedMph - trollMph) >= 0.05) {
+    let again = null;
+    try { again = await o.relayAt(fishedMph); } catch (e) {
+      console.warn('[plan-from-water] laying the sweeps again:', e && e.message);
+      again = null;
+    }
+    const D2 = again && Array.isArray(again.picked) && again.picked.length
+      ? dayFrom(again.picked, again.order, again.troll, fishedMph, again.trollMphWhy || null) : null;
+    if (D2 && D2.trolled && D2.cheapest.fits && D2.legs.some((l) => l.oneTroll && l.oneTroll.first)) {
+      const have = new Set(D2.legs.map((l) => l.runId));
+      const R2 = riggedOn(D2, { ...res, legs: (Array.isArray(res.legs) ? res.legs : []).filter((l) => l && have.has(l.runId)) });
+      // the troll's first leg still answered, or the troll would go out with nothing on it
+      if (R2.candidates.some((c) => c.oneTroll && c.oneTroll.first && Number(c.speedMph) > 0)) {
+        const lapsOf = (d) => d.legs.filter((l) => /-lap\d+-out$/.test(String(l.runId))).length;
+        const minOf = (d) => Math.round(d.legs.reduce((t, l) => t + (Number(l.estMin) || 0), 0));
+        relaid = { fromMph: trollMph, mph: fishedMph, lapsBefore: lapsOf(D), laps: lapsOf(D2), minBefore: minOf(D), min: minOf(D2) };
+        if (typeof again.commit === 'function') again.commit();
+        D = D2;
+        ({ chosen, overridden, order, ordered, cheapest, shape, trolled, asBuilt, spots, freeSpots, chosenKeys, chosenSpots,
+           spotsOn, trollMph, legs, passOfSpot } = D2);
+        args = R2.args;
+        candidates = R2.candidates;
+        const moved = relaid.laps !== relaid.lapsBefore || Math.abs(relaid.min - relaid.minBefore) >= 5;
+        args.decisions = [...(args.decisions || []), `The sweeps were laid again at the ${relaid.mph} mph the plan fishes `
+          + `(laid first at ${relaid.fromMph} mph to show the water): ${relaid.laps} sweep${relaid.laps === 1 ? '' : 's'}, `
+          + `about ${relaid.min} min on the water${moved ? `, where ${relaid.lapsBefore} at ${relaid.fromMph} mph took about ${relaid.minBefore}` : ''}.`];
+      }
+    }
+    if (!relaid) {
+      args.decisions = [...(args.decisions || []), `The plan fishes at ${fishedMph} mph and the sweeps could not be laid `
+        + `again at it, so they stay as laid at ${trollMph} mph.`];
+    }
+  }
+
+  // ── THE HEAVIEST SINKING BAIT ON THE OUTSIDE OF THE TURNS (his, 12/30) ───────────────────────────────────────────────
+  //
+  // Ryan, 12/30 on Moultrie, after two snags in left turns with the A-rig on the left rod: "The a rig is on the left side
+  // so a turn to that side makes it drop deeper as well", then "Or keep the a rig on the outside of turns". Put to him: the
+  // app knows which way each bend goes before launch, so where the day's turns mostly go one way the A-rig starts on the
+  // other side and stays. His: "Works for me... And that goes for whatever heavy sinking lure I have on... Heaviest to the
+  // outside makes sense if it is achievable". So on each troll the turning of its legs is added up each way, and where it
+  // goes mostly one way the heavier of the two baits that sink (as rigged: head, weight or snap weight) goes on the other
+  // side for the whole troll. Mixed turns leave the sides as the model set them. See sinkingOz() and turnsEachWay().
+  if (trolled && args.deploy) {
+    const moved = heavyToTheOutside(legs, args.deploy, (args.loadout && args.loadout.rods) || [], o.lureByName);
+    if (moved.length) args.decisions = [...(args.decisions || []), ...moved];
   }
 
   // THE ROUTER IS ASKED AFTER THE MODEL HAS ANSWERED, NOT BEFORE.
@@ -899,6 +1056,8 @@ export async function planFromWater(o) {
     // So the assembler can check what the model's lead and speed actually put the bait at
     // against the shallowest water on each leg. See capBaitDepth().
     lureByName: o.lureByName,
+    // AND EVERY LINE OUT IN WHOLE COLOURS, where the planner asks (1/2/27, wholeColourLead() in plan-assemble.js).
+    wholeColours: !!o.wholeColours,
     // AND THE MEASURED ANOXIC LINE, so no lead the app fits runs a bait under it. Smart Plan
     // passes the same field. See capBaitDepth(). Read from `planArgs` first, because that is where
     // plan-water-ui.js puts it -- the same place `waterState` two fields up is read from.
@@ -958,5 +1117,7 @@ export async function planFromWater(o) {
     // Built as one troll: each piece the way the troll runs it, the trolled gaps trolled.
     trolled,
     spots,
+    // the sweeps laid again at the speed the plan fishes (1/2/27), or null
+    relaid,
   };
 }

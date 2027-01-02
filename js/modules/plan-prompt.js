@@ -1481,6 +1481,8 @@ export function areaDayBlock(candidates) {
   const laidAt = trolls.find((c) => Number(c.oneTroll.mph) > 0);
   const layMph = laidAt ? Number(laidAt.oneTroll.mph) : TROLL_MPH;
   const layWhy = laidAt && laidAt.oneTroll.mphWhy ? laidAt.oneTroll.mphWhy : '';
+  // laid again at the speed returned (1/2/27, plan-from-water.js): then the clock is the app's
+  const again = trolls.some((c) => c.oneTroll.laidAgain);
   return `
 THE DAY IS SPENT IN AN AREA THE FISHING REPORTS NAME (OR, IF HE PICKED IT, WHERE HIS OWN FISH CAME FROM IN THESE
 WEEKS), NOT TURNED AT IT. The legs above are, in order, ${runs.length ? 'the run out to the area, ' : ''}the laps inside it
@@ -1510,15 +1512,31 @@ ${runs.length ? 'with the moves between them, and the run home (a day in two are
   A structure listed again on a later lap carries \`passedBefore\`.` : ''}
 - THE SPEED ON A LAP IS THE SPEED THAT HOLDS THE BAITS AT THE DEPTH YOU WANT THEM, and nothing else. Faster runs a
   weighted bait shallower and slower runs it deeper. NEVER RAISE IT TO FIT THE DISTANCE INTO THE TIME: the app laid
-  whole laps to fit the day at ${layMph} mph${layWhy ? ` -- ${layWhy}` : ''}, and where a slower speed runs past the return
-  time, the plan says where the clock runs out rather than speeding up. Time the laps leave over is his: say it.
+  whole laps to fit the day at ${layMph} mph${layWhy ? ` -- ${layWhy}` : ''}, and ${again
+  ? `it lays them again at the speed you return, so the laps fit the day at that speed. Choose the speed for the depth and
+  the fish alone. Write no clock time, no minutes and no number of laps in any \`why\` or in the \`rationale\`: the
+  card's times and laps are the app's, worked after you answer.`
+  : `where a slower speed runs past the return
+  time, the plan says where the clock runs out rather than speeding up. Time the laps leave over is his: say it.`}
 `;
 }
 
-export function timeBudgetBlock(windowMin, launchTime, returnTime, dayMin, stopMin, stopCount, noStops = false) {
+export function timeBudgetBlock(windowMin, launchTime, returnTime, dayMin, stopMin, stopCount, noStops = false, laidAgain = false) {
   const w = Number(windowMin);
   if (!Number.isFinite(w) || w <= 0) return '';
   const hrs = (w / 60).toFixed(1).replace(/\.0$/, '');
+  // THE LAPS ARE LAID AGAIN AT THE SPEED YOU RETURN (1/2/27): the clock is the app's, so the minutes are not the model's to
+  // add up, spend or say. Ryan, 12/30: "probably laying the sweeps last so that they are layed at the actual speed".
+  if (laidAgain) {
+    return `
+HOW LONG HE HAS
+${launchTime || '?'} to ${returnTime || '?'} is ${w} MINUTES on the water — ${hrs} hours, ramp to ramp. The app lays the
+laps to fit that at the speed you return, and keeps his last hour for what happens on the water (his 12/30: "I think
+for future planning we should have the sweeps end about an hour less than the day planned"). So the clock is the app's,
+worked after you answer: choose each \`speedMph\` for the depth and the fish alone, never to fit the time, and write no
+clock time, no minutes and no number of laps in any \`why\` or in the \`rationale\`. He reads the times on the card.
+`;
+  }
   const est = Number(dayMin);
   const has = Number.isFinite(est) && est > 0;
   const over = has && est > w;
@@ -2986,7 +3004,7 @@ wind direction: is it a dangerous windward launch?${windSourceLine(o.conditions)
     + `from the research is written advice with no position at all: say the ones that bear on `
     + `today out loud, and never imply an unpositioned one is marked on the chart.`
   : ''}
-${coastalPromptBlock(o.waterState)}${riverPromptBlock(o.waterState, o)}${poolPromptBlock(o.waterState)}${chartCoverageBlock(o)}${conditionsPromptBlock(o.waterState)}${lightPromptBlock(o.waterState, o.weatherByHour, o.launchTime, o.returnTime, o.lightFacts, o.isRiver, (candidates || []).some((c) => c && c.oneTroll))}${airAndFrontBlock(o.weatherByHour, o.conditions, candidates)}${movingWaterBlock(o.conditions)}${timeBudgetBlock(o.windowMin, o.launchTime, o.returnTime, o.dayMin, o.dayStopMin, o.castStopsWanted, skipStops)}${thermoclineNormBlock(o.thermoclineNorm)}${inshoreSeasonBlock(o.inshoreSeason)}${seabedHabitatBlock(o.seabedHabitat)}
+${coastalPromptBlock(o.waterState)}${riverPromptBlock(o.waterState, o)}${poolPromptBlock(o.waterState)}${chartCoverageBlock(o)}${conditionsPromptBlock(o.waterState)}${lightPromptBlock(o.waterState, o.weatherByHour, o.launchTime, o.returnTime, o.lightFacts, o.isRiver, (candidates || []).some((c) => c && c.oneTroll))}${airAndFrontBlock(o.weatherByHour, o.conditions, candidates)}${movingWaterBlock(o.conditions)}${timeBudgetBlock(o.windowMin, o.launchTime, o.returnTime, o.dayMin, o.dayStopMin, o.castStopsWanted, skipStops, (candidates || []).some((c) => c && c.oneTroll && c.oneTroll.laidAgain))}${thermoclineNormBlock(o.thermoclineNorm)}${inshoreSeasonBlock(o.inshoreSeason)}${seabedHabitatBlock(o.seabedHabitat)}
 WHAT IS ALREADY KNOWN
 ${o.intel || 'NOTHING. No researched profile exists for this water, so everything else here rests '
   + 'on the chart, the gauges and general species knowledge. Say so in the plan rather than '
@@ -3844,6 +3862,20 @@ function settleTryInstead(rods, tiedOn, connOf, problems) {
         // kept behind the inline weight he rigged: that weight, not one the app picks (12/27, on-the-boat.js rodForPlan())
         if (Number(was.inlineWeightOz) > 0 && !r.diver && !r.spreader) out.inlineWeightOz = Number(was.inlineWeightOz);
         // and on the snap weight he rigged (1/1/27)
+        if (Number(was.snapWeightOz) > 0 && !r.diver && !r.spreader) out.snapWeightOz = Number(was.snapWeightOz);
+      }
+      // THE SAME BAIT IN ANOTHER COLOUR OR PLASTIC, AND NO REASON GIVEN, IS A TOSS-UP: WHAT IS ON STAYS (1/2/27). His Lake
+      // Marion plans for 1/2 (twice) swapped R5's middle swimbait, his Truscend "chartreuse/pearl, orange tail", for a
+      // BioBait "Chartreuse/Pearl", with no reason given. His rule, 11/28: "if it is a toss up then what keeping to what
+      // is on is the right answer". A change of the lure itself is left as it is (the rod's why is about it) and said.
+      else if (was && !str(r.changedWhy) && str(r.lure).toLowerCase() === str(was.lure).toLowerCase()
+               && !!r.diver === !!was.diver && !!r.spreader === !!was.spreader) {
+        problems.push(`${r.id}: kept as tied (${baitSaid(was)}): the plan asked for ${baitSaid(r)} with no reason given, `
+                    + 'and a toss-up keeps what is on');
+        out.color = was.color || '';
+        if (was.trailers) out.trailers = JSON.parse(JSON.stringify(was.trailers)); else delete out.trailers;
+        out.fromLast = { kept: true };
+        if (Number(was.inlineWeightOz) > 0 && !r.diver && !r.spreader) out.inlineWeightOz = Number(was.inlineWeightOz);
         if (Number(was.snapWeightOz) > 0 && !r.diver && !r.spreader) out.snapWeightOz = Number(was.snapWeightOz);
       }
       else {

@@ -1655,6 +1655,12 @@ export function layAreas(o) {
       let k = 1;
       while (k < cum.length - 1 && cum[k] < outM) k++;
       const L = heldLap(c, c.path[k], c.path.slice(0, k + 1));
+      // A SWEEP TURNED SOONER STILL GOES OUT LAP_MIN_OUT_M AS LAID (1/2/27). His 1/1 Wateree plan's last sweep went 325 m out
+      // and 605 m back into the time left, where the held line ran shorter than its frame; his: "This doesn't look like
+      // sweeps? Did I do something wrong?", and 12/24: "i would rather drop that second sweep then turn where it tried to turn
+      // me". So one that does not is not laid, and the time is his; turned sooner still, it goes out shorter still.
+      const outLaid = L && Array.isArray(L.legs) && L.legs[0] ? Number(L.legs[0].lengthM) || 0 : 0;
+      if (L && outLaid < LAP_MIN_OUT_M) break;
       if (L && L.minutes <= availMin) {
         L.sweep = { ...lap.sweep, outM: Math.round(cum[k]), farEnd: G.lonLat(c.path[k]), short: true, turnSpot: null,
                     farther: null, cross: null, fetchM: { far: fetch8(G.lonLat(c.path[k])), across: null } };

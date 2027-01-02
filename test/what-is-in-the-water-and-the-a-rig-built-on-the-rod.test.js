@@ -85,8 +85,9 @@ const CRANKS = () => ({
 });
 
 test('the line out is in colours of his colour line, half a colour at a time', () => {
-  assert.equal(LINE_CHOICES.length, 12);
-  assert.deepEqual(LINE_CHOICES.slice(0, 3).map((c) => c.colours), [0.5, 1, 1.5]);
+  // whole colours only since 1/2/27 (his 12/31: "no half of a color is difficult to judge"); a half said before still reads
+  assert.equal(LINE_CHOICES.length, 6);
+  assert.deepEqual(LINE_CHOICES.slice(0, 3).map((c) => c.colours), [1, 2, 3]);
   assert.equal(colourSay(131), '4 colours (131 ft)');
   assert.equal(colourSay(82), '2\u00bd colours (82 ft)');
   assert.equal(colourSay(16), '\u00bd colour (16 ft)');

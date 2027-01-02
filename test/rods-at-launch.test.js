@@ -76,7 +76,7 @@ describe('the report says what every rod is rigged with before the boat leaves',
     expect(HTML).toContain('Rods At Launch');
     // The section is not gated on anything in the builder; the old gate is gone.
     expect(/if \(castRods\.length\)\s*\{/.test(BUILDER)).toBe(false);
-    expect(BUILDER).toContain('${rodsHtml}');
+    expect(readFileSync(new URL('../js/modules/plan-one-page.js', import.meta.url), 'utf8')).toContain('${rodsAtLaunchHtml(p, esc)}');
   });
 
   it('lists all six rods in order, not only the two that troll', () => {

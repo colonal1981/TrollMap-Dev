@@ -884,6 +884,8 @@ export async function buildSmartPlanV2(o) {
     // test/bait-depth-ceiling.test.js passed throughout, because every one of them called
     // assemblePlan directly and passed the resolver itself.
     lureByName: o.lureByName,
+    // AND EVERY LINE OUT IN WHOLE COLOURS, where the wiring asks (1/2/27, wholeColourLead() in plan-assemble.js).
+    wholeColours: !!o.wholeColours,
     // AND THE ANOXIC LINE THE PROMPT WAS GIVEN, so no lead the app fits runs a bait under it.
     // Pick Water passes the same field. See capBaitDepth().
     oxygenFloorFt,

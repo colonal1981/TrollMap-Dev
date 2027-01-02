@@ -1505,6 +1505,8 @@ export async function trollForMe(opts = {}) {
   // place is an area to choose, and the day is laps inside it; a run to it is trolled at 3 mph with two deep divers.
   // Turns he clicks on the map are not asked for here: the loop through them is laid as before.
   T.areaDay = null; T.areaSaid = null;
+  // laid again at the speed the plan fishes only from an area day laid by this press (1/2/27, below)
+  T.relayAt = null;
   const clicked = Array.isArray(opts.via) && opts.via.length > 0;
   // AND WHERE THE REPORTS NAME NO PLACE BUT DO GIVE THE WATER, THE DAY IS SWEEPS FROM THE RAMP (2026-11-30). Ryan: "make
   // sure this replaces what is currently used for routes in the app". The ramp is the one area: the sweeps go out from
@@ -1596,19 +1598,20 @@ export async function trollForMe(opts = {}) {
       T.rays = bd ? shoreRays(bd) : null;
       if (bd) T.raysKey = T.r2Key;
     }
-    const lay = (withBait) => layAreas({
+    const lay = (withBait, mph = T.layMph) => layAreas({
       windByHour: T.windByHour, rays: T.rays,
       ramp: T.ramp, rampOut: pastTheDocks(T.ramp), daFeatures: T.daFeatures, koFeatures: T.koFeatures, shoreFeatures: T.shoreFeatures,
       offsetFt: T.offsetFt || 0, places, waterFt, fishFt: hisAim || reportsFish,
-      windowMin: T.windowMin, stopMin: heldBackMin(), cranks: runCrankbaits(TACKLE_INVENTORY), trollMph: T.layMph,
+      windowMin: T.windowMin, stopMin: heldBackMin(), cranks: runCrankbaits(TACKLE_INVENTORY), trollMph: mph,
       marks: T.spots, launchTime: T.launchTime, landings, turnSpots, linesIn,
       // his fish of the day's species on this water, any date: a sweep going over his turn spot goes over the ones by it
       fishAt: catchesOnThisWater().map((c) => [parseFloat(c.lon), parseFloat(c.lat)]),
       ...(withBait && bait ? { baitFloorFt: bait.ft, baitFloorBait: bait.bait } : {}),
     });
+    let usedBait = true;
     try {
       day = lay(true);
-      if (bait && (!day || day.error || !(day.options || []).length)) day = lay(false);
+      if (bait && (!day || day.error || !(day.options || []).length)) { day = lay(false); usedBait = false; }
     } catch (e) { console.warn('[pick-water] the day in the areas could not be laid:', e); day = { error: e.message }; }
     if (day && !day.error && day.options.length) {
       T.areaDay = day;
@@ -1623,6 +1626,23 @@ export async function trollForMe(opts = {}) {
       const key = `${T.r2Key}|${T.rampName}|${T.dateStr}`;
       const keep = T.areaPickKey === key && Number.isInteger(T.areaPick) && T.areaPick < day.options.length ? T.areaPick : startOption(day);
       T.areaPickKey = key;
+      // THE SWEEPS LAID AGAIN AT THE SPEED THE PLAN FISHES (1/2/27; plan-from-water.js calls it once the model has answered).
+      // Ryan, 12/30: "the one button should do it all in whatever order makes the most sense... probably laying the sweeps
+      // last so that they are layed at the actual speed". The same areas, water and places, the option the day is on, laid at
+      // that speed. Nothing on the tab changes until `commit()`, so a laying that is not used leaves the day as it was.
+      const meta = { reports: T.areaDay.reports, fishFrom: T.areaDay.fishFrom, hisWater: T.areaDay.hisWater };
+      T.relayAt = (mph) => {
+        let d = null;
+        try { d = lay(usedBait, mph); } catch (e) { console.warn('[pick-water] laying the sweeps again:', e && e.message); return null; }
+        if (!d || d.error || !(d.options || []).length) return null;
+        Object.assign(d, meta);
+        const i = Number.isInteger(T.areaPick) && T.areaPick < d.options.length ? T.areaPick : startOption(d);
+        const got = optionPieces(d, i);
+        if (!got) return null;
+        const why = 'the speed the plan fishes';
+        return { picked: got.pieces, order: got.pieces.map((_, k) => k), troll: got.steps, trollMphWhy: why,
+                 commit: () => { T.areaDay = d; T.layMph = mph; T.layMphWhy = why; applyAreaOption(d, i, got); } };
+      };
       return layAreaOption(keep);
     }
     T.areaSaid = day && day.error ? day.error
@@ -1845,10 +1865,18 @@ export async function trollForMe(opts = {}) {
 export function layAreaOption(i) {
   const day = T.areaDay;
   if (!day || !day.options[i]) return null;
+  const got = optionPieces(day, i);
+  if (!got) return null;
+  applyAreaOption(day, i, got);
+  return got.loop;
+}
+
+/** Option `i` of an area day as the pieces Build the day builds from, and the troll's steps: {loop, pieces, steps}, or null. */
+function optionPieces(day, i) {
+  if (!day || !day.options[i]) return null;
   const loop = optionLoop(day, i);
   if (!loop) return null;
   const band = Array.isArray(T.band) && T.band.length === 2 ? T.band : null;
-  const found = T.pieces.filter((p) => !p.loop);
   const pieces = loopPieces(loop, {
     depthAt: T.depthAt, spots: T.spots, slug: T.r2Key, rampName: T.rampName,
     shoreIndex: T.shoreFeatures && T.shoreFeatures.length ? shorelineIndex(T.shoreFeatures) : null,
@@ -1867,12 +1895,18 @@ export function layAreaOption(i) {
     // what a sweep's far end offers instead (plan-areas.js, sweepsFrom()), for the steering panel
     if (leg.sweep) p.sweep = leg.sweep;
   });
+  return { loop, pieces, steps: loopSteps(loop, pieces, { depthAt: T.depthAt }) };
+}
+
+/** That option on the tab: the pieces ticked in the troll's order, the map and the status line. */
+function applyAreaOption(day, i, { loop, pieces, steps }) {
+  const found = T.pieces.filter((p) => !p.loop);
   const keys = pieces.map((p) => p.key);
   T.pieces = [...pieces, ...found];
   T.picked = new Set(keys);
   T.pickedSpots = new Set();
   T.trollOrder = keys.slice();
-  T.trollSteps = loopSteps(loop, pieces, { depthAt: T.depthAt });
+  T.trollSteps = steps;
   T.areaPick = i;
   T.lastLoop = loop;
   T.lastVia = [];
@@ -1880,7 +1914,6 @@ export function layAreaOption(i) {
   paint();
   const el = $('wgStatus');
   if (el) { el.textContent = areaDaySaid(day, i, { rampName: T.rampName, species: T.species, loop }); el.style.color = 'var(--muted)'; }
-  return loop;
 }
 
 const miles = (m) => `${((Number(m) || 0) / 1609.344).toFixed(1)} mi`;
@@ -2195,6 +2228,8 @@ export async function buildFromPicked() {
       // AND THE SPEED THE DAY WAS LAID FOR (12/27), so its legs are timed at it and the model is told why.
       trollMph: trollOrderOf(picked) && T.areaDay ? T.layMph : undefined,
       trollMphWhy: trollOrderOf(picked) && T.areaDay ? T.layMphWhy : undefined,
+      // AND LAID AGAIN AT THE SPEED THE MODEL RETURNS (1/2/27): see T.relayAt in trollForMe() and plan-from-water.js.
+      relayAt: trollOrderOf(picked) && T.areaDay && typeof T.relayAt === 'function' ? T.relayAt : undefined,
       spots: T.spots,
       // WHAT HE TICKED, not what the app thinks is nearby. A spot he chose is a commitment the day
       // has to carry; the rest are still sent so the model can suggest one, but only these are his.
@@ -2330,6 +2365,8 @@ export async function buildFromPicked() {
       // the bait-depth ceiling is simply not checked — see capBaitDepth() in plan-assemble.js.
       // His A-rig built head by head on the rod is not in TACKLE_INVENTORY: see lureNamed() for the plan it cost (1/2/27).
       lureByName: lureNamed,
+      // Every line out in whole colours of his colour line (1/2/27; his 12/31: "no half of a color is difficult to judge").
+      wholeColours: true,
       // `routeWater`, NOT `transit`. `transit` is the SYNCHRONOUS lookup the assembler walks leg
       // by leg; `routeWater` is the async fetcher planFromWater() prefetches every pair with.
       // Handing the fetcher over as `transit` is half of what broke the build on 2026-08-11 —
@@ -2512,7 +2549,7 @@ export async function buildFromPicked() {
   });
 
   // SAY THE ORDER OUT LOUD. The app reorders what he ticked, shortest-first, and says so.
-  const seq = r.order.map((i) => T.pieces.indexOf(picked[i]) + 1).join(' → ');
+  const seq = r.relaid ? '' : r.order.map((i) => T.pieces.indexOf(picked[i]) + 1).join(' → ');
   // THE REAL CLOCK, OFF THE ASSEMBLED PLAN, NOT THE STRAIGHT-LINE ESTIMATE.
   //
   // Ryan, 2026-08-11: "the picked water doesn't take into account transit time so it told me 6
@@ -2548,7 +2585,9 @@ export async function buildFromPicked() {
   }
   window._planV2NoGo = false;
 
-  say(`Built ${picked.length} legs, fished shortest-first: ${seq}. `
+  say(`${r.relaid
+    ? `Built ${(r.plan.legs || []).filter((l) => l.type === 'troll').length} legs, the sweeps laid again at the ${r.relaid.mph} mph the plan fishes`
+    : `Built ${picked.length} legs, fished shortest-first: ${seq}`}. `
     + `${clock}${r.dayCost.ah} Ah of ${T.usableAh}. ${gpx.tracks} tracks and ${gpx.waypoints} waypoints `
     + `for the Echomap — the charted structure is in there to check against the sounder. `
     + `${cues.positionCues} alerts loaded`

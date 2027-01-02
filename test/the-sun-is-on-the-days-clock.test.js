@@ -54,8 +54,8 @@ test("the trip report and the lake briefing no longer print AHQ's page around it
   const pb = readFileSync(new URL('../js/modules/plan-builder.js', import.meta.url), 'utf8');
   assert.doesNotMatch(pb, /\/reports\/\$\{encodeURIComponent\(rec\.slug\)\}/, 'the card asked the Worker\'s /reports');
   assert.doesNotMatch(pb, /📰 Recent Fishing Reports/);
-  assert.match(pb, /🎣 What the Guides Reported/, 'the guides\' dated reports stay');
-  assert.match(pb, /📚 Years of Reports for This Time of Year/, '"i like this"');
+  // the guides' reports left the printed page with the one page (1/2/27); the plan keeps what it read (plan.guideReports)
+  assert.doesNotMatch(pb, /🎣 What the Guides Reported/);
   const li = readFileSync(new URL('../js/modules/lake-intel.js', import.meta.url), 'utf8');
   assert.doesNotMatch(li, /Latest scraped fishing-report intel/);
   assert.doesNotMatch(li, /latestReport/);

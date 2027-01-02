@@ -39,10 +39,13 @@ describe('the speed comes before the sweeps', () => {
     assert.equal((code.match(/TROLL_MPH/g) || []).length, 1, 'TROLL_MPH only as the default');
     const ui = read('../js/modules/plan-water-ui.js');
     assert.match(ui, /T\.layMph = need \? need\.mph :/);
-    assert.match(ui, /cranks: runCrankbaits\(TACKLE_INVENTORY\), trollMph: T\.layMph,/);
+    // laid at T.layMph first, and again at the speed the plan fishes (1/2/27, T.relayAt)
+    assert.match(ui, /const lay = \(withBait, mph = T\.layMph\) => layAreas\(\{/);
+    assert.match(ui, /cranks: runCrankbaits\(TACKLE_INVENTORY\), trollMph: mph,/);
     assert.match(ui, /trollMph: trollOrderOf\(picked\) && T\.areaDay \? T\.layMph : undefined,/);
     const pfw = read('../js/modules/plan-from-water.js');
-    assert.match(pfw, /const trollMph = Number\(o\.trollMph\) > 0 \? Number\(o\.trollMph\) : TROLL_MPH;/);
+    assert.match(pfw, /const trollMph = Number\(mphIn\) > 0 \? Number\(mphIn\) : TROLL_MPH;/);
+    assert.match(pfw, /let D = dayFrom\(picked, o\.order, o\.troll, o\.trollMph, o\.trollMphWhy\);/);
     assert.match(pfw, /oneTroll = \{ troll: n \+ 1, legs: g\.length, first: k === 0, firstRunId: legs\[g\[0\]\]\.runId, mph: trollMph,/);
   });
 

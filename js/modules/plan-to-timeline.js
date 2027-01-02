@@ -70,6 +70,7 @@ import { lightLabel } from '../utils/light-state.js';
 import { castHeadOz } from '../utils/cast-head.js';
 import { DIVER } from '../data/tackle-inventory.js';
 import { SNAP_AT_COLOURS } from '../data/dive-charts.js';
+import { colourSay } from '../utils/in-the-water.js';
 import { trollGroups, sweepsOf, sweepsSaid } from '../utils/one-troll.js';
 
 /** His diver as the cards name it (12/10): "Jet Diver 20". */
@@ -549,7 +550,12 @@ function fallbackLine(leg, rodsById) {
   const r = rodsById.get(f.rodId);
   const what = r && r.lure ? `${f.rodId} (${clean(r.lure)})` : f.rodId;
   const why = clean(f.why);
-  return `If they are not producing: put ${what} on in place of ${f.insteadOf}`
+  // ON ITS OWN LINE OUT (1/2/27): the lead the app fitted it on this leg, held off its shallowest water (plan-assemble.js).
+  const at = (leg && leg.ifNotProducingLine) || {};
+  const line = Number(at.leadFt) > 0 ? `, on ${colourSay(at.leadFt)}` : '';
+  const runs = Array.isArray(at.runsFt) && at.runsFt.length === 2 && at.runsFt.every(Number.isFinite)
+    ? ` to run about ${at.runsFt[0]}\u2013${at.runsFt[1]} ft` : '';
+  return `If they are not producing: put ${what} on in place of ${f.insteadOf}${line}${runs}`
        + `${why ? ` \u2014 ${why}` : ''}.`;
 }
 
@@ -797,6 +803,8 @@ export function planToTimeline(plan, o = {}) {
       // feel; this says whether bottom is where the plan wants him. No threshold is invented --
       // it reads the clearances already computed above, which use capBaitDepth()'s own ceiling.
       bottomNote: bottomNote(rods, leg),
+      // the swap rod's sentence on its own, with its line out, for the one-page report (1/2/27, plan-one-page.js)
+      fallbackSaid: fallbackLine(leg, rodsById),
       port: rods[0] ? rods[0].lure : '', starboard: rods[1] ? rods[1].lure : '',
       portColor: rods[0] ? rods[0].color : '', starboardColor: rods[1] ? rods[1].color : '',
       portLeadFt: rods[0] ? rods[0].lead : '', starboardLeadFt: rods[1] ? rods[1].lead : '',

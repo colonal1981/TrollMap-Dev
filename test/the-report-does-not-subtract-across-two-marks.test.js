@@ -39,14 +39,14 @@ describe('how far down, from a saved plan, only when somebody said so', () => {
 
 describe('the report and the card say so instead', () => {
   it('the go/no-go and the badge read statedDrawdown, and neither subtracts on its own any more', () => {
-    expect(BUILDER).toContain('const dd = statedDrawdown(p.meta);');
-    expect(BUILDER).toContain('const { below, withheld } = statedDrawdown(p.meta);');
+    // the report's own trip decision and level badge went with the one page (1/2/27); neither subtracts anywhere
     expect(/poolVal - fullVal/.test(BUILDER)).toBe(false);
     expect(/full - lvl/.test(BUILDER)).toBe(false);
   });
 
   it('a withheld difference is a note, not a CAUTION', () => {
-    expect(BUILDER).toMatch(/\} else if \(dd\.withheld\) \{\s*\/\/[^\n]*\n[^\n]*\n\s*addNote\(/);
+    // no trip decision of its own to call CAUTION any more (the one page, 1/2/27)
+    expect(/TRIP DECISION/.test(BUILDER)).toBe(false);
   });
 
   it('the level sentence names why there is no difference', () => {

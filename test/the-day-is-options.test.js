@@ -260,7 +260,8 @@ test('8. the map draws and numbers them, a click is not a turn, and the plan is 
   // (and in the areas the reports name, 11/6: a click is not a turn there either)
   assert.ok(lom.includes("S.options = loop.mode === 'options' || loop.mode === 'areas';"));
   assert.ok(lom.includes('These options are laid from your fish, so a click is not a turn.'));
-  assert.ok(lom.includes("'Build Option 1</button></div>'"));
+  // no Build button since 1/2/27: Plan it as one troll builds the day it lays
+  assert.ok(!lom.includes("'Build Option 1</button></div>'"));
   assert.ok(lom.includes('html: optionBadge(op.n, color)'));
   // the plan's map, and a saved plan drawn again
   assert.ok(init.includes('} else if (t.option) {'));

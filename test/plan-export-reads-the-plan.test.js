@@ -154,8 +154,8 @@ describe('the HTML has no depth of its own to fall back to', () => {
   it('the sonar table cannot render without legs to read', () => {
     // The defect was a table printing a plausible number where the plan was silent. No legs,
     // no rows; no rows, no section. There is nothing left for it to fall back to.
-    expect(BUILDER).toContain('(p.trolling.bands || []).map');
-    expect(/\$\{sonarRows\?`/.test(BUILDER)).toBe(true);
+    // the sonar table left the report with the one page (1/2/27); the bands are still saved with the plan
+    expect(BUILDER.includes('sonarRows')).toBe(false);
     expect(collectPlan().trolling.bands.length > 0).toBe(true);
   });
 });
@@ -209,16 +209,18 @@ describe('a transit is rendered as a transit', () => {
   it('the card does not call a deadhead a troll', () => {
     expect(UI).toContain("entry.role === 'return' ? 'RETURN' : 'TRANSIT'");
     expect(UI).toContain('— ${esc(entry.label)}');
-    expect(BUILDER).toContain("e.role === 'return' ? 'RETURN' : 'TRANSIT'");
-    expect(BUILDER).toContain('${kind} — ${esc(label)}');
+    // the one-page report (1/2/27): a run is Out or Home
+    const one = readFileSync(new URL('../js/modules/plan-one-page.js', import.meta.url), 'utf8');
+    expect(one).toContain("const what = e.role === 'return' ? 'Home' : 'Out';");
   });
 
   it('the printed report gives a transit no depth column and no rod column', () => {
-    const branch = BUILDER.indexOf("e.legType === 'transit'");
+    // the one-page report (1/2/27): a run with nothing out says so, and the troll's rods are its own branch
+    const one = readFileSync(new URL('../js/modules/plan-one-page.js', import.meta.url), 'utf8');
+    const branch = one.indexOf("e.legType === 'transit'");
     expect(branch, 'no transit branch in the printed timeline').toBeGreaterThan(-1);
-    expect(BUILDER).toContain('Nothing in the water');
-    // The rods string for a troll row is built after the transit branch has already returned.
-    expect(BUILDER.indexOf('const rods = (e.rods||[])')).toBeGreaterThan(branch);
+    expect(one).toContain("'Lines up'");
+    expect(one.indexOf("} else if (e.type === 'troll') {")).toBeGreaterThan(branch);
   });
 
   it('a real assembled plan produces a transit entry with nothing to put in a spread', () => {
@@ -306,7 +308,8 @@ describe('lane telemetry is the plan, not a second opinion about it', () => {
   });
 
   it('no longer walks the tracks or reaches for a fallback speed', () => {
-    expect(BUILDER).toContain('const trollTimes = laneTelemetry(p.plan)');
+    // the report's lane table went with the one page (1/2/27)
+    expect(BUILDER.includes('const trollTimes = laneTelemetry(p.plan)')).toBe(false);
     expect(BUILDER.includes('function calcTrollTimes')).toBe(false);
     expect(BUILDER.includes('function speedForTrack')).toBe(false);
     // The heading no longer promises one pass speed for the whole day.

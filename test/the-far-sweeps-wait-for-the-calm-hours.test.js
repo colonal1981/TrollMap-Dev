@@ -101,7 +101,7 @@ test('with no wind, or a calm one, the day is laid as before and says nothing of
 
 test('the Water tab hands the day the forecast and the water\'s outline', () => {
   const ui = readFileSync(new URL('../js/modules/plan-water-ui.js', import.meta.url), 'utf8');
-  assert.match(ui, /const lay = \(withBait\) => layAreas\(\{\s*windByHour: T\.windByHour, rays: T\.rays,/);
+  assert.match(ui, /const lay = \(withBait, mph = T\.layMph\) => layAreas\(\{\s*windByHour: T\.windByHour, rays: T\.rays,/);
   assert.match(ui, /T\.rays = bd \? shoreRays\(bd\) : null;/);
   const pa = readFileSync(new URL('../js/modules/plan-areas.js', import.meta.url), 'utf8');
   assert.match(pa, /j = ways\.slice\(\)\.sort\(\(x, y\) => rank\(x\) - rank\(y\) \|\| fishedN\(x\) - fishedN\(y\) \|\| x - y\)\[0\];/);

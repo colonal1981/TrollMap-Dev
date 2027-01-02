@@ -133,13 +133,15 @@ const S = {
   // THE FISH BUTTON (fish-mode.js): {t, was} from the press until Back to trolling.
   fish: null,
   // THE SWEEP BEING FISHED (checkSweep()): which piece, whether its far end and the pass by the start were asked, and
-  // what he picked for the pass ('again' or 'home'; nothing is the other way).
+  // what he picked for the pass ('again'; nothing is the other way, and Head in goes in at once).
   sweep: null,
   rest: null,                // the second part of a route sent in two ({i, coords, label}): it goes in at the first part's END
   cards: new Map(),          // the cards with choices, by id, so a button on the phone's notification can answer one
   // THE PLAN'S SPEED (12/13): on from Follow with a plan's day in, off at Speed off; and the last speed it sent the box.
   planSpeed: false,
   planSpeedSent: null,
+  trollSent: null,           // the speed last sent on a sweep or lap: the way home's with a rod in the water (homeTrollMph())
+  homeFrom: null,            // the piece the way home took the box's speed on, so a later send on it keeps that one
   // HIS OWN SPEED (12/22): {base, mph}, the plan's speed he changed and what he changed it to, for the day.
   hisSpeed: null,
   // THE RAMP'S LINE (12/22, ramp-line.js): his ramps' lines, and what the box was last told since it connected.
@@ -376,10 +378,26 @@ function buzz() { try { navigator.vibrate && navigator.vibrate([250, 120, 250]);
  */
 const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) < 0.05;
 
-/** The box holding a speed other than the plan's last: his. Not while Fish on has its own slow speed in. */
+/**
+ * THE WAY HOME AT THE TROLL'S SPEED WHILE A ROD IS IN THE WATER (1/2/27). Ryan, 1/1 on Wateree, after Head in put the
+ * way home in at 3.5: "Plus I plan on trolling back so I had to decrease the speed back down" (17 taps). So while the
+ * In the water card has a rod ticked, the way home goes at the speed the troll was going at (the box's, if it is holding
+ * one, else the last one sent on a sweep or lap); with none ticked, the run's own speed as before. Null when it does not
+ * apply: not the way home, no rod in the water, or no troll before it today.
+ */
+function homeTrollMph(cur) {
+  if (!cur || cur.kind !== 'run' || cur.name !== 'The way home' || S.trollSent == null || !rodsInWaterNow().length) return null;
+  const sp = (S.status && S.status.speed) || {};
+  const last = S.day && S.day.pieces[S.day.i - 1];
+  return !S.fish && sp.cruise && Number.isFinite(sp.setMph) && S.homeFrom !== S.day.i && last && last.kind === 'loop'
+    ? sp.setMph : S.trollSent;
+}
+
+/** The box holding a speed other than the plan's last: his. Not while Fish on has its own slow speed in, nor on the way home trolled. */
 function noteHisSpeed() {
   const sp = (S.status && S.status.speed) || {};
   if (S.fish || !sp.cruise || !Number.isFinite(sp.setMph) || !Number.isFinite(S.planSpeedSent)) return;
+  if (S.day && homeTrollMph(S.day.pieces[S.day.i]) != null) return;
   if (!near(sp.setMph, S.planSpeedSent)) S.hisSpeed = { base: S.planSpeedSent, mph: sp.setMph };
   else if (S.hisSpeed && near(S.hisSpeed.base, S.planSpeedSent)) S.hisSpeed = null;   // he put it back to the plan's
 }
@@ -396,7 +414,10 @@ function planSpeedNow(start) {
   if (!start && (!(s.speed && s.speed.cruise) || mph === S.planSpeedSent)) return;
   S.planSpeedSent = mph;
   const his = S.hisSpeed && near(S.hisSpeed.base, mph) ? S.hisSpeed.mph : null;
-  const out = his != null ? his : mph;
+  let out = his != null ? his : mph;
+  const home = homeTrollMph(cur);
+  if (home != null) { out = home; S.trollSent = home; S.homeFrom = S.day.i; }
+  else if (cur && cur.kind === 'loop') S.trollSent = out;
   send(`Us${out.toFixed(1)};`).catch((er) => say(`The plan's speed was not sent: ${er.message}`, true));
 }
 
@@ -436,8 +457,6 @@ function onEvent(ev) {
       say(`${cur.name} done. Another pass the same way, as you said.`);
       startPiece(day.i);
       popNow({ kind: 'note', title: 'Another pass the same way', sub: cur.name });
-    } else if (picked === 'home') {
-      headIn();
     } else if (cur && cur.kind === 'loop' && next) {
       // A LAP FISHED ONE WAY CARRIES ON INTO THE NEXT. Ryan, 11/28, asked what the box should do at a lap's end now
       // its turns are wide: "Carry on into the next lap". The next one starts where this one ended, going the same
@@ -601,6 +620,8 @@ function startDay() {
   if (!pieces.length) { say('No plan on the map to send. Build one, or tap a route.', true); return; }
   S.day = { pieces, i: 0, plan: window._planV2 };
   S.hisSpeed = null;   // a new day starts on the plan's speeds
+  S.trollSent = null;
+  S.homeFrom = null;
   startPiece(0, { follow: false });
 }
 
@@ -1365,10 +1386,15 @@ async function answerCard(id, choice) {
   } else if (card.what === 'pass') {
     const st = S.sweep;
     if (choice === 'other') { say(`${p.name}: the other way next.`); return; }
+    // HEAD IN IS AT THE PASS, NOT AFTER THE TURN TOWARD THE NEXT SWEEP (1/2/27). Ryan, 1/1 on Wateree: "End of sweep 3
+    // into head in is dumb also... I am turned away from the ramp and it had to turn all the way around": the sweep's last
+    // piece carried the turn onto the next sweep, and the way home went in after it. The card comes on the way back,
+    // short of where the lines went in and heading for it, so the way home goes in now and carries on from there.
+    if (choice === 'home') { await headIn(); return; }
     if (S.day.i === i && st && st.i === i) {
       // Before the pass: the end of this sweep does it (onEvent, 'end').
       st.choice = choice;
-      say(choice === 'again' ? `${p.name}: another pass the same way when it gets back.` : 'Heading in when it gets back.');
+      say(`${p.name}: another pass the same way when it gets back.`);
       return;
     }
     // After it: the next sweep is already in; do it now.

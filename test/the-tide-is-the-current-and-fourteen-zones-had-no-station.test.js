@@ -69,9 +69,8 @@ describe('the compass is in one place now', () => {
     expect(src('js/modules/plan-preflight.js')).not.toContain("'NNE'");
     // measure-tool.js was the other copy; the module was deleted on 2026-09-25 (no #btnMeasure).
     expect(COMPASS_16.length).toBe(16);
-    // plan-builder's copy lives inside the report's generated HTML — a string handed to a browser
-    // with no module loader — so it genuinely cannot import and is the one copy left standing.
-    expect(src('js/modules/plan-builder.js')).toContain("'NNE'");
+    // plan-builder's copy lived inside the old report, and went with it (the one page, 1/2/27): no copy is left.
+    expect(src('js/modules/plan-builder.js')).not.toContain("'NNE'");
   });
 });
 

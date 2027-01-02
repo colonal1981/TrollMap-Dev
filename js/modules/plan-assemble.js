@@ -30,6 +30,7 @@ import { depthWindow, lightWindowFor, leadForDepth, jigheadForSwimbait, diverSpe
          LURE_KNOWLEDGE, ratedDepthOf, gpsWindowFor, sharedSpeedWindow, CRANK_MAX_MPH,
          hisLine, diverSaid } from '../data/lure-knowledge.js';
 import { asRigged } from '../utils/as-rigged.js';
+import { COLOUR_FT } from '../utils/in-the-water.js';
 import { diveChartOf, hasSnapChart, SNAP_AT_COLOURS } from '../data/dive-charts.js';
 import { JIGHEADS_OWNED_OZ, TROLLING_WEIGHTS_OWNED_OZ,
          RIGGED_TROLLING_WEIGHT_OZ, DIVER, withDiver } from '../data/tackle-inventory.js';
@@ -915,6 +916,59 @@ function capBaitDepth(rods, deploy, ceilingFt, speedMph, lureByName, runId, warn
  * @returns {{min:number, max:number, mode:string}|null} null when the lure does not resolve, or
  *          neither the cap nor depthWindow() gives a pair.
  */
+/** A rod's bait as it is rigged on a leg: capBaitDepth()'s fit (`fit`) over what the rod itself carries. */
+function riggedOnLeg(lure, rod, fit) {
+  return asRigged(lure, {
+    diver: !!(rod.diver || (fit && fit.diver)),
+    jigheadOz: fit && fit.jigheadOz != null ? fit.jigheadOz : null,
+    inlineWeightOz: (fit && fit.inlineWeightOz) ?? (Number(rod.inlineWeightOz) > 0 ? Number(rod.inlineWeightOz) : null),
+    snapWeightOz: (fit && fit.snapWeightOz) ?? (Number(rod.snapWeightOz) > 0 ? Number(rod.snapWeightOz) : null),
+  });
+}
+
+/**
+ * THE LINE OUT IN WHOLE COLOURS (1/2/27). Ryan, 12/31: "no half of a color is difficult to judge... can we just use full
+ * colors to get close?", and 1/2, of the list it was on: "lets do that build and the other fixes mentioned above". So a
+ * rod's lead on a leg (capBaitDepth()'s `fit`, else the rod's own) goes to the nearest whole colour of his 10 m colour
+ * line where the bait still rides a foot off the leg's shallowest water (`ceilingFt`, with the card's own gap,
+ * bottomGapFt()), else the whole colour under it, never past the most line he runs, and its depth is worked again at that
+ * line as he rigs it. {leadFt, colours, runsDepthFt?}; null with no lead, or where no whole colour keeps it off the
+ * bottom (the lead stays in feet as fitted).
+ */
+export function wholeColourLead(rod, fit, speedMph, lureByName, ceilingFt) {
+  if (!rod || typeof lureByName !== 'function') return null;
+  const lure = lureByName(rod.lure);
+  const leadFt = Number((fit && fit.leadFt) ?? rod.leadFt);
+  if (!lure || !(leadFt > 0)) return null;
+  const rigged = riggedOnLeg(lure, rod, fit);
+  const most = Math.max(1, Math.floor((FISHING_STYLE.rigging?.maxLeadFt ?? 120) / COLOUR_FT + 0.05));
+  const near = Math.min(most, Math.max(1, Math.round(leadFt / COLOUR_FT)));
+  const down = Math.min(most, Math.max(1, Math.floor(leadFt / COLOUR_FT + 0.05)));
+  for (const n of [...new Set([near, down])]) {
+    const w = depthWindow(rigged, { speedMph, leadFt: n * COLOUR_FT });
+    const clears = !(Number(ceilingFt) > 0) || !Number.isFinite(w.max) || bottomGapFt(ceilingFt, w.max) >= 1;
+    if (clears) {
+      return { leadFt: Math.round(n * COLOUR_FT), colours: n,
+               ...(Number.isFinite(w.min) && Number.isFinite(w.max) ? { runsDepthFt: [w.min, w.max] } : {}) };
+    }
+  }
+  return null;
+}
+
+/**
+ * THE ROD HE SWAPS IN, ON A LEG: {leadFt, runsFt} -- the lead capBaitDepth() fitted it where it moved it (`fit`), else the
+ * rod's own, and the depth it runs there as he rigs it (its weight, head, diver or snap weight). Null with no lead.
+ */
+export function swapLineOut(rod, fit, speedMph, lureByName) {
+  if (!rod || typeof lureByName !== 'function') return null;
+  const lure = lureByName(rod.lure);
+  const leadFt = Number((fit && fit.leadFt) ?? rod.leadFt);
+  if (!lure || !(leadFt > 0)) return null;
+  if (fit && Array.isArray(fit.runsDepthFt) && fit.runsDepthFt.every(Number.isFinite)) return { leadFt, runsFt: fit.runsDepthFt };
+  const w = depthWindow(riggedOnLeg(lure, rod, fit), { speedMph, leadFt });
+  return Number.isFinite(w.min) && Number.isFinite(w.max) ? { leadFt, runsFt: [w.min, w.max] } : { leadFt };
+}
+
 export function rodWindowOnLeg(rod, rodPlan, speedMph, lureByName) {
   if (!rod || typeof lureByName !== 'function') return null;
   const lure = lureByName(rod.lure);
@@ -2143,22 +2197,46 @@ export function assemblePlan(o) {
                + `and the lake is ${poolOff} ft below the level its chart was made at today, so that spot is dry or `
                + `awash — no bait on this leg was checked against it. Look at it before you run it.`);
     }
-    const rodPlan = capBaitDepth(rods, deploy, ceilingTodayFt, waterMph,
-                                 o.lureByName, c.runId, fresh, fish,
-                                 // THE LEG'S OWN ENVELOPE, so a one-shoal ceiling can be told apart
-                                 // from water that is shallow all the way along. See capBaitDepth.
-                                 // AND THE ENVELOPE ITSELF, so the rise can be placed rather than
-                                 // described as somewhere. Flipped here once and reused by the leg
-                                 // below: `atM` on an upstream pass is measured from the end the
-                                 // boat actually starts at, and a warning that quoted the drawn
-                                 // line's distance would be right about the wrong end of the leg.
-                                 { medianFt: todayDepthFt(Number(c.depthFt), poolOff),
-                                   minFt: todayDepthFt(Number(c.depthMinFt), poolOff),
-                                   maxFt: todayDepthFt(Number(c.depthMaxFt), poolOff),
-                                   envelope: legEnvelope, stepM: c.envelopeStepM,
-                                   chartCeilingFt, drawdownFt: poolOff, oxygenFloorFt,
-                                   fitsSaid }, legLight,
+    // THE LEG'S OWN ENVELOPE, so a one-shoal ceiling can be told apart from water that is shallow all the way along. See
+    // capBaitDepth. AND THE ENVELOPE ITSELF, so the rise can be placed rather than described as somewhere. Flipped here
+    // once and reused by the leg below: `atM` on an upstream pass is measured from the end the boat actually starts at,
+    // and a warning that quoted the drawn line's distance would be right about the wrong end of the leg.
+    const legDepthArg = { medianFt: todayDepthFt(Number(c.depthFt), poolOff),
+                          minFt: todayDepthFt(Number(c.depthMinFt), poolOff),
+                          maxFt: todayDepthFt(Number(c.depthMaxFt), poolOff),
+                          envelope: legEnvelope, stepM: c.envelopeStepM,
+                          chartCeilingFt, drawdownFt: poolOff, oxygenFloorFt,
+                          fitsSaid };
+    let rodPlan = capBaitDepth(rods, deploy, ceilingTodayFt, waterMph,
+                                 o.lureByName, c.runId, fresh, fish, legDepthArg, legLight,
                                  freshDecisions);
+    // EVERY LINE OUT IN WHOLE COLOURS (1/2/27), the two out here and the one he swaps in below, where the planner asks for
+    // it (`o.wholeColours`: both live planners do; the fitting above stays in feet). See wholeColourLead().
+    if (o.wholeColours && deploy && typeof o.lureByName === 'function') {
+      for (const id of [deploy.port, deploy.starboard].filter(Boolean)) {
+        const rod = rods.find((r) => r.id === id);
+        const wc = wholeColourLead(rod, rodPlan && rodPlan[id], waterMph, o.lureByName, ceilingTodayFt);
+        if (wc) rodPlan = { ...(rodPlan || {}), [id]: { ...((rodPlan || {})[id] || {}), ...wc } };
+      }
+    }
+    // THE ROD HE SWAPS IN GETS ITS LINE OUT TOO (1/2/27). His Lake Marion plan said "put R3 (PROBEROS Scale Spoon...) on in
+    // place of R1" and no line out, and the plan's own 80 ft for that spoon on its 2 oz weight runs it 25-29 ft at 2 mph,
+    // under the leg's 19.7 ft. So it is fitted the way the two out are, on the side it goes on, against this leg's
+    // shallowest water, and said on the card's "If they are not producing" line. Its sentences would repeat the pair's, so
+    // they are not said.
+    const swap = (() => {
+      const f = c.ifNotProducing;
+      if (!f || !f.rodId || !f.insteadOf || !deploy || typeof o.lureByName !== 'function') return null;
+      if (deploy.port === f.rodId || deploy.starboard === f.rodId) return null;
+      const side = deploy.port === f.insteadOf ? 'port' : deploy.starboard === f.insteadOf ? 'starboard' : null;
+      const rod = rods.find((r) => r.id === f.rodId);
+      if (!side || !rod) return null;
+      const fit = capBaitDepth(rods, { [side]: f.rodId }, ceilingTodayFt, waterMph, o.lureByName, c.runId, [], fish,
+                               legDepthArg, legLight, []);
+      const wc = o.wholeColours ? wholeColourLead(rod, fit && fit[f.rodId], waterMph, o.lureByName, ceilingTodayFt) : null;
+      return wc ? { leadFt: wc.leadFt, colours: wc.colours, ...(wc.runsDepthFt ? { runsFt: wc.runsDepthFt } : {}) }
+        : swapLineOut(rod, fit && fit[f.rodId], waterMph, o.lureByName);
+    })();
     // THE WOOD THE LURES PASS OVER, AND WHAT IT IS TO EACH ROD IN THE WATER -- his rule, after the
     // cap, on the window the cap left each rod. A snag is a warning on the leg; the line stays where
     // it is. See plan-wood.js.
@@ -2207,6 +2285,14 @@ export function assemblePlan(o) {
         const outThere = deploy.port === f.insteadOf || deploy.starboard === f.insteadOf;
         const alreadyIn = deploy.port === f.rodId || deploy.starboard === f.rodId;
         return outThere && !alreadyIn ? f : undefined;
+      })(),
+      // AND THE LINE OUT FOR IT ON THIS LEG, held off its shallowest water (1/2/27, `swap` above): {leadFt, colours?, runsFt?}
+      ifNotProducingLine: (() => {
+        const f = c.ifNotProducing;
+        if (!swap || !f || !deploy) return undefined;
+        const outThere = deploy.port === f.insteadOf || deploy.starboard === f.insteadOf;
+        const alreadyIn = deploy.port === f.rodId || deploy.starboard === f.rodId;
+        return outThere && !alreadyIn ? swap : undefined;
       })(),
       // WHAT THIS LEG ACTUALLY FISHES, where it differs from the bag. Only the rods capBaitDepth
       // had to move, keyed by rod id: { R2: { leadFt, runsDepthFt } }. Absent when the loadout's

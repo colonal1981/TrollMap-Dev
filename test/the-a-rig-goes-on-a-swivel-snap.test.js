@@ -73,26 +73,11 @@ test('both planners hand the rule to the seating', () => {
   assert.match(pp, /seatRods\(claimed, ctx\.connectionOf, ctx\.snapFirstOf, ctx\.weightOf \|\| needsInlineWeightByName[,)]/);
 });
 
-// AND THE TRIP REPORT'S A-RIG SECTION IS THE RIG ON THE CARD. Ryan, 2026-11-06: "this doesn't match the loadout": it
-// printed "~2.65oz Framework", "4.6\" swimbait" and "3/16oz × 5" five times, once a leg, with no rod.
-test("the report's A-rig rows: one a rod, its legs, its heads and weight from its name, nothing invented", () => {
+// THE TRIP REPORT'S A-RIG SECTION went with the one page (1/2/27): the rods are said once, at the ramp. The old defaults
+// (Ryan, 2026-11-06: "this doesn't match the loadout") stay out of the code.
+test("the report's A-rig rows are gone, and the old defaults with them", () => {
   const src = readFileSync(new URL('../js/modules/plan-builder.js', import.meta.url), 'utf8');
-  const i = src.indexOf('export function arigBreakdownRows');
-  const j = src.indexOf('export function laneTelemetry');
-  const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const arigBreakdownRows = new Function('esc', `${src.slice(i, j).replace('export function', 'return function')}`)(esc);
-  const row = (leg, side) => ({ side, rod: 'R5', lure: 'A-Rig – five 1/2oz heads (~4.1oz)', color: 'pearl/white swimbaits, silver blades',
-                                lead: 90, depth: '22–26', trailerSize: '', notes: `[Leg ${leg} — loop] why` });
-  const spread = [row(1, 'Stbd'), row(2, 'Stbd'), row(3, 'Stbd'), row(4, 'Stbd'), row(6, 'Port'),
-                  { side: 'Port', rod: 'R1', lure: 'DD3 Crankbait (20-25ft)', notes: '[Leg 3 — x]' }];
-  const html = arigBreakdownRows(spread);
-  assert.equal((html.match(/<tr>/g) || []).length, 1, 'one rod, one row');
-  assert.match(html, /<b>R5<\/b>/);
-  assert.match(html, /L1, L2, L3, L4, L6/);
-  assert.match(html, /five 1\/2oz heads, about 4\.1 oz with the frame/);
-  assert.match(html, /22–26 ft<\/b> @ <b>90 ft lead/);
-  assert.doesNotMatch(html, /2\.65|3\/16|4\.6/);
-  assert.equal(arigBreakdownRows([{ rod: 'R1', lure: 'DD3 Crankbait (20-25ft)' }]), '');
+  assert.doesNotMatch(src, /export function arigBreakdownRows/);
   const code = src.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
   assert.doesNotMatch(code, /~2\.65oz Framework|3\/16oz × 5/, 'the old defaults are gone from the code');
 });

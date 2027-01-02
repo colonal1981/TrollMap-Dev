@@ -53,9 +53,9 @@ describe('what he reads says the same', () => {
     assert.ok(!prompt.includes('Trolling costs about 2.5 Ah per mile'));
     assert.ok(prompt.includes('${ahPerMile(TROLL_MPH).toFixed(1)} Ah per mile'));
   });
-  it('the report\'s battery rows come off the curve, and the hand-written ones are gone', () => {
+  it('the report has no battery table: the hand-written rows are gone, and the curve\'s went with the one page (1/2/27)', () => {
     const pb = src('../js/modules/plan-builder.js');
     assert.ok(!pb.includes("'Typical (standard tournament troll 2.2–2.5 mph)'"));
-    assert.ok(pb.includes('const a = ampsAtMph(mph);'));
+    assert.ok(!pb.includes('Battery Scenarios'));
   });
 });
