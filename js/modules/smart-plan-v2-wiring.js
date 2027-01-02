@@ -24,7 +24,7 @@ import { depthBandFor, usableAhFrom, researchIntel, structureWeights, oxygenFloo
          describeDepthBand, fishDepthEvidence, conditionsFrom, fetchRegistrySpecies,
          registryIdentity, thermoclineNormFor } from './plan-inputs.js';
 import { DEFAULT_WEIGHTS, DEFAULT_RELIEF_WEIGHTS } from './plan-candidates.js';
-import { TACKLE_INVENTORY } from '../data/tackle-inventory.js';
+import { TACKLE_INVENTORY, lureNamed } from '../data/tackle-inventory.js';
 import { TRANSIT_MIN_DEPTH_FT } from './plan-water.js';
 import { solunarFor } from '../utils/solunar.js';
 import { checkPlanLegality, ensureRegulations, fetchForecast, fetchWaterState,
@@ -472,10 +472,8 @@ export async function runSmartPlanV2(opts = {}) {
       // Plan never did, so the only depth information reaching the model on this path was
       // whatever was printed in a lure's name -- "DD3 Crankbait (20-25ft)". See depthNote() in
       // plan-prompt.js for what it says now, and why the shallow end is the one to trust.
-      lureByName: (name) => {
-        const n = String(name || '').trim().toLowerCase();
-        return n ? TACKLE_INVENTORY.find((l) => String(l.name).toLowerCase() === n) || null : null;
-      },
+      // His A-rig built head by head on the rod too: see lureNamed() in tackle-inventory.js (1/2/27).
+      lureByName: lureNamed,
       fetchJson: packFetcher(CF_WORKER_URL),
       // Transits go over the water graph instead of straight through whatever is in the way.
       // Worker/water.js has answered POST /water/<slug>/route since it was written and nothing

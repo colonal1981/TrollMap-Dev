@@ -133,7 +133,8 @@ describe('both planners hand the resolver over', () => {
     // Plan did not have it at all -- so on that path the model's only depth source was the name.
     expect(live('../js/modules/plan-from-water.js')).toMatch(/lureByName: o\.lureByName/);
     expect(live('../js/modules/smart-plan-v2.js')).toMatch(/lureByName: o\.lureByName/);
-    expect(live('../js/modules/smart-plan-v2-wiring.js')).toMatch(/lureByName: \(name\) =>/);
+    // lureNamed since 1/2/27, which also knows his A-rig built on the rod (his-a-rig-built-on-the-rod-is-known-to-the-planner)
+    expect(live('../js/modules/smart-plan-v2-wiring.js')).toMatch(/lureByName: lureNamed,/);
   });
 });
 

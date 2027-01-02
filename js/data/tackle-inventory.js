@@ -997,6 +997,23 @@ export function arigSlots(lure) {
 
 const BUILT_NAME = /^a-rig – (?:five (\S+?)( underspin)? heads|four (\S+?)( underspin)? heads, (\S+?)( underspin)? middle) \(~[\d.]+oz\)$/i;
 
+/**
+ * THE BAIT BY THIS EXACT NAME, his A-rig built on the rod included; null for any other name. No name inside a longer one
+ * and no alias, as lureByName() does, because the planner's lookups are of names the app itself wrote.
+ *
+ * Ryan's Lake Marion plan for 1/2/27: R5 was his A-rig on four 1/2 oz heads and a 3/4 oz underspin middle, a rig built
+ * head by head on the rod (12/31), and the planner's own lookups asked TACKLE_INVENTORY for it by name, where no built
+ * rig is. So the app never knew what it weighed: the plan kept the model's 80 ft "15-19 ft", where the app's own numbers
+ * put it at 20-24 ft at 2 mph, under the 19.7 ft the shallowest water on the troll was that day (the Hit Stick beside it
+ * was shortened 55 -> 49 ft to clear it); no depth line for it went to the model; and the plan said only one rod could
+ * be slowed down to 25 ft with two A-rigs on the boat.
+ */
+export function lureNamed(name) {
+  const n = String(name || '').trim().toLowerCase();
+  if (!n) return null;
+  return TACKLE_INVENTORY.find((l) => String(l.name).toLowerCase() === n) || arigFromName(name) || null;
+}
+
 /** A name arigBuilt() gives, read back into that rig; null for any other name. */
 export function arigFromName(name) {
   const m = BUILT_NAME.exec(String(name || '').trim());

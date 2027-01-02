@@ -2532,8 +2532,12 @@ export function assemblePlan(o) {
   // about an empty day is noise on top of the one thing that matters. The emptiness is already the
   // story -- `assemblePlan({candidates: []})` must warn about nothing, which is its own test.
   const anyFished = legs.some((l) => l.type === 'troll');
+  // A ROD KEPT AS HE TIED IT IS NO RETIE (1/2/27). His Lake Marion plan kept all six rods as tied and fished two, and
+  // said of R2, R4 and R6 "a rod this plan names is a retie it is asking for" -- three warnings about knots nobody asked
+  // him to tie. `fromLast.kept` is planArgsFrom()'s word that the bait named is the one already on the rod.
   for (const r of (anyFished ? rods : [])) {
     if (!r || r.staged || !r.id || inWater.has(r.id)) continue;
+    if (r.fromLast && r.fromLast.kept === true) continue;
     const lure = r.lure ? `a ${r.lure}` : 'a bait';
     if (strandedBy.has(r.id)) {
       warnings.push(`${r.id} is rigged with ${lure} and its only water came off the day — it was `

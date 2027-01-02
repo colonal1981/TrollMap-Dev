@@ -89,7 +89,7 @@ import { materialisePlan, HAND_STEER_BAND_FT } from './plan-tracks.js';
 import { keepPlan } from '../utils/kept-day.js';
 import { loadSessionFromPlan, isEnabled, launchFrom } from './notifications.js';
 import { renderAll } from '../core/map-init.js';
-import { TACKLE_INVENTORY, lureByName } from '../data/tackle-inventory.js';
+import { TACKLE_INVENTORY, lureByName, lureNamed } from '../data/tackle-inventory.js';
 import { FISHING_STYLE } from '../data/fishing-style-profile.js';
 import { connectionFor, snapEligibleFrom, snapFirst, depthWindow, speedForDepth, LURE_KNOWLEDGE } from '../data/lure-knowledge.js';
 const LURE_KNOWLEDGE_SPEED_MIN = (l) => { const k = LURE_KNOWLEDGE[l.type]; return k && k.speed && Number(k.speed.min) > 0 ? Number(k.speed.min) : null; };
@@ -2317,21 +2317,19 @@ export async function buildFromPicked() {
       // the fluoro rods, snap-friendly onto the snap rods. Without both, that pass runs blind.
       tackle: castable.map((l) => l.name),
       connectionOf: (name) => {
-        const hit = TACKLE_INVENTORY.find((l) => l.name === name);
+        const hit = lureNamed(name);   // his A-rig built on the rod too (1/2/27, lureNamed() in tackle-inventory.js)
         return hit ? connectionFor(hit.type) : null;
       },
       // and which of those go on a snap rod first: the A-rig (snapFirst in lure-knowledge.js, 11/6)
       snapFirstOf: (name) => {
-        const hit = TACKLE_INVENTORY.find((l) => l.name === name);
+        const hit = lureNamed(name);
         return !!hit && snapFirst(hit.type);
       },
       // The loadout carries a lure NAME; the depth maths needs the inventory object, because
       // LURE_KNOWLEDGE is keyed by `type` and the lead ratio scales on `weightOz`. Without this
       // the bait-depth ceiling is simply not checked — see capBaitDepth() in plan-assemble.js.
-      lureByName: (name) => {
-        const n = String(name || '').trim().toLowerCase();
-        return n ? TACKLE_INVENTORY.find((l) => String(l.name).toLowerCase() === n) || null : null;
-      },
+      // His A-rig built head by head on the rod is not in TACKLE_INVENTORY: see lureNamed() for the plan it cost (1/2/27).
+      lureByName: lureNamed,
       // `routeWater`, NOT `transit`. `transit` is the SYNCHRONOUS lookup the assembler walks leg
       // by leg; `routeWater` is the async fetcher planFromWater() prefetches every pair with.
       // Handing the fetcher over as `transit` is half of what broke the build on 2026-08-11 —
