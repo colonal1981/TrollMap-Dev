@@ -500,6 +500,39 @@ def not_fish(folder, day):
     return [datetime(day.year, day.month, day.day, *(int(x) for x in m.groups()), tzinfo=S.EASTERN).timestamp() for m in found if m]
 
 
+# A FISH PRESS AT THE LAUNCH, OR BEFORE ANYTHING WAS IN THE WATER, IS NOT A BITE (1/1/27). His two tests that day were read
+# as bites: the Fish button on the run out at 11:06 (85 m from where the day started, the first rod in at 11:11, 323 m
+# out) and at the ramp at 17:01 (31 m), trying Hover. His: "yeah... and i was at the ramp for the second one... maybe that
+# would prevent it? if i am within x feet of the launch lol?". So a press with no fish or missed bite in the journal
+# beside it is left out within LAUNCH_NOT_FISH_M of where the day's track starts, or before the On the boat card first
+# said what was in the water, on a day it said so. 100 m: both tests inside it, and the nearest to its day's start of
+# the 40 fish in his journal with a trip start was 206 m (a largemouth, 10/31; the nearest stripers 277 and 280 m).
+LAUNCH_NOT_FISH_M = 100
+
+
+def first_rods_said(folder, day):
+    """When the card first said which rods were in the water that day ("RODS in the water: R1 ..."), as seconds; None."""
+    rx = re.compile(r'^(\d\d):(\d\d):(\d\d(?:\.\d+)?) RODS in the water: (?!none said)')
+    first = None
+    for p in glob.glob(os.path.join(folder, 'phone', f'trollmap_autopilot_log_{day:%Y-%m-%d}*.txt')):
+        with open(p, encoding='utf-8', errors='replace') as fh:
+            for line in fh:
+                m = rx.match(line)
+                if m:
+                    t = (datetime(day.year, day.month, day.day, int(m.group(1)), int(m.group(2)), tzinfo=S.EASTERN)
+                         + timedelta(seconds=float(m.group(3)))).timestamp()
+                    if first is None or t < first:
+                        first = t
+    return first
+
+
+def metres_apart(a, b):
+    """Metres between two (lat, lon), flat over a few km."""
+    x = np.radians(b[1] - a[1]) * np.cos(np.radians((a[0] + b[0]) / 2)) * 6371000.0
+    y = np.radians(b[0] - a[0]) * 6371000.0
+    return float(np.hypot(x, y))
+
+
 # A SNAG IN THE BOX'S LOG (12/21, for the wood pictures near snags and bites, his "snags and bites works for me"). On a
 # snag the box drops its hold with "turning the wrong way?" while the boat slows hard: 12/21 12:37, 1.9 to 1.0 mph; 12/5
 # 09:03, 2.0 to 1.2 (the 0061 snag). A rejoin that outran its turn drops the same way at its speed (eleven on 12/5).
@@ -587,7 +620,7 @@ def under_bite(b, sx, marks):
     return out
 
 
-def bites_for(folder, day, secs, all_marks, say):
+def bites_for(folder, day, secs, all_marks, say, launch=None):
     """Every bite that day with what was under the boat before it, oldest first.
 
     A PAUSE PRESS IS NOT A BITE. The pause button ends a hold ("HOLD off: pause" in the log) and stays stop-everything
@@ -609,10 +642,18 @@ def bites_for(folder, day, secs, all_marks, say):
     if left:
         say(f'{len(left)} Fish press{"es" if len(left) != 1 else ""} not a fish (not_fish.txt): '
             + ', '.join(datetime.fromtimestamp(f['t'], S.EASTERN).strftime('%H:%M:%S') for f in left) + '. Left out.')
+    rods_from = first_rods_said(folder, day)
+    tests = []
     for f in presses:
         if f in left:
             continue
         same = [b for b in bites if b['kind'] in ('catch', 'missed bite') and abs(b['t'] - f['t']) <= FISH_SAME_S]
+        if not same:
+            at_launch = (launch is not None and f['lat'] is not None and f['lon'] is not None
+                         and metres_apart(launch, (f['lat'], f['lon'])) <= LAUNCH_NOT_FISH_M)
+            if at_launch or (rods_from is not None and f['t'] < rods_from):
+                tests.append((f, 'at the launch' if at_launch else 'before anything was in the water'))
+                continue
         if same:
             b = min(same, key=lambda b: abs(b['t'] - f['t']))
             b.setdefault('fish_press', round(f['t'] - b['t']))
@@ -620,6 +661,10 @@ def bites_for(folder, day, secs, all_marks, say):
         bites.append({'kind': 'fish press', 'name': '', 't': f['t'], 'lat': f['lat'], 'lon': f['lon'],
                       **({'depth_ft': f['depth_ft']} if f['depth_ft'] is not None else {}),
                       **({'water_f': f['water_f']} if f['water_f'] is not None else {})})
+    if tests:
+        say(f'{len(tests)} Fish press{"es" if len(tests) != 1 else ""} not a bite: '
+            + ', '.join(f'{datetime.fromtimestamp(f["t"], S.EASTERN).strftime("%H:%M:%S")} ({why})' for f, why in tests)
+            + f'. Left out (within {LAUNCH_NOT_FISH_M} m of the launch, or before the card said a rod was in).')
     bites.sort(key=lambda b: b['t'])
     sx = np.array(sorted(secs)) if secs else np.zeros((0, 5))
     marks = [(z, sol, mt) for z, pk, h, ob, sol, mt, la, lo in all_marks]
@@ -1349,7 +1394,8 @@ def main():
     near = []                                   # the bites and snags the wood is pictured near (12/21)
     if t_first is not None:
         trip_day = datetime.fromtimestamp(t_first, S.EASTERN).date()
-        bites = bites_for(folder, trip_day, secs, all_marks, say)
+        start = min(all_fixes, key=lambda q: q[0]) if all_fixes and not (a.t_from or a.t_to) else None
+        bites = bites_for(folder, trip_day, secs, all_marks, say, launch=(start[1], start[2]) if start else None)
         summary['bites'] = bites
         snags = snag_stops(folder, trip_day, secs) + hazard_marks(trip_day)
         if snags:

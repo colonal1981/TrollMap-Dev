@@ -105,6 +105,8 @@ export function rigSaid(r) {
   const head = clean(r && r.jigWeight) ? `on the ${clean(r.jigWeight)} head` : '';
   if (r && r.diver) return [head, `behind the ${r.diver === true ? 'diver' : clean(r.diver)}`].filter(Boolean).join(' ');
   const w = clean(r && r.inlineWeight);
+  const snap = clean(r && r.snapWeight);   // "2oz at 2 colours" (1/1/27)
+  if (snap) return `on the ${snap.replace(/ at /, ' snap weight at ')}`;
   return head || (w ? (r.spreader ? `on the spreader with the ${w} weight` : `behind the ${w} inline weight`) : '');
 }
 const rodLine = (r) => `${r.rod} ${clean(r.lure)}${clean(r.color) ? ` (${clean(r.color)})` : ''}`

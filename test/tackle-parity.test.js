@@ -35,8 +35,9 @@ const types = [...new Set(baits.map(l => l.type))];
 describe('hardware is in the box but is not a bait', () => {
   it('every entry is either fishable or hardware, never neither by accident', () => {
     const hardware = TACKLE_INVENTORY.filter(l => !isBait(l));
-    expect(hardware.map(l => l.type).sort()).toEqual(['diver', 'spreader', 'trolling_weight', 'trolling_weight',
-                                                      'trolling_weight']);
+    // 1/1/27: his 2 oz snap weight (tackle-inventory.js), hardware like the inline weights.
+    expect(hardware.map(l => l.type).sort()).toEqual(['diver', 'snap_weight', 'spreader', 'trolling_weight',
+                                                      'trolling_weight', 'trolling_weight']);
   });
 });
 const trollable = TACKLE_INVENTORY.filter(l => l.trollable);

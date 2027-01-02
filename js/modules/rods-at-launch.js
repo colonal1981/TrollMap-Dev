@@ -206,6 +206,7 @@ export function rodsAtLaunch(p) {
     let weight = row ? [
       row.arigWeight ? `Frame: ${str(row.arigWeight)}` : '',
       row.inlineWeight ? (row.spreader ? `Spreader: ${str(row.inlineWeight)} weight` : `Weight: ${str(row.inlineWeight)} inline`) : '',
+      row.snapWeight ? `Snap weight: ${str(row.snapWeight)}` : '',
       row.diver ? `Diver: ${str(row.diver)}` : '',
       row.jigWeight ? `Head: ${str(row.jigWeight)}` : '',
       row.trailerSize ? `Trailer: ${str(row.trailerSize)}` : '',

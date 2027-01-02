@@ -30,7 +30,7 @@ import { depthWindow, lightWindowFor, leadForDepth, jigheadForSwimbait, diverSpe
          LURE_KNOWLEDGE, ratedDepthOf, gpsWindowFor, sharedSpeedWindow, CRANK_MAX_MPH,
          hisLine, diverSaid } from '../data/lure-knowledge.js';
 import { asRigged } from '../utils/as-rigged.js';
-import { diveChartOf } from '../data/dive-charts.js';
+import { diveChartOf, hasSnapChart, SNAP_AT_COLOURS } from '../data/dive-charts.js';
 import { JIGHEADS_OWNED_OZ, TROLLING_WEIGHTS_OWNED_OZ,
          RIGGED_TROLLING_WEIGHT_OZ, DIVER, withDiver } from '../data/tackle-inventory.js';
 import { FISHING_STYLE } from '../data/fishing-style-profile.js';
@@ -376,16 +376,22 @@ function capBaitDepth(rods, deploy, ceilingFt, speedMph, lureByName, runId, warn
     // AND THE DIVER GOES ON BEFORE ANYTHING IS PRICED (12/10): behind it, it is the diver that sets the depth, and a head
     // on a paddle tail is the one for its length, not one for depth (jigheadForSwimbait() reads the diver too).
     const onDiver = !!(rod.diver && DIVER);
+    // ON HIS 2 OZ SNAP WEIGHT (1/1/27): a charted crank he rigged on it, or the plan put on it ("snapWeightOz").
+    const snapOz = !onDiver && !inlineOz && Number(rod.snapWeightOz) > 0 && hasSnapChart(diveChartOf(lureAsBought))
+      ? Number(rod.snapWeightOz) : null;
     const rigged = onDiver ? withDiver(lureAsBought)
-      : inlineOz ? { ...lureAsBought, inlineWeightOz: inlineOz } : lureAsBought;
+      : inlineOz ? { ...lureAsBought, inlineWeightOz: inlineOz }
+      : snapOz ? { ...lureAsBought, snapWeightOz: snapOz } : lureAsBought;
     // How the rig is said in every sentence below about this rod.
     const rigWords = onDiver ? ` behind the ${DIVER.name.replace(/^Luhr-Jensen /, '')}`
-      : inlineOz ? ` behind the ${ozLabel(inlineOz)} inline weight` : '';
+      : inlineOz ? ` behind the ${ozLabel(inlineOz)} inline weight`
+      : snapOz ? ` on the ${ozLabel(snapOz)} snap weight at ${SNAP_AT_COLOURS} colours` : '';
 
     const fit = fitJighead(rigged, rod, speedMph, ceilingFt, id, runId, warnings);
     const lure = fit ? { ...rigged, weightOz: fit.weightOz } : rigged;
     let leadFt = fit ? fit.leadFt : rod.leadFt;
     if (inlineOz) forThisLeg[id] = { ...(forThisLeg[id] || {}), inlineWeightOz: inlineOz, ...(rod.spreader ? { spreader: true } : {}) };
+    if (snapOz) forThisLeg[id] = { ...(forThisLeg[id] || {}), snapWeightOz: snapOz };
     if (onDiver) {
       forThisLeg[id] = { ...(forThisLeg[id] || {}), diver: true };
       // THE LINE OUT IS THE APP'S, AS A WEIGHTED BAIT'S IS: the depth asked for, or the maker's own line when none was.
@@ -1072,6 +1078,8 @@ export function depthLadder(rods, deploy, rodPlan, legMph, lureByName, ceilingFt
       jigheadOz: planned && planned.jigheadOz != null ? planned.jigheadOz : null,
       inlineWeightOz: planned && planned.inlineWeightOz != null ? planned.inlineWeightOz
         : rod.spreader && Number(rod.inlineWeightOz) > 0 ? Number(rod.inlineWeightOz) : null,   // the spreader's weight
+      snapWeightOz: planned && planned.snapWeightOz != null ? planned.snapWeightOz
+        : Number(rod.snapWeightOz) > 0 ? Number(rod.snapWeightOz) : null,   // his snap weight (1/1/27)
     });
     // A bait behind the diver is not one of his four slowed for 25 ft and down; it fishes the diver's own speeds.
     const deep = !onDiver && DEEP_TYPES.includes(lure.type);

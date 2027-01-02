@@ -250,6 +250,32 @@ export function snapDepths(c, afterColours, mph, mm) {
 }
 
 /**
+ * The whole colours after the weight for `leadFt` of line out from the lure (the weight at 2 colours), never more than is
+ * out: 98 ft is 3 colours (1 after), 120 ft still 3 (his most), 131 ft 4 (2 after). 0 when the weight is not yet in.
+ */
+export function snapAfterColours(leadFt) {
+  return Math.max(0, Math.floor((Number(leadFt) || 0) / COLOUR_FT + 0.05) - SNAP_AT_COLOURS);
+}
+
+/**
+ * The line out from the lure (ft, whole colours) that puts it at `depthFt` (snapColoursFor()), no more than `maxFt` and
+ * at least 1 colour after the weight. null without a chart.
+ */
+export function snapLeadFt(c, depthFt, mph, mm, maxFt = Infinity) {
+  if (!hasSnapChart(c)) return null;
+  let n = snapColoursFor(c, depthFt, mph, mm);
+  while (n > 1 && (SNAP_AT_COLOURS + n) * COLOUR_FT > Number(maxFt) + 0.5) n -= 1;
+  return Math.round((SNAP_AT_COLOURS + n) * COLOUR_FT);
+}
+
+/** The most colours after the weight inside `maxFt` of line out (0 when not even 1 fits), at most the chart's 3. */
+export function snapMostColours(maxFt = Infinity) {
+  let n = SNAP_MAX_AFTER_COLOURS;
+  while (n > 0 && (SNAP_AT_COLOURS + n) * COLOUR_FT > Number(maxFt) + 0.5) n -= 1;
+  return n;
+}
+
+/**
  * The whole colours after the weight for `depthFt`: the most that keeps his line's depth at or above it (never past
  * what was asked, the bottom being under it); 1 at the least. null without a chart.
  */

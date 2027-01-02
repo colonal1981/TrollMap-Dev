@@ -414,6 +414,7 @@ export function collectPlan(){
               // The inline weight ahead of a spoon is what sets its depth. plan-to-timeline.js puts
               // it on the row and this capture dropped it, so the rigging list could not say it.
               inlineWeight: r.inlineWeight,
+              ...(r.snapWeight ? { snapWeight: r.snapWeight } : {}),
               ...(r.spreader ? { spreader: true } : {}),
               ...(r.diver ? { diver: r.diver } : {}),
               // How this bait sits against the bottom he will feel. Carried rather than

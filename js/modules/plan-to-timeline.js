@@ -69,6 +69,7 @@ import { ozLabel } from '../utils/oz.js';
 import { lightLabel } from '../utils/light-state.js';
 import { castHeadOz } from '../utils/cast-head.js';
 import { DIVER } from '../data/tackle-inventory.js';
+import { SNAP_AT_COLOURS } from '../data/dive-charts.js';
 import { trollGroups, sweepsOf, sweepsSaid } from '../utils/one-troll.js';
 
 /** His diver as the cards name it (12/10): "Jet Diver 20". */
@@ -361,6 +362,9 @@ function rodView(rod, side, over, leg) {
     ...((over && over.spreader) || rod.spreader ? { spreader: true } : {}),
     // A BAIT BEHIND HIS DIVER (12/10): the card says what is ahead of it, as it does a weight.
     ...((over && over.diver) || rod.diver ? { diver: DIVER_SHORT } : {}),
+    // ON HIS SNAP WEIGHT (1/1/27): "2oz at 2 colours", the line out counted from the lure.
+    ...((over && over.snapWeightOz != null) || Number(rod.snapWeightOz) > 0
+      ? { snapWeight: `${ozLabel((over && over.snapWeightOz) || Number(rod.snapWeightOz))} at ${SNAP_AT_COLOURS} colours` } : {}),
     notes: clean(rod.why),
     // Where it sits against the bottom, which is the part he can act on. Null when the leg has no
     // depth profile or the bait has no running depth — absent, never guessed at.
@@ -474,7 +478,7 @@ function headAt(id, leg, legs) {
   const upto = legs.slice(0, Math.max(0, legs.indexOf(leg)) + 1).reverse();
   for (const l of upto) {
     const over = l && l.rodPlan && l.rodPlan[id];
-    if (over && (over.jigheadOz != null || over.inlineWeightOz != null || over.diver)) return over;
+    if (over && (over.jigheadOz != null || over.inlineWeightOz != null || over.diver || over.snapWeightOz != null)) return over;
   }
   return null;
 }
@@ -510,6 +514,8 @@ export function stopRodLine(r, leg, legs) {
     : over && over.jigheadOz != null ? `on the ${ozLabel(over.jigheadOz)} head`
     : over && over.inlineWeightOz != null ? (over.spreader || r.spreader ? `on the spreader with the ${ozLabel(over.inlineWeightOz)} weight`
       : `behind the ${ozLabel(over.inlineWeightOz)} inline weight`)
+    : (over && over.snapWeightOz != null) || Number(r.snapWeightOz) > 0
+      ? `on the ${ozLabel((over && over.snapWeightOz) || Number(r.snapWeightOz))} snap weight at ${SNAP_AT_COLOURS} colours`
     : castOz != null ? `on the ${ozLabel(castOz)} head` : '';
   return [`${r.id}: ${clean(r.lure)}`, colorWithBag(r), weight, r.trailers ? `trailers ${trailersSaid(r.trailers)}` : ''].filter(Boolean).join(' · ');
 }

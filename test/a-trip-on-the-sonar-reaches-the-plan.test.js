@@ -348,7 +348,7 @@ describe('the rest of the steps: only what changed, how deep the fish went, the 
   it('is read on the PC for every trip, card or TrollMap, and sends his depths but not the track or the arch spots', () => {
     const py = readFileSync(new URL('../Scripts/trip_reader.py', import.meta.url), 'utf8');
     assert.match(py, /def rsd_recordings\(folder, rsds, a, say\):/);
-    assert.match(py, /def bites_for\(folder, day, secs, all_marks, say\):/);
+    assert.match(py, /def bites_for\(folder, day, secs, all_marks, say, launch=None\):/);   // 1/1/27: the launch
     assert.match(py, /m\.get\('label'\) != 'missed_bite'/);
     assert.match(py, /STOP pause/);
     assert.match(py, /summary\['depths'\] = \{'cell_m': CELL_M, 'pts': depth_cells\(secs\)\}/);

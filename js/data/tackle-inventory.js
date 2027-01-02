@@ -229,6 +229,13 @@ const AS_BOUGHT = [
   { id:'troll_weight_3oz', name:'3oz Inline Trolling Weight',
     type:'trolling_weight', trollable:false, castable:false, weightOz:3.0, rigged:false },
 
+  // HIS SNAP WEIGHTS (1/1/27): "the off shore angler weight clips to bring something even deeper". Off Shore Tackle's
+  // snap weight clips on the line ahead of a crank. Only the 2 oz: Precision Trolling's 50 Plus 2 charts (dive-charts.js)
+  // are for it, and he clips it at 2 colours ("how much difference would just doing 2 colors..."). Hardware, not a bait:
+  // on a rod on the On the boat card, with the crank behind it (on-the-boat.js rigKind() 'snap').
+  { id:'snap_weight_2oz', name:'2oz Off Shore Snap Weight',
+    type:'snap_weight', trollable:false, castable:false, weightOz:2.0 },
+
   // HIS SPREADERS, hardware like the weights. Ryan, 2026-11-22, with the maker's page: G. Pucci T-Bead Spreader, 3" x 5",
   // chartreuse, two of them, and how he runs them: "with whatever weight tied on using lightweight line... then the lure is
   // tied to the longer arm using 25lb fluro 5-6 ft long with whatever lure we want behind it". The weights: "i have bank,

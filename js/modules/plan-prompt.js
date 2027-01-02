@@ -71,7 +71,7 @@ import { ozLabel } from '../utils/oz.js';
 import { promptSafeTackleName } from '../utils/tackle-name.js';
 import { sameBait, baitSaid } from '../utils/tied-on.js';
 import { FISHING_STYLE } from '../data/fishing-style-profile.js';
-import { diveChartOf, chartSay } from '../data/dive-charts.js';
+import { diveChartOf, chartSay, hasSnapChart, snapDepths, snapMostColours, SNAP_OZ, SNAP_AT_COLOURS } from '../data/dive-charts.js';
 // The radius `relief`, `deepestNearbyFt` and `reliefDropFt` are all measured over. Imported rather
 // than typed here so the prompt cannot come to say a distance the selector does not mean; see
 // RELIEF_RADIUS_M for why the app holds the number at all instead of reading it off the pack.
@@ -2325,10 +2325,20 @@ export function buildPlanRequest(o) {
     // how deep each colour of his braid takes it.
     const chart = diveChartOf(lure);
     if (chart) {
+      // ON HIS 2 OZ SNAP WEIGHT (1/1/27), when it is on the boat: the colours after it inside his most line.
+      const box = Array.isArray(o.inventory) ? o.inventory : TACKLE_INVENTORY;
+      const most = snapMostColours(FISHING_STYLE.rigging?.maxLeadFt ?? 120);
+      const snap = hasSnapChart(chart) && most >= 1 && box.some((x) => x && x.type === 'snap_weight')
+        ? ` On his ${ozLabel(SNAP_OZ)} snap weight clipped at ${SNAP_AT_COLOURS} colours it goes deeper: about `
+          + Array.from({ length: most }, (_, i) => i + 1).map((n) => `${Math.round(snapDepths(chart, n, 2, hisLine().mm).ft)} ft `
+            + `on ${n} colour${n > 1 ? 's' : ''} after it`).join(', ')
+          + ` at 2 mph (slower is deeper). To run it that way add "snapWeightOz": ${SNAP_OZ} to that troll rod and say in `
+          + 'runsDepthFt where you want it; the app works out the colours.'
+        : '';
       return `${name} — depth set by the LINE OUT, from ${chart.said}, worked for his ${hisLine().name}: `
            + `${chartSay(chart, hisLine().mm)}. More line is deeper and less is `
            + `shallower, so over shallower water it is brought up by letting out less; speed does not change it (the `
-           + `chart gives none). Say what depth you want it at and the app works out the line.`;
+           + `chart gives none). Say what depth you want it at and the app works out the line.${snap}`;
     }
     // HOW DEEP HIS LINE TAKES IT (2026-12-27): on all the line he runs, at three speeds, by the sinker curve (Troll
     // Master's bucktail on his PowerPro 30 lb). Ryan, of a plan's 1 oz bucktail at "28-32 ft" on 120 ft at 2 mph: "how sure
@@ -3483,6 +3493,8 @@ export function tiedOnBlock(tiedOn) {
     if (!r.lure) return `${r.id} (${rig}): ${carrier} on it, with nothing behind it yet. Put a bait it carries behind it, or `
       + 'take it off and rig the rod as you would an empty one.';
     const pulled = r.diver ? ` · behind the ${carrier} ("diver": true)` : r.spreader ? ` · on the ${carrier} ("spreader": true)`
+      : Number(r.snapWeightOz) > 0 ? ` · on the ${ozLabel(Number(r.snapWeightOz))} snap weight at ${SNAP_AT_COLOURS} colours `
+        + `("snapWeightOz": ${Number(r.snapWeightOz)})`
       : Number(r.inlineWeightOz) > 0 ? ` · behind ${ozLabel(Number(r.inlineWeightOz))} inline weight` : '';
     return `${r.id} (${rig}${r.role === 'cast' ? ', cast' : ''}): ${nm(r.lure)}${r.color ? ` · ${r.color}` : ''}`
       + `${tr.length ? ` · trailers ${tr.join(', ')}` : ''}${pulled}`;
@@ -3831,6 +3843,8 @@ function settleTryInstead(rods, tiedOn, connOf, problems) {
         out.fromLast = { kept: true };
         // kept behind the inline weight he rigged: that weight, not one the app picks (12/27, on-the-boat.js rodForPlan())
         if (Number(was.inlineWeightOz) > 0 && !r.diver && !r.spreader) out.inlineWeightOz = Number(was.inlineWeightOz);
+        // and on the snap weight he rigged (1/1/27)
+        if (Number(was.snapWeightOz) > 0 && !r.diver && !r.spreader) out.snapWeightOz = Number(was.snapWeightOz);
       }
       else {
         const why = str(r.changedWhy);

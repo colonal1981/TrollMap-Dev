@@ -56,13 +56,18 @@
  */
 import { lureByName, diverCarries, spreaderCarries } from '../data/tackle-inventory.js';
 import { requiresInlineWeight } from '../data/lure-knowledge.js';
+import { diveChartOf, hasSnapChart } from '../data/dive-charts.js';
 
-/** What a rod's lure is when it pulls a bait: 'diver', 'spreader', 'weight' or 'arig' (its trailers); null for a bait. */
+/**
+ * What a rod's lure is when it pulls a bait: 'diver', 'spreader', 'weight', 'snap' (his 2 oz snap weight, 1/1/27) or 'arig'
+ * (its trailers); null for a bait.
+ */
 export function rigKind(lure) {
   const t = lure && lure.type;
   if (t === 'diver') return 'diver';
   if (t === 'spreader') return 'spreader';
   if (t === 'trolling_weight') return 'weight';
+  if (t === 'snap_weight') return 'snap';
   if (t === 'umbrella_rig' && lure.headsOz) return 'arig';
   return null;
 }
@@ -77,6 +82,8 @@ export function rigCarries(kind, bait) {
   if (kind === 'diver') return diverCarries(bait);
   if (kind === 'spreader') return spreaderCarries(bait);
   if (kind === 'weight') return requiresInlineWeight(bait.type) || spreaderCarries(bait);
+  // HIS SNAP WEIGHT (1/1/27): only a crank with its 50 Plus 2 chart, the Bandit, the Hit Stick 12 and the Reef Runner 800.
+  if (kind === 'snap') return hasSnapChart(diveChartOf(bait));
   return false;
 }
 
@@ -91,7 +98,8 @@ export const STARTER_TRAYS = Object.freeze([
   { id: 'striper', name: 'Striper box',   // his: "the spoons, jigs, bucktails, jig heads weights and spreader rigs"
     // The diver (12/10) was put with the weights and spreaders, mine: it rigs the same way, on a snap rod. It rides in
     // the bag, his 12/19: "The jet diver is going into the bag it doesn't fit in the box" (its `boatTray`, HIS_MOVES).
-    types: [/^flutter_spoon$/, /^spoon_casting$/, /^bucktail$/, /^jighead$/, /^trolling_weight$/, /^spreader$/, /^diver$/] },
+    types: [/^flutter_spoon$/, /^spoon_casting$/, /^bucktail$/, /^jighead$/, /^trolling_weight$/, /^snap_weight$/, /^spreader$/,
+      /^diver$/] },
   // HIS SECOND STRIPER TRAY, 12/25: "I may have to make a second tray for them", then his picture of it. Nothing goes in it by
   // kind (`types` is empty); what he has in it says so (`boatTray`). A box already set up gets it once (HIS_TRAYS).
   { id: 'striper2', name: 'Striper box 2', types: [] },
@@ -366,6 +374,7 @@ export function rodForPlan(r, rig = '') {
   if (!r.behind) return { ...base, lure: '', color: '', carrier };
   return { ...base, lure: r.behind.lure, color: r.behind.color, carrier,
            ...(kind === 'diver' ? { diver: true } : kind === 'spreader' ? { spreader: true }
+             : kind === 'snap' ? { snapWeightOz: Number(l.weightOz) || 2 }
              : Number(l.weightOz) > 0 ? { inlineWeightOz: Number(l.weightOz) } : {}) };
 }
 

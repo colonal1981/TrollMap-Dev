@@ -23,7 +23,8 @@
 import { ozLabel } from '../utils/oz.js';
 import { FISHING_STYLE, DASEE_X8_30, RUNCL_X8_30 } from './fishing-style-profile.js';
 import { lightKindsIn } from '../utils/light-state.js';
-import { diveChartOf, chartDepths, chartDeepest, chartLeadFt } from './dive-charts.js';
+import { diveChartOf, chartDepths, chartDeepest, chartLeadFt, hasSnapChart, snapDepths, snapLeadFt, snapAfterColours,
+  snapMostColours, SNAP_AT_COLOURS } from './dive-charts.js';
 
 // HOW FAST A CRANKBAIT MAY GO BEFORE IT BLOWS OUT, IN HIS WORDS, NOT THE BOX'S. Ryan, 2026-11-06: "anything 3.5
 // and higher is where i have seen the most issues with the crankbaits... i routinely troll above 2.5 and have never had
@@ -978,6 +979,10 @@ export function leadForDepth(lure, targetDepthFt, speedMph) {
   }
   // A charted crank: the line that puts it at this depth on his braid (dive-charts.js), its chart's end at the most.
   const chart = diveChartOf(lure);
+  // ON HIS 2 OZ SNAP WEIGHT (1/1/27, dive-charts.js): whole colours from the lure, the weight at 2, inside his 120 ft.
+  if (chart && Number(lure.snapWeightOz) > 0 && hasSnapChart(chart)) {
+    return snapLeadFt(chart, targetDepthFt, speedMph, hisLine().mm, FISHING_STYLE.rigging?.maxLeadFt ?? 120);
+  }
   if (chart) return chartLeadFt(chart, targetDepthFt, hisLine().mm);
   const k = LURE_KNOWLEDGE[lure?.type];
   if (!k) return Math.round(targetDepthFt * 4.0);
@@ -1029,6 +1034,20 @@ export function depthWindow(lure, { speedMph, leadFt } = {}) {
   // the two charted lines' own depths at this line out (his braid between them, the thicker line the shallow end),
   // whole feet outward; past the chart's end, the chart's end. The chart gives no speed, so none is read.
   const chart = diveChartOf(lure);
+  // ON HIS 2 OZ SNAP WEIGHT (1/1/27, dive-charts.js snapDepths()): the line out from the lure, the weight clipped at 2
+  // colours; the band the chart's 10# XT to his braid; speed read between the chart's. Under 1 colour after the weight
+  // it is the crank alone, below.
+  if (chart && Number(lure.snapWeightOz) > 0 && hasSnapChart(chart)) {
+    const by = `the line out, with the ${ozLabel(lure.snapWeightOz)} snap weight at ${SNAP_AT_COLOURS} colours (Precision Trolling's 50 Plus 2, worked for his ${hisLine().name})`;
+    if (leadFt == null) return { min: null, max: null, mode: 'lead', claimed: false, chart: true, snap: true, controlledBy: by };
+    const n = snapAfterColours(leadFt);
+    if (n >= 1) {
+      const s = snapDepths(chart, Math.min(n, 3), speedMph, hisLine().mm);
+      return { min: s.min, max: s.max, mode: 'lead', claimed: false, chart: true, snap: true, atCeiling: s.atEnd || n >= 3,
+               runsFt: Math.round(s.ft * 10) / 10, inlineWeightOz: null, snapWeightOz: Number(lure.snapWeightOz),
+               controlledBy: by, depthFrom: by };
+    }
+  }
   if (chart) {
     const by = `the line out (${chart.said}, worked for his ${hisLine().name})`;
     if (leadFt == null) return { min: null, max: null, mode: 'lead', claimed: false, chart: true, controlledBy: by };
@@ -1248,6 +1267,19 @@ export function canReachDepth(lure, depthFt, speedMph, { maxLeadFt, jigheads } =
   if (k.depthMode === 'surface') return { ok: depthFt <= 2, leadFt: 80, limitedBy: null };
   // A charted crank reaches anything down to its chart's end on his braid, on the line the chart gives for it.
   const chart = diveChartOf(lure);
+  // On his 2 oz snap weight: as deep as 3 colours after it, or what his line out allows (dive-charts.js).
+  if (chart && Number(lure.snapWeightOz) > 0 && hasSnapChart(chart)) {
+    const most = maxLeadFt != null ? maxLeadFt : Infinity;
+    const n = snapMostColours(most);
+    if (n < 1) return { ok: false, leadFt: null, limitedBy: 'lead', detail: `needs more than ${most}ft of line for the snap weight` };
+    const deepest = snapDepths(chart, n, speedMph, hisLine().mm);
+    if (depthFt > deepest.ft + 0.5) {
+      return { ok: false, leadFt: deepest.totalFt, limitedBy: n < 3 ? 'lead' : 'chart',
+               detail: `${lure.name || chart.name} on the snap weight gets about ${Math.round(deepest.ft)} ft on ${deepest.totalFt}ft `
+                 + `of line${n < 3 ? `, the most inside ${most}ft` : ', the end of its chart'}` };
+    }
+    return { ok: true, leadFt: snapLeadFt(chart, depthFt, speedMph, hisLine().mm, most), limitedBy: null };
+  }
   if (chart) {
     const top = chartDeepest(chart, hisLine().mm);
     if (depthFt > top.ft) {
@@ -1472,7 +1504,7 @@ export const TERMINAL_CONNECTION = {
  * The hardware in his box: what carries a bait or takes it down, never a bait itself. One list, read by the three places that
  * keep hardware out of the bait rules, so the diver he bought 12/10 could not be added to two of them and missed in the third.
  */
-const HARDWARE_TYPES = new Set(['jighead', 'trolling_weight', 'spreader', 'diver']);
+const HARDWARE_TYPES = new Set(['jighead', 'trolling_weight', 'snap_weight', 'spreader', 'diver']);
 function isHardwareType(type) { return HARDWARE_TYPES.has(type); }
 
 /**

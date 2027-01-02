@@ -66,6 +66,35 @@ class TestBites(unittest.TestCase):
             self.assertEqual(bites[1]['time'], '09:40:02')
             self.assertTrue(any('pause press' in s for s in said), 'a lone pause press is counted, not a bite')
 
+    def test_a_fish_press_at_the_launch_or_before_a_rod_is_in_is_not_a_bite(self):
+        # 1/1/27, his two tests: the run out 85 m from the start before the first rod went in, and the ramp at the end.
+        d = date(2027, 1, 1)
+        launch = (33.5, -80.5)
+        north = lambda m: round(launch[0] + m / 111195.0, 6)
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'phone'))
+            with open(os.path.join(tmp, 'phone', 'trollmap_autopilot_log_2027-01-01.txt'), 'w') as fh:
+                fh.write('\n'.join([f'11:06:12.000 FISH on {north(300)},-80.5 12.9ft 48.0F',
+                                    '11:11:19.539 RODS in the water: R1 Freedom Tackle Ultra Diver Shad 80, chartreuse/white, on 2 colours (66 ft)',
+                                    f'14:00:00.000 FISH on {north(2000)},-80.5 40.0ft 49.0F',
+                                    f'17:01:27.000 FISH on {north(31)},-80.5 6.4ft 48.0F']) + '\n')
+            real = T.logged_bites
+            T.logged_bites = lambda day, say: []
+            try:
+                said = []
+                bites = T.bites_for(tmp, d, [], [], said.append, launch=launch)
+                said2 = []
+                none = T.bites_for(tmp, d, [], [], said2.append)
+            finally:
+                T.logged_bites = real
+            self.assertEqual([b['time'] for b in bites], ['14:00:00'])
+            self.assertTrue(any('11:06:12 (before anything was in the water)' in s and '17:01:27 (at the launch)' in s
+                                for s in said), said)
+            # without the day's start only the card's word is read
+            self.assertEqual([b['time'] for b in none], ['14:00:00', '17:01:27'])
+            self.assertEqual(T.LAUNCH_NOT_FISH_M, 100)
+            self.assertLess(T.metres_apart(launch, (north(31), -80.5)), 32)
+
     def test_a_fish_press_he_says_was_not_a_fish_is_left_out(self):
         # 12/26, his "I hit the fish on button instead of the left 10": <trip>\not_fish.txt, a press a line.
         d = date(2026, 12, 26)

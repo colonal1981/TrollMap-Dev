@@ -16,10 +16,13 @@
 import { DIVER, withDiver, RIGGED_TROLLING_WEIGHT_OZ } from '../data/tackle-inventory.js';
 import { LURE_KNOWLEDGE, requiresInlineWeight } from '../data/lure-knowledge.js';
 import { castHeadOz } from './cast-head.js';
+import { diveChartOf, hasSnapChart } from '../data/dive-charts.js';
 
-export function asRigged(lure, { diver = false, jigheadOz = null, inlineWeightOz = null } = {}) {
+export function asRigged(lure, { diver = false, jigheadOz = null, inlineWeightOz = null, snapWeightOz = null } = {}) {
   if (!lure) return lure;
   if (diver && DIVER) return jigheadOz != null ? { ...withDiver(lure), weightOz: jigheadOz } : withDiver(lure);
+  // On his 2 oz snap weight (1/1/27): a crank with a 50 Plus 2 chart (dive-charts.js).
+  if (Number(snapWeightOz) > 0 && hasSnapChart(diveChartOf(lure))) return { ...lure, snapWeightOz: Number(snapWeightOz) };
   const k = LURE_KNOWLEDGE[lure.type];
   if (!k || k.depthMode !== 'lead') return lure;
   let rigged = lure;

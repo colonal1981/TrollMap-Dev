@@ -75,7 +75,8 @@ function rigOf(r) {
   const n = (v, label) => (Number(v) > 0 ? Number(v) : ozFromLabel(label));
   const inline = n(r.inlineWeightOz, r.inlineWeight), head = n(r.jigheadOz, r.jigWeight);
   return { ...(r.diver ? { diver: true } : {}), ...(r.spreader ? { spreader: true } : {}),
-           ...(inline != null ? { inlineWeightOz: inline } : {}), ...(head != null ? { jigheadOz: head } : {}) };
+           ...(inline != null ? { inlineWeightOz: inline } : {}), ...(head != null ? { jigheadOz: head } : {}),
+           ...(Number(r.snapWeightOz) > 0 ? { snapWeightOz: Number(r.snapWeightOz) } : {}) };
 }
 
 function oneALure(rows, from) {

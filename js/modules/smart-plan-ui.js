@@ -177,6 +177,7 @@ function rodSlotHtml(rod, cardIdx, slotIdx) {
   const rigParts = [
     rod.arigWeight   ? `Frame: ${rod.arigWeight}`    : '',
     rod.inlineWeight ? (rod.spreader ? `Spreader: ${rod.inlineWeight} weight` : `Weight: ${rod.inlineWeight} inline`) : '',
+    rod.snapWeight   ? `Snap weight: ${rod.snapWeight}` : '',
     rod.diver        ? `Diver: ${rod.diver}`       : '',
     rod.jigWeight    ? `Head: ${rod.jigWeight}`      : '',
     rod.trailerSize  ? `Trailer: ${rod.trailerSize}` : '',
